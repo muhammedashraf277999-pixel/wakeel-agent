@@ -8,7 +8,7 @@ import { useApi } from '../../lib/api'
 import { t } from '../../lib/i18n'
 
 type Bar = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0]
-const pages: Record<string, [IconName, () => string]> = { index: ['checkmark-done', () => t('المهام', 'Tasks')], events: ['calendar', () => t('المواعيد', 'Calendar')], tools: ['extension-puzzle', () => t('الأدوات', 'Tools')], files: ['folder', () => t('الملفات', 'Files')], settings: ['settings', () => t('الإعدادات', 'Settings')] }
+const pages: Record<string, [IconName, () => string]> = { chats: ['chatbubbles', () => t('الشات', 'Chat')], index: ['checkmark-done', () => t('المهام', 'Tasks')], events: ['calendar', () => t('المواعيد', 'Calendar')], tools: ['extension-puzzle', () => t('الأدوات', 'Tools')], files: ['folder', () => t('الملفات', 'Files')], settings: ['settings', () => t('الإعدادات', 'Settings')] }
 
 /** On a computer or a wide tablet: everything one press away, with what is running now. */
 function Side({ state }: Bar) {
@@ -23,6 +23,7 @@ function Side({ state }: Bar) {
     <Press accessibilityRole="button" accessibilityLabel={t('مهمة بتفاصيل', 'Detailed task')} onPress={() => router.push('/new')} style={{ minHeight: 46, borderRadius: 14, overflow: 'hidden', flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}><LinearGradient colors={[c.accent2, c.accent]} style={StyleSheet.absoluteFill} /><Icon name="add" color={c.onAccent} /><T w={700} color={c.onAccent}>{t('مهمة جديدة', 'New task')}</T></Press>
     {state.routes.map((r, i) => pages[r.name] ? link(pages[r.name][0], pages[r.name][1](), () => { router.navigate(r.name === 'index' ? '/' : `/${r.name}` as '/events'); if (i === state.index) client.invalidateQueries() }, i === state.index, r.name === 'index' ? live.length : 0) : null)}
     <View style={{ height: 1, backgroundColor: c.line, marginVertical: 10 }} />
+    {link('school', t('اتعلم حاجة', 'Learn something'), () => router.push('/learn'))}
     {link('bookmark', t('قائمتي الثابتة', 'My list'), () => router.push('/saved'))}
     {link('folder-open', t('فولدر الشغل', 'Work folder'), () => router.push('/folder'))}
     {link('wallet', t('المصاريف', 'Spending'), () => router.push('/expenses'))}
@@ -34,7 +35,7 @@ function Side({ state }: Bar) {
 export default function TabsLayout() {
   const c = useColors(), { bottom } = useSafeAreaInsets(), { width } = useWindowDimensions(), wide = width >= 900
   const tab = (name: string) => <Tabs.Screen key={name} name={name} options={{ title: pages[name][1](), tabBarIcon: ({ color }: { color: unknown }) => <Icon name={pages[name][0]} size={23} color={color as string} /> }} />
-  return <Tabs {...(wide ? { tabBar: (b: Bar) => <Side {...b} /> } : {})} screenOptions={{ headerShown: false, tabBarPosition: wide ? 'left' : 'bottom' /* the start side, so the right in Arabic */, tabBarActiveTintColor: c.accent, tabBarInactiveTintColor: c.dim, tabBarLabelStyle: { fontFamily: 'Plex_500', fontSize: 12, lineHeight: 20 }, tabBarStyle: { backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderTopWidth: 1, borderRadius: 26, height: 76, marginHorizontal: Math.max(14, (width - 680) / 2), marginBottom: bottom + 10, marginTop: 4, paddingTop: 7, paddingBottom: 9, boxShadow: '0 10px 30px rgba(3, 30, 20, 0.14)' }, sceneStyle: { backgroundColor: c.bg } }}>
-    {['index', 'events', 'tools', 'files', 'settings'].map(tab)}
+  return <Tabs {...(wide ? { tabBar: (b: Bar) => <Side {...b} /> } : {})} screenOptions={{ headerShown: false, tabBarPosition: wide ? 'left' : 'bottom' /* the start side, so the right in Arabic */, tabBarActiveTintColor: c.accent, tabBarInactiveTintColor: c.dim, tabBarLabelStyle: { fontFamily: 'Plex_500', fontSize: width < 400 ? 11 : 12, lineHeight: 20 }, tabBarStyle: { backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderTopWidth: 1, borderRadius: 26, height: 76, marginHorizontal: Math.max(14, (width - 680) / 2), marginBottom: bottom + 10, marginTop: 4, paddingTop: 7, paddingBottom: 9, boxShadow: '0 10px 30px rgba(3, 30, 20, 0.14)' }, sceneStyle: { backgroundColor: c.bg } }}>
+    {['chats', 'index', 'events', 'tools', 'files', 'settings'].map(tab)}
   </Tabs>
 }

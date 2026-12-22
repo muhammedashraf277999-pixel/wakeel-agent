@@ -24,10 +24,30 @@ export const parseNews = (xml: string): Hit[] => parse(xml.replace(/<(\/?)link>/
   try { return url && web(decodeURIComponent(url)) ? [{ title: clean(r.querySelector('title')?.text), url: decodeURIComponent(url), note: clean(`${r.querySelector('pubDate')?.text ?? r.querySelector('pubdate')?.text ?? ''} ${parse(r.querySelector('description')?.text ?? '').text}`) }] : [] } catch { return [] }
 })
 
+/** YouTube draws its lists with scripts, but publishes the newest 15 videos of each as a feed. */
+export const youtubeFeed = (url: string) => {
+  const u = url.match(/^https?:\/\/(?:www\.|m\.)?youtube\.com\/(.*)$/i)?.[1] ?? '', list = u.match(/^playlist\?(?:.*&)?list=([\w-]+)/)?.[1], channel = u.match(/^channel\/(UC[\w-]{22})/)?.[1]
+  return list ? `playlist_id=${list}` : channel ? `channel_id=${channel}` : null
+}
+export const CLOSED = /(^|\.)(facebook|fb|instagram|tiktok|twitter|x|snapchat|netflix|shahid|threads|linkedin)\.(com|watch|net)$/
+/** These sites need the person's own login or forbid automatic reading. Said plainly, so the agent takes the other way at once. */
+export const closedSite = (url: string) => {
+  const host = url.match(/^https?:\/\/([^/?#:]+)/i)?.[1].toLowerCase() ?? '', on = (d: string) => host === d || host.endsWith(`.${d}`)
+  if (CLOSED.test(host)) return 'الموقع ده محتاج تسجيل دخول وشروطه بتمنع القراءة الآلية، فمش هفتحه. اعتمد على العنوان والوصف اللي في نتايج البحث، أو اطلب من صاحبك ينسخ البوست أو يرفع الفيديو أو الملف هنا.'
+  if (on('coursera.org')) return 'شروط Coursera بتمنع القراءة الآلية والذكاء الاصطناعي. رشّح الكورس من عنوانه ووصفه في نتايج البحث، ودوّر على بديل مفتوح زي يوتيوب أو MIT OpenCourseWare لو محتاج تلخص المحتوى نفسه.'
+  if ((on('youtube.com') && !/\/(playlist|channel\/)/.test(url)) || on('youtu.be')) return 'لو ده فيديو استخدم watch_video. ولو قناة أو نتايج بحث، ابحث بـ web_search واكتب site:youtube.com مع الموضوع، أو اطلب رابط قايمة تشغيل.'
+  return null
+}
+export const feedText = (xml: string) => {
+  const d = parse(xml.replace(/<(\/?)(?:media|yt):(\w+)/g, '<$1$2')), list = d.querySelectorAll('entry')
+  if (!list.length) throw new Error('القايمة دي فاضية أو خاصة')
+  return `${clean(d.querySelector('title')?.text)}\n\n${list.map(e => `${clean(e.querySelector('title')?.text)}\nhttps://www.youtube.com/watch?v=${clean(e.querySelector('videoid')?.text ?? e.querySelector('videoId')?.text)}\n${clean(e.querySelector('published')?.text).slice(0, 10)} ${clean(e.querySelector('description')?.text).slice(0, 300)}`).join('\n\n')}\n\n(أحدث ${list.length} فيديو بس)`
+}
+
 const words = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').split(/[^\p{L}\p{N}]+/u).map(w => w.replace(/^(وال|بال|ال)(?=.{3})/, '')).filter(w => w.length > 2)
 /** Busy search sites answer with results for one word of the question. Those are dropped. */
 export function relevant(query: string, l: Hit[]) {
-  const want = [...new Set(words(query))]
+  const want = [...new Set(words(query.replace(/\bsite:/gi, '')))]
   return !want.length ? l : l.filter(h => { const has = words(`${h.title} ${h.note} ${plain(h.url)}`).join(' '); return want.filter(w => has.includes(w)).length >= Math.min(want.length, want.length > 3 ? 3 : 2) })
 }
 

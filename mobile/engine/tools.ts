@@ -13,7 +13,7 @@ import { parseLocal, saveEvent, finishEvent, spending, type Repeat } from './pla
 import { bytes, text, type Phone, type Platform } from './platform'
 import { hashOf, searchRegistry } from './store'
 import { watchVideo } from './video'
-import { pageText, searchWeb, UA, wasSeen } from './web'
+import { closedSite, feedText, pageText, searchWeb, UA, wasSeen, youtubeFeed } from './web'
 
 export type AllowedApp = { id: string; name: string; mode: 'ask' | 'auto' }
 export type RunCtx = {
@@ -40,7 +40,11 @@ const def = (name: string, description: string, properties: Record<string, objec
 async function readPage(x: RunCtx, url: string) {
   if (!/^https?:\/\//.test(url)) url = `https://${url}`
   if (!wasSeen(url, x.seen)) throw new Error('افتح فقط عناوين ذكرها المستخدم أو ظهرت في نتائج البحث. ابحث عنها أولاً.')
-  const r = await x.p.fetch(url.replace(/^http:/, 'https:'), { timeout: 30_000, max: 12_000_000, headers: UA })
+  const get = (u: string) => x.p.fetch(u.replace(/^http:/, 'https:'), { timeout: 30_000, max: 12_000_000, headers: UA })
+  const closed = closedSite(url), feed = youtubeFeed(url)
+  if (closed) throw new Error(closed)
+  if (feed) { const f = await get(`https://www.youtube.com/feeds/videos.xml?${feed}`); if (f.status !== 200) throw new Error(`يوتيوب رد بخطأ ${f.status}. القايمة ممكن تكون خاصة`); return feedText(text(f.body)) }
+  const r = await get(url)
   if (r.status !== 200) throw new Error(`الصفحة ردت بخطأ ${r.status}`)
   const type = r.headers['content-type'] ?? ''
   if (/^(video|audio)\//.test(type)) throw new Error('ده فيديو أو تسجيل. استخدم watch_video.')
@@ -50,8 +54,8 @@ async function readPage(x: RunCtx, url: string) {
 }
 
 const builtin: Tool[] = [
-  { title: 'بحث الويب', web: true, def: def('web_search', 'Search the live web and news. Returns titles, addresses and snippets. Then open the best results with read_page.', { query: S('search words') }), run: async (a, x) => searchWeb(x.p, str(a, 'query', 400), (await x.db.one<{ v: string }>("select v from setting where k = 'tavily'"))?.v, x.providers) },
-  { title: 'قراءة صفحة', web: true, def: def('read_page', 'Read a web page or online PDF. The address must come from the user, a search result or a page already read.', { url: S('full address') }), run: (a, x) => readPage(x, str(a, 'url', 2000)) },
+  { title: 'بحث الويب', web: true, def: def('web_search', 'Search the live web and news. Returns titles, addresses and snippets. Then open the best results with read_page. To look inside one platform add site:, like site:youtube.com.', { query: S('search words') }), run: async (a, x) => searchWeb(x.p, str(a, 'query', 400), (await x.db.one<{ v: string }>("select v from setting where k = 'tavily'"))?.v, x.providers) },
+  { title: 'قراءة صفحة', web: true, def: def('read_page', 'Read a web page or online PDF, or list the newest videos of a YouTube playlist or channel. The address must come from the user, a search result or a page already read.', { url: S('full address') }), run: (a, x) => readPage(x, str(a, 'url', 2000)) },
   { title: 'مشاهدة فيديو', web: true, def: def('watch_video', "Watch a video or listen to a recording and get its summary, key points with times and what is on screen. Takes a public YouTube address, a direct address of a video file, or the exact name of one of the user's files. For a video over 40 minutes call it once per part.", { source: S('address or file name'), want: S('what the user wants from it, in their words'), from_minute: { type: 'number' }, to_minute: { type: 'number' } }, ['source', 'want']), run: (a, x) => watchVideo({ ...x, mediaMax: x.p.mediaMax }, str(a, 'source', 2000).trim(), str(a, 'want', 2000), Number(a.from_minute) || undefined, Number(a.to_minute) || undefined) },
   { title: 'حساب', def: def('calculate', 'Exact arithmetic with + - * / % ^ and parentheses.', { expression: S('e.g. (1200*14)/100') }), run: async a => String(calculate(str(a, 'expression', 1000))) },
   { title: 'عرض الملفات', def: def('list_files', "List the user's files.", {}), run: async (_, x) => (await x.db.all('select name, mime, size from file order by created_at desc limit 50')).map(f => `${f.name} (${f.mime}, ${f.size} bytes)`).join('\n') || 'لا توجد ملفات' },

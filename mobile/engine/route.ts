@@ -26,7 +26,11 @@ export const best = (names: string[], kind: Kind) => names.filter(chats).sort((a
 /** Free plans take only so much text in one request. Old tool output is cut first, then the tools that most tasks can do without. */
 const tooBig = (e: unknown) => { const { code, why = '' } = e as { code?: number; why?: string }; return code === 413 || ((code === 400 || code === 429) && /too large|context.?(length|window)|maximum context|reduce the length|too many tokens|input token count/i.test(why)) }
 const NEEDED = new Set(['web_search', 'read_page', 'watch_video', 'calculate', 'read_file', 'write_file', 'make_document', 'add_event', 'schedule_task', 'ask_user'])
-export const shrink = (messages: Message[], max: number): Message[] => messages.map(m => (m.role === 'tool' && typeof m.content === 'string' && m.content.length > max ? { ...m, content: `${m.content.slice(0, max)}\n…(الباقي اتقص علشان حد المزود)\n</tool_output>` } : m))
+export const shrink = (messages: Message[], max: number): Message[] => {
+  const now = messages.findLastIndex(m => m.role === 'user') // what came before it is earlier talk
+  return messages.map((m, i) => (typeof m.content !== 'string' || m.content.length <= max || m.role === 'system' ? m
+    : m.role === 'tool' ? { ...m, content: `${m.content.slice(0, max)}\n…(الباقي اتقص علشان حد المزود)\n</tool_output>` } : i < now ? { ...m, content: `${m.content.slice(0, max)} …` } : m))
+}
 /** Every key is used up for now. `wait` says for how long. */
 export class QuotaError extends Error { constructor(public wait: number) { super('كل الحصص المجانية خلصت مؤقتاً') } }
 export type Source = Provider & { id: string; models: string[]; auto: boolean }

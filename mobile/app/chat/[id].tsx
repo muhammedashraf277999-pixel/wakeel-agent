@@ -1,0 +1,69 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useState } from 'react'
+import { ActivityIndicator, Alert, Platform, Pressable, Share, TextInput, View } from 'react-native'
+import { Asks } from '../../components/asks'
+import { Rich } from '../../components/rich'
+import { Button, Card, Icon, Note, Press, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
+import { Mic, Speak } from '../../components/voice'
+import { api, useApi, uuidv7 } from '../../lib/api'
+import { getLang, statusText, t } from '../../lib/i18n'
+import { openFile, pickAndUpload, pickPhoto } from '../../lib/transfer'
+
+type Message = { id: string; prompt: string; status: string; images: number; result: string | null; error: string | null; files: { id: string; name: string }[]; steps: { id: string; name: string; title: string; status: string; args: string | null }[] }
+const ended = ['done', 'failed', 'cancelled']
+const starts = (): [IconName, string][] => [['bulb-outline', t('اشرحلي ببساطة: ', 'Explain simply: ')], ['search-outline', t('ابحثلي عن آخر أخبار ', 'Find the latest news about ')], ['logo-youtube', t('لخصلي الفيديو ده بأهم نقاطه: ', 'Summarize this video with its key points: ')], ['document-text-outline', t('اعمل لي ملف Word عن ', 'Make me a Word file about ')]]
+
+export default function Chat() {
+  const { id } = useLocalSearchParams<{ id: string }>(), c = useColors(), client = useQueryClient(), ar = getLang() === 'ar'
+  const q = useApi<{ title: string; messages: Message[] }>(`/chats/${id}`, d => (d?.messages.some(m => !ended.includes(m.status)) ? 1000 : 3000)), list = q.data?.messages ?? [], live = list.find(m => !ended.includes(m.status)), newest = list.at(-1)
+  const [text, setText] = useState(''), [next, setNext] = useState(uuidv7), [images, setImages] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const act = async (fn: () => Promise<unknown>) => { if (busy) return; setBusy(true); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy(false) }
+  const fresh = () => client.invalidateQueries()
+  const can = !busy && !live && !!(text.trim() || images.length)
+  const send = () => can && act(async () => {
+    await api('POST', `/chats/${id}`, { id: next, text: text.trim() || t('اشرح اللي في الصورة', 'Explain this picture'), ...(images.length ? { images } : {}) })
+    setText(''); setImages([]); setNext(uuidv7()); await fresh()
+  })
+  const remove = () => {
+    const go = () => act(async () => { await api('DELETE', `/chats/${id}`); router.back(); fresh() })
+    if (Platform.OS === 'web') return void go()
+    Alert.alert(t('حذف المحادثة؟', 'Delete this chat?'), t('هتتمسح كل رسايلها.', 'All its messages go too.'), [{ text: t('إلغاء', 'Cancel'), style: 'cancel' }, { text: t('حذف', 'Delete'), style: 'destructive', onPress: go }])
+  }
+  const tool = (icon: IconName, label: string, onPress: () => void) => <Press accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={22} color={c.dim} /></Press>
+  const photo = (camera: boolean) => act(async () => { const p = await pickPhoto(camera); if (p) setImages(a => [...a, p.id].slice(-5)) })
+  return <Screen back end title={q.data?.title || t('محادثة جديدة', 'New chat')}
+    action={list.length ? <Pressable accessibilityRole="button" accessibilityLabel={t('حذف المحادثة', 'Delete chat')} hitSlop={12} onPress={remove}><Icon name="trash-outline" color={c.dim} /></Pressable> : null}
+    footer={<View style={{ gap: 8 }}>
+      {error ? <Note bad text={error} /> : null}
+      {images.length ? <Row style={{ flexWrap: 'wrap' }}>{images.map((x, n) => <Button key={x} kind="soft" icon="close" title={t(`صورة ${n + 1}`, `Picture ${n + 1}`)} onPress={() => setImages(a => a.filter(y => y !== x))} />)}</Row> : null}
+      <View style={{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: 24, padding: 8, boxShadow: '0 10px 30px rgba(3, 30, 20, 0.10)' }}>
+        <TextInput accessibilityLabel={t('اكتب رسالتك', 'Write your message')} multiline maxLength={20000} value={text} onChangeText={setText} placeholder={t('اكتب رسالتك...', 'Write your message...')} placeholderTextColor={c.dim}
+          onKeyPress={e => { const k = e.nativeEvent as { key: string; shiftKey?: boolean; isComposing?: boolean }; if (Platform.OS === 'web' && k.key === 'Enter' && !k.shiftKey && !k.isComposing) { e.preventDefault(); send() } }}
+          style={{ color: c.text, fontFamily: 'Plex_400', fontSize: 16, lineHeight: 26, minHeight: 44, maxHeight: 160, paddingHorizontal: 10, paddingVertical: 8, textAlignVertical: 'top', textAlign: ar ? 'right' : 'left', writingDirection: ar ? 'rtl' : 'ltr', ...(Platform.OS === 'web' ? { outlineWidth: 0 } : {}) }} />
+        <Row style={{ gap: 2 }}>
+          {tool('attach', t('أرفق ملف', 'Attach a file'), () => act(async () => { const name = await pickAndUpload(); if (name) setText(s => `${s}${s ? '\n' : ''}${t('الملف', 'File')}: ${name}`) }))}
+          {tool('image-outline', t('أرفق صورة', 'Attach a picture'), () => photo(false))}
+          {Platform.OS === 'web' ? null : tool('camera-outline', t('صوّر', 'Camera'), () => photo(true))}
+          <View style={{ flex: 1 }} />
+          <Mic onError={setError} onText={s => setText(v => `${v}${v ? ' ' : ''}${s}`)} />
+          {live ? <Press accessibilityRole="button" accessibilityLabel={t('وقّف الرد', 'Stop the answer')} disabled={busy} onPress={() => act(async () => { await api('PATCH', `/tasks/${live.id}`, { action: 'cancel' }); await fresh() })} style={{ width: 46, height: 46, marginStart: 8, borderRadius: 23, backgroundColor: c.badSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="stop" color={c.bad} /></Press>
+            : <Press accessibilityRole="button" accessibilityLabel={t('ابعت الرسالة', 'Send message')} accessibilityState={{ disabled: !can }} disabled={!can} onPress={send} style={{ width: 46, height: 46, marginStart: 8, borderRadius: 23, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', opacity: can ? 1 : 0.45 }}><Icon name="arrow-up" size={24} color={c.onAccent} /></Press>}
+        </Row>
+      </View>
+    </View>}>
+    {q.isLoading ? <Skeleton rows={3} /> : q.error ? <Note bad text={q.error.message} /> : !list.length ? <View style={{ gap: 12, paddingTop: 32 }}>
+      <T size={24} w={700} style={{ textAlign: 'center' }}>{t('نتكلم في إيه؟', 'What shall we talk about?')}</T><T dim style={{ textAlign: 'center', marginBottom: 8 }}>{t('اسأل أو اطلب، وكمّل على اللي قلناه.', 'Ask or request, and build on what we said.')}</T>
+      {starts().map(([icon, s]) => <Card key={s} label={s} onPress={() => setText(s)}><Row><Icon name={icon} color={c.accent} /><T style={{ flex: 1 }}>{s.trim().replace(/:$/, '')}</T></Row></Card>)}</View> : null}
+    {list.map(m => { const step = m.steps.at(-1), done = [...new Set(m.steps.filter(s => s.status === 'done').map(s => s.title))]; return <View key={m.id} style={{ gap: 12 }}>
+      <View style={{ alignSelf: 'flex-end', maxWidth: '86%', backgroundColor: c.soft, borderRadius: 20, borderBottomEndRadius: 6, paddingHorizontal: 16, paddingVertical: 10 }}><T size={16} selectable>{m.prompt}</T>{m.images ? <T size={12} dim>{t(`مع ${m.images} صورة`, `With ${m.images} pictures`)}</T> : null}</View>
+      <Asks steps={m.steps} onDone={fresh} />
+      {ended.includes(m.status) ? <>
+        {done.length ? <Row style={{ gap: 6 }}><Icon name="checkmark-circle-outline" size={15} color={c.dim} /><T size={12} dim lines={2} style={{ flex: 1 }}>{done.join('، ')}</T></Row> : null}
+        {m.status === 'cancelled' ? <T dim>{t('وقّفت الرد ده.', 'You stopped this answer.')}</T> : m.result ? <Rich text={m.result} /> : <><Note bad text={m.error ?? t('الرد ما اكتملش', 'No answer came')} />{m === newest ? <Button kind="soft" icon="refresh" title={t('جرّب تاني', 'Try again')} onPress={() => act(async () => { await api('PATCH', `/tasks/${m.id}`, { action: 'run' }); await fresh() })} /> : null}</>}
+        {m.files.map(f => <Card key={f.id} label={f.name} onPress={() => act(() => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
+        {m === newest && m.result ? <Row><Speak text={m.result} /><Button style={{ flex: 1 }} kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => { Share.share({ message: m.result! }).catch(() => {}) }} /></Row> : null}
+      </> : m.status === 'waiting_approval' ? null : <Row><ActivityIndicator color={c.accent} /><T size={14} dim style={{ flex: 1 }}>{m.status.startsWith('waiting') ? statusText(m.status) : step && step.status !== 'done' ? step.title : step ? t(`خلّص: ${step.title}، وبيكمّل`, `Finished: ${step.title}, continuing`) : t('بيفكر', 'Thinking')}</T></Row>}
+    </View> })}
+  </Screen>
+}

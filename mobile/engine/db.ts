@@ -36,12 +36,19 @@ create index event_due on event (alert_at);
 create table expense (id text primary key, amount real not null, currency text not null, category text not null, note text not null, at integer not null);
 create index expense_at on expense (at);
 pragma user_version = 2;`
+// Every message in a chat is a task, so it has the same tools, approvals and waiting as any other work.
+const V3 = `
+create table chat (id text primary key, title text not null, created_at integer not null, updated_at integer not null);
+alter table task add column chat_id text references chat on delete cascade;
+create index task_chat on task (chat_id);
+pragma user_version = 3;`
 
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
   if (user_version === 0) await raw.exec(`begin; ${SCHEMA} commit;`)
   if (user_version < 2) await raw.exec(`begin; ${V2} commit;`)
+  if (user_version < 3) await raw.exec(`begin; ${V3} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

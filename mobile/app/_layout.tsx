@@ -38,7 +38,7 @@ export default function Layout() {
     <View key={lang} style={{ flex: 1, backgroundColor: c.bg, direction: lang === 'ar' ? 'rtl' : 'ltr' }}>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg, direction: lang === 'ar' ? 'rtl' : 'ltr' }, animation: 'fade_from_bottom' }}>
         <Stack.Protected guard={signedIn!}>
-          <Stack.Screen name="(tabs)" /><Stack.Screen name="new" /><Stack.Screen name="task/[id]" /><Stack.Screen name="provider" /><Stack.Screen name="agent" /><Stack.Screen name="install" /><Stack.Screen name="security" /><Stack.Screen name="saved" /><Stack.Screen name="apps" /><Stack.Screen name="expenses" /><Stack.Screen name="google" /><Stack.Screen name="folder" />
+          <Stack.Screen name="(tabs)" /><Stack.Screen name="new" /><Stack.Screen name="task/[id]" /><Stack.Screen name="provider" /><Stack.Screen name="agent" /><Stack.Screen name="install" /><Stack.Screen name="security" /><Stack.Screen name="saved" /><Stack.Screen name="apps" /><Stack.Screen name="expenses" /><Stack.Screen name="google" /><Stack.Screen name="folder" /><Stack.Screen name="chat/[id]" /><Stack.Screen name="learn" />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}><Stack.Screen name="login" /></Stack.Protected>
       </Stack>

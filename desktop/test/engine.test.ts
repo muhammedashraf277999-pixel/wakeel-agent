@@ -15,7 +15,7 @@ import { createRouter, fit, kindOf } from '../../mobile/engine/route'
 import { flashModels } from '../../mobile/engine/gemini'
 import { needsYes } from '../../mobile/engine/tools'
 import { watchVideo, youtubeId } from '../../mobile/engine/video'
-import { pageText, parseBing, parseDuck, parseNews, relevant, searchWeb, wasSeen } from '../../mobile/engine/web'
+import { closedSite, feedText, youtubeFeed, pageText, parseBing, parseDuck, parseNews, relevant, searchWeb, wasSeen } from '../../mobile/engine/web'
 import { folder, guardedFetch, isPublicIp, nodePlatform } from '../platform'
 import { readIcal } from '../../mobile/engine/calendar'
 import { inside } from '../../mobile/engine/folder'
@@ -44,6 +44,8 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   const pic = Array.isArray(m[1]?.content), prompt: string = pic ? m[1].content[0].text : m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
   const say = (content: string) => ({ role: 'assistant', content })
   if (m.length === 1) return say('ok')
+  const users = m.filter(x => x.role === 'user').map(x => x.content)
+  if (users.length > 1 && !pic && /^(and|open)/.test(users.at(-1)!)) { if (users.at(-1)!.startsWith('open')) return results.length ? say(results[0].content.slice(0, 200)) : call('read_page', { url: 'https://page.test/b' }); return say(`heard ${users.join('|')}`) }
   if (pic) return say(`saw ${m[1].content[1].image_url.url.slice(0, 22)}`)
   if (prompt.startsWith('do:')) { const list = JSON.parse(prompt.slice(3)) as [string, object][]; return results.length < list.length ? call(...list[results.length]) : say(results.map(r => r.content).join('\n====\n')) }
   if (prompt.includes('watchit')) return say(m[0].content.includes('أول مرة') ? 'price 10' : watched)
@@ -340,6 +342,18 @@ const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2]), im = await api('POS
 await refused(api('POST', '/transcribe', { name: 'v.webm', data: Uint8Array.of(1) }), 409); const gid = id(); await api('POST', '/providers', { id: gid, name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'g', model: 'llama-3.1-8b-instant' }); assert.equal((await api('POST', '/transcribe', { name: 'v.webm', data: Uint8Array.of(1) })).text, 'voicetask')
 push({ message: { voice: { file_id: 'v.ogg', file_size: 3 }, chat } }); await until('voice', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'voicetask')); push({ message: { photo: [{ file_id: 'p.jpg', file_size: 5 }], caption: 'pic', chat } }); await until('photo', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'pic' && x.status === 'done')); ok('understands pictures and voice, from the app and from Telegram')
 
+// ---- live chat
+const ch = id(), m1 = id(), m2 = id(), m3 = id(), chatWait = (mid: string) => until(`chat ${mid}`, async () => { const m = (await api('GET', `/chats/${ch}`)).messages.find((x: any) => x.id === mid); return ['done', 'failed', 'waiting_approval'].includes(m?.status) && m })
+assert.deepEqual((await api('GET', `/chats/${ch}`)).messages, []); const tasksBefore = (await api('GET', '/tasks')).length
+await api('POST', `/chats/${ch}`, { id: m1, text: 'research first' }); await refused(api('POST', `/chats/${ch}`, { id: id(), text: 'too soon' }), 409); assert.equal((await api('POST', `/chats/${ch}`, { id: m1, text: 'research first' })).created, false)
+const c1 = await chatWait(m1); assert.match(c1.result, /RESULT true/); assert.equal(c1.files[0].name, 'report.md'); assert.ok(c1.steps.some((s: any) => s.name === 'web_search')); assert.ok(!notes.some(x => x.includes('research first')))
+await api('POST', `/chats/${ch}`, { id: m2, text: 'and then?' }); assert.equal((await chatWait(m2)).result, 'heard research first|and then?'); assert.ok(llm.at(-1)!.some(x => x.role === 'assistant' && String(x.content).includes('report.md')))
+await api('POST', `/chats/${ch}`, { id: m3, text: 'open the link' }); assert.ok(!(await chatWait(m3)).result.includes('افتح فقط')) // a link read earlier in the same chat may be opened
+assert.equal((await api('GET', '/tasks')).length, tasksBefore); assert.equal((await api('GET', '/chats'))[0].last, 'open the link'); await refused(api('POST', `/chats/${ch}`, { id: id(), text: 'x', role: 'admin' }), 400); ok('chat remembers its earlier turns, keeps out of the task list and answers one message at a time')
+assert.equal(youtubeFeed('https://www.youtube.com/playlist?list=PLabc_1-2'), 'playlist_id=PLabc_1-2'); assert.equal(youtubeFeed('https://www.youtube.com/watch?v=abcdefghijk&list=PL1'), null)
+assert.match(feedText('<feed><title>Course</title><entry><yt:videoId>abcdefghijk</yt:videoId><title>One</title><published>2026-01-02T00:00:00</published><media:group><media:description>about</media:description></media:group></entry></feed>'), /Course\n\nOne\nhttps:\/\/www\.youtube\.com\/watch\?v=abcdefghijk\n2026-01-02 about/)
+assert.match(closedSite('https://m.facebook.com/groups/1')!, /تسجيل دخول/); assert.match(closedSite('https://www.youtube.com/@x')!, /site:youtube/); assert.match(closedSite('https://www.coursera.org/learn/a')!, /شروط/); assert.equal(closedSite('https://ocw.mit.edu/courses/a'), null); assert.equal(closedSite('https://notx.com/a'), null); ok('course playlists are listed, and sites that need a login are named instead of guessed')
+
 // ---- keys, limits
 const fz = id(); await api('POST', '/tasks', { id: fz, prompt: 'sameerror' }); assert.match((await wait(fz, 'failed')).runs[0].error, /3 مرات/); ok('stops after the same step fails three times')
 await api('DELETE', `/providers/${gid}`); await api('DELETE', `/providers/${pid2}`); noTools = true; const pl = id(); await api('POST', '/tasks', { id: pl, prompt: 'plain' }); const pd = await wait(pl, 'done'); assert.equal(pd.runs[0].result, 'plain done'); assert.equal(pd.steps.find((x: any) => x.name === 'calculate').output, '42'); assert.ok(plainAsks[1].includes('tool_output')); noTools = false; ok('models without tool support still use the tools')
@@ -349,7 +363,7 @@ await api('POST', `/keys/${pid}/reset`); const bk2 = id(); await api('POST', '/t
 // ---- backup to a new device
 const bak = await api('POST', '/backup', { password: 'nuskha-sirr-2' }), count = (await api('GET', '/tasks')).length; assert.ok(!Buffer.from(bak.data).includes('research'))
 await api('POST', '/logout'); await api('POST', '/accounts', { name: 'جهاز جديد', password: 'jadid-sirr-2028' }); await refused(api('POST', '/backup/open', { password: 'wrong-pass-22', data: bak.data }), 401); await refused(api('POST', '/backup/open', { password: 'x', data: bytes('nope'.repeat(20)) }), 400); assert.equal((await api('GET', '/tasks')).length, 0)
-await api('POST', '/backup/open', { password: 'nuskha-sirr-2', data: bak.data }); assert.equal((await api('GET', '/tasks')).length, count); assert.equal(new TextDecoder().decode((await api('GET', `/files/${done.files[0].id}`)).data), '# تقرير'); await api('POST', '/backup/open', { password: 'nuskha-sirr-1', data: new Uint8Array(readFileSync(join(root, auto))) })
+await api('POST', '/backup/open', { password: 'nuskha-sirr-2', data: bak.data }); assert.equal((await api('GET', '/tasks')).length, count); assert.equal((await api('GET', `/chats/${ch}`)).messages.length, 3); assert.equal(new TextDecoder().decode((await api('GET', `/files/${done.files[0].id}`)).data), '# تقرير'); await api('POST', '/backup/open', { password: 'nuskha-sirr-1', data: new Uint8Array(readFileSync(join(root, auto))) })
 await api('POST', '/remove-account', { password: 'jadid-sirr-2028' }); await api('POST', '/login', { id: a.id, password: pw }); ok('encrypted backup opens on another account with its password only')
 
 // ---- separate people
