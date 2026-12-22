@@ -12,6 +12,7 @@ const builtin = () => [
   [t('بحث الويب', 'Web search'), t('نتائج حديثة من الإنترنت', 'Fresh results from the internet')], [t('قراءة الصفحات وملفات PDF', 'Read pages and PDFs'), t('يفتح الروابط ويلخصها', 'Opens and summarizes links')],
   [t('الملفات', 'Files'), t('يقرأ ملفاتك وينشئ ملفات جديدة', 'Reads your files and creates new ones')], [t('الجدولة والتذكير', 'Scheduling'), t('مهام في موعد أو متكررة', 'One-time or repeating tasks')],
   [t('البحث عن أداة', 'Tool finder'), t('لو ناقصه أداة، يدوّر لك في المتجر ويقترحها', 'Searches the store for a missing tool and suggests it')], [t('القائمة الثابتة', 'Saved list'), t('يحفظ المهام اللي بتكررها', 'Keeps the tasks you repeat')],
+  [t('البرمجة', 'Coding'), t('يكتب مشاريع كاملة في ملف zip، ويصلح كودك، ويجرّب JavaScript فعلياً', 'Writes whole projects as a zip, fixes your code, and really runs JavaScript')], [t('المواعيد والمصاريف', 'Calendar and spending'), t('يسجل المواعيد وينبهك، ويسجل مصاريفك', 'Saves events with alerts and tracks spending')],
   [t('الذاكرة', 'Memory'), t('يفتكر تفضيلاتك', 'Remembers your preferences')], [t('الحساب', 'Calculator'), t('عمليات دقيقة', 'Exact arithmetic')],
 ]
 export default function Tools() {

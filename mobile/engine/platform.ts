@@ -18,9 +18,25 @@ export interface Platform {
   fetch(url: string, r: Req, loopback?: boolean): Promise<Res>
   pdfText(data: Uint8Array): Promise<string>
   notify(title: string, text: string): void
+  /** Loads `html` in a hidden page with no network and no files, and gives the text that the promise in `script` ends with. */
+  runPage?(html: string, script: string): Promise<string>
+  /** Prints `html` on A4 pages. */
+  pdf?(html: string): Promise<Uint8Array>
+  /** An encrypted connection whose certificate is checked against `host`. */
+  tls?(host: string, port: number): Promise<Wire>
+  /** The phone's own calendar, which Google Calendar syncs with. */
+  calendar?: { ready(): boolean; read(from: number, to: number): Promise<{ title: string; at: number; end: number; allDay: boolean; place: string }[]>; add(title: string, note: string, at: number, end: number): Promise<void> }
+  /** A folder the person picks. Paths are relative with `/`; the platform refuses links that lead outside. */
+  folder?: { pick(): Promise<{ root: string; name: string } | null>; list(root: string): Promise<{ path: string; size: number; at: number }[]>; read(root: string, path: string, tail?: number): Promise<Uint8Array>; write(root: string, path: string, data: Uint8Array): Promise<void>; remove(root: string, path: string): Promise<void> }
+  /** Battery, memory, storage and connection, in words. */
+  health?(): Promise<string>
+  /** The home screen widget. */
+  glance?(title: string, lines: string): void
   /** Using other apps on this phone. Absent on a computer. */
   phone?: Phone
 }
+/** `read` gives an empty array once the other side has closed. */
+export interface Wire { write(b: Uint8Array): Promise<void>; read(): Promise<Uint8Array>; close(): Promise<void> }
 export interface Phone {
   allow(apps: string[]): void
   ready(): boolean

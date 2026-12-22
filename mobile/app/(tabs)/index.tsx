@@ -8,7 +8,7 @@ import { api, useApi, uuidv7 } from '../../lib/api'
 import { askForPermissions, backgroundOn, hasBackground, unrestricted } from '../../lib/background'
 import { cronText, getLang, t, when } from '../../lib/i18n'
 
-type Task = { id: string; title: string; status: string; cron: string | null; next_run_at: number | null; last_run_at: number | null; agent: string }
+type Task = { id: string; title: string; status: string; cron: string | null; watch: number; after: string | null; next_run_at: number | null; last_run_at: number | null; agent: string }
 const open = ['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'], ended = ['done', 'failed', 'cancelled']
 let kept: 'all' | 'open' | 'scheduled' | 'done' = 'all' // keeps the filter when the screen is opened again
 const icons: Record<string, IconName> = { queued: 'hourglass-outline', running: 'flash', waiting_approval: 'hand-left', waiting_network: 'cloud-offline-outline', waiting_quota: 'battery-charging-outline', waiting_phone: 'lock-closed-outline', scheduled: 'calendar', done: 'checkmark', failed: 'alert', cancelled: 'stop' }
@@ -87,6 +87,7 @@ export default function Tasks() {
     <Composer name={me.data?.name?.split(' ')[0]} onSent={() => { client.invalidateQueries() }} />
     {me.data && !me.data.ready ? <Card onPress={() => router.push('/provider')} style={{ borderColor: c.accent }}><Row><Icon name="link" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('اربط النموذج الأول', 'Connect a model first')}</T></Row><T dim>{t('مفتاح مجاني من Gemini أو Groq أو FreeLLMAPI، والتطبيق جاهز.', 'A free key from Gemini, Groq or FreeLLMAPI is all it needs.')}</T></Card> : null}
     <Saved />
+    <Card label={t('المصاريف', 'Spending')} onPress={() => router.push('/expenses')} style={{ paddingVertical: 12 }}><Row><Icon name="wallet" color={c.accent} /><T w={500} style={{ flex: 1 }}>{t('المصاريف', 'Spending')}</T></Row></Card>
     {hasBackground && me.data?.ready ? <KeepAwake /> : null}
     {needs.length ? <Card onPress={() => router.push(`/task/${needs[0].id}`)} style={{ backgroundColor: c.warnSoft, borderColor: c.warn }}><Row><Icon name="hand-left" color={c.warn} /><T w={500} color={c.warn} style={{ flex: 1 }}>{needs.length === 1 ? t('مهمة مستنية موافقتك', 'One task needs your OK') : t(`${needs.length} مهام مستنية موافقتك`, `${needs.length} tasks need your OK`)}</T></Row></Card> : null}
     {!q.isLoading && !all.length ? <><T w={700}>{t('ابدأ بفكرة', 'Start with an idea')}</T>
@@ -97,7 +98,7 @@ export default function Tasks() {
         <Row style={{ alignItems: 'flex-start', gap: 12 }}>
           <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: bad ? c.badSoft : warn ? c.warnSoft : c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icons[x.status] ?? 'flash'} color={bad ? c.bad : warn ? c.warn : c.accent} /></View>
           <View style={{ flex: 1, gap: 4 }}><T w={500} lines={2}>{x.title}</T>
-            <Row style={{ flexWrap: 'wrap', gap: 8 }}><Badge status={x.status} /><T size={13} dim>{x.status === 'scheduled' ? x.cron ? cronText(x.cron) : when(x.next_run_at) : x.last_run_at ? when(x.last_run_at) : x.agent}</T></Row></View>
+            <Row style={{ flexWrap: 'wrap', gap: 8 }}><Badge status={x.status} /><T size={13} dim>{x.status === 'scheduled' ? x.cron ? `${x.watch ? t('متابعة · ', 'Watching · ') : ''}${cronText(x.cron)}` : x.after ? t('بعد مهمة تانية', 'After another task') : when(x.next_run_at) : x.last_run_at ? when(x.last_run_at) : x.agent}</T></Row></View>
         </Row></Card></Rise> })}
     {!q.isLoading && !q.error && all.length && !list.length ? <T dim style={{ textAlign: 'center', paddingVertical: 24 }}>{t('مفيش مهام هنا دلوقتي', 'Nothing here right now')}</T> : null}
   </Screen>

@@ -1,10 +1,11 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, shell, Tray } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, shell, Tray } from 'electron'
 import { existsSync } from 'node:fs'
-import { join, normalize, sep } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { basename, join, normalize, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createEngine } from '../mobile/engine'
 import { ApiError } from '../mobile/engine/platform'
-import { nodePlatform } from './platform'
+import { folder, nodePlatform } from './platform'
 
 const web = join(__dirname, '../web'), ORIGIN = 'app://wakeel', hidden = process.argv.includes('--hidden')
 let win: BrowserWindow | null = null, tray: Tray | null = null, quitting = false
@@ -27,24 +28,42 @@ function show() {
   win.loadURL(`${ORIGIN}/`)
 }
 
+/** A hidden page with no network at all, gone when the work is done. */
+async function sealed<T>(html: string, limit: number, fn: (w: BrowserWindow) => Promise<T>): Promise<T> {
+  const w = new BrowserWindow({ show: false, width: 800, height: 1100, webPreferences: { partition: randomUUID(), sandbox: true, contextIsolation: true, nodeIntegration: false, webgl: false } }), s = w.webContents.session
+  s.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|blob):/.test(d.url) }))
+  s.setPermissionRequestHandler((_w, _p, cb) => cb(false)); w.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault())
+  try {
+    await s.setProxy({ proxyRules: 'http://127.0.0.1:9', proxyBypassRules: '<-loopback>' })
+    await w.loadURL(`data:text/html;charset=utf-8;base64,${Buffer.from(html).toString('base64')}`)
+    return await Promise.race([fn(w), new Promise<never>((_, no) => { setTimeout(() => no(new Error('أخد وقت طويل')), limit); w.webContents.on('render-process-gone', () => no(new Error('استهلك ذاكرة كبيرة واتوقف'))) })])
+  } finally { w.destroy() }
+}
+
 app.on('second-instance', show)
 app.on('before-quit', () => { quitting = true })
 app.on('window-all-closed', () => {})
 app.whenReady().then(async () => {
   app.setAppUserModelId('app.wakeel.desktop')
   if (!safeStorage.isEncryptionAvailable()) throw new Error('The system credential store is not available')
-  const engine = createEngine(nodePlatform(join(app.getPath('userData'), 'data'), {
+  const engine = createEngine({ ...nodePlatform(join(app.getPath('userData'), 'data'), {
     encrypt: s => safeStorage.encryptString(s).toString('base64'), decrypt: s => safeStorage.decryptString(Buffer.from(s, 'base64')),
-  }, (title, body) => { const n = new Notification({ title, body }); n.on('click', show); n.show() }))
+  }, (title, body) => { const n = new Notification({ title, body }); n.on('click', show); n.show() }),
+    runPage: (html, script) => sealed(html, 15_000, async w => String(await w.webContents.executeJavaScript(script))),
+    pdf: html => sealed(html, 60_000, async w => new Uint8Array(await w.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true }))),
+    folder: { ...folder, pick: async () => { const o = { properties: ['openDirectory' as const] }, r = win ? await dialog.showOpenDialog(win, o) : await dialog.showOpenDialog(o); return r.canceled ? null : { root: r.filePaths[0], name: basename(r.filePaths[0]) || r.filePaths[0] } } },
+  })
 
   const s = (await import('electron')).session.defaultSession
-  s.setPermissionRequestHandler((_w, _p, cb) => cb(false))
+  // The microphone, and only for this app's own screens.
+  s.setPermissionRequestHandler((w, p, cb, d) => cb(p === 'media' && w.getURL().startsWith(`${ORIGIN}/`) && (d as { mediaTypes?: string[] }).mediaTypes?.every(m => m === 'audio') === true))
   protocol.handle('app', async req => {
     const file = normalize(join(web, decodeURIComponent(new URL(req.url).pathname)))
     const real = file.startsWith(web + sep) && existsSync(file) && !file.endsWith(sep) ? file : join(web, 'index.html')
     const r = await net.fetch(pathToFileURL(real).toString()), headers = new Headers(r.headers)
     // The screens talk only to this app; nothing shown on them can reach the internet.
-    headers.set('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    headers.set('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     return new Response(r.body, { headers })
   })
   ipcMain.handle('call', async (e, method: unknown, path: unknown, body: unknown) => {

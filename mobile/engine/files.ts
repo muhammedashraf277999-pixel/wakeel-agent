@@ -3,10 +3,17 @@ import { ApiError } from './platform'
 
 export const MAX_FILE = 10_000_000
 const TEXT: Record<string, string> = { txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', html: 'text/html' }
+for (const e of 'js mjs ts tsx jsx css py sh ps1 sql xml svg yml yaml toml ini env log java kt c h cpp hpp cs go rs php rb swift dart lua r vue svelte ics srt'.split(' ')) TEXT[e] = 'text/plain'
+const OPEN = 'application/vnd.openxmlformats-officedocument.'
+const ZIP: Record<string, string> = { zip: 'application/zip', docx: `${OPEN}wordprocessingml.document`, xlsx: `${OPEN}spreadsheetml.sheet`, pptx: `${OPEN}presentationml.presentation` }
 /** The type comes from the bytes, not from the name alone. */
 export function detectMime(name: string, d: Uint8Array) {
   const ext = name.split('.').at(-1)!.toLowerCase()
   if (String.fromCharCode(...d.slice(0, 5)) === '%PDF-') return ext === 'pdf' ? 'application/pdf' : null
+  if (d[0] === 0x50 && d[1] === 0x4b && d[2] === 3 && d[3] === 4) return ZIP[ext] ?? null
+  if (d[0] === 0x89 && d[1] === 0x50 && d[2] === 0x4e && d[3] === 0x47) return ext === 'png' ? 'image/png' : null
+  if (d[0] === 0xff && d[1] === 0xd8 && d[2] === 0xff) return ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : null
+  if (String.fromCharCode(...d.slice(0, 4), ...d.slice(8, 12)) === 'RIFFWEBP') return ext === 'webp' ? 'image/webp' : null
   if (!TEXT[ext] || d.includes(0)) return null
   try { new TextDecoder('utf-8', { fatal: true }).decode(d) } catch { return null }
   return TEXT[ext]
@@ -14,7 +21,7 @@ export function detectMime(name: string, d: Uint8Array) {
 export async function saveFile(q: Q, id: string, name: string, data: Uint8Array, runId: string | null = null) {
   const clean = name.replace(/[\u0000-\u001f/\\:*?"<>|]/g, '_').slice(-120), mime = detectMime(clean, data)
   if (!data.length || data.length > MAX_FILE) throw new ApiError(400, 'الحد الأقصى للملف 10 ميجا')
-  if (!mime) throw new ApiError(400, 'الأنواع المسموحة: txt, md, csv, json, html, pdf')
+  if (!mime) throw new ApiError(400, 'الأنواع المسموحة: ملفات نصية وأكواد، وcsv وjson وhtml وpdf وWord وExcel وPowerPoint وzip، وصور jpg وpng وwebp')
   const used = (await q.one<{ n: number }>('select coalesce(sum(size), 0) as n from file'))!.n
   if (used + data.length > 500_000_000) throw new ApiError(400, 'مساحة الملفات امتلأت')
   await q.run('insert into file (id, run_id, name, mime, size, data, created_at) values (?,?,?,?,?,?,?)', id, runId, clean, mime, data.length, data, Date.now())

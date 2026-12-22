@@ -1,15 +1,16 @@
 import { api } from './api'
 
-export async function openFile(id: string) {
-  const { name, mime, data } = await api<{ name: string; mime: string; data: Uint8Array<ArrayBuffer> }>('GET', `/files/${id}`)
+export async function saveBytes({ name, mime, data }: { name: string; mime: string; data: Uint8Array }) {
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([data], { type: mime })); a.download = name; a.click()
+  a.href = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: mime })); a.download = name; a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
 }
-export const pickAndUpload = () => new Promise<string | null>((ok, no) => {
+export const openFile = async (id: string) => saveBytes(await api('GET', `/files/${id}`))
+export const pickBytes = () => new Promise<{ name: string; data: Uint8Array } | null>((ok, no) => {
   const i = document.createElement('input')
-  i.type = 'file'; i.accept = '.txt,.md,.csv,.json,.html,.pdf'
+  i.type = 'file'
   i.oncancel = () => ok(null)
-  i.onchange = async () => { const f = i.files?.[0]; if (!f) return ok(null); try { ok((await api('POST', '/files', { name: f.name, data: new Uint8Array(await f.arrayBuffer()) })).name) } catch (e) { no(e) } }
+  i.onchange = () => { const f = i.files?.[0]; if (!f) return ok(null); f.arrayBuffer().then(b => ok({ name: f.name, data: new Uint8Array(b) }), no) }
   i.click()
 })
+export async function pickAndUpload(): Promise<string | null> { const f = await pickBytes(); return f && (await api('POST', '/files', f)).name }

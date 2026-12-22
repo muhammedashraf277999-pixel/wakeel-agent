@@ -25,8 +25,12 @@ export const statusText = (s: string) => ({
 }[s] ?? s)
 export function cronText(cron: string | null) {
   const m = cron?.match(/^(\d+) (\d+) \* \* (\*|\d)$/)
+  const hours = cron?.match(/^\d+ \*\/(\d+) \* \* \*$/)?.[1]
+  if (hours) return hours === '1' ? t('كل ساعة', 'Every hour') : t(`كل ${hours} ساعات`, `Every ${hours} hours`)
   if (!m) return cron ? t('متكررة', 'Repeats') : ''
   const time = `${m[2].padStart(2, '0')}:${m[1].padStart(2, '0')}`
   return m[3] === '*' ? t(`كل يوم ${time}`, `Daily at ${time}`) : t(`كل ${dayName(+m[3])} ${time}`, `Every ${dayName(+m[3])} at ${time}`)
 }
 export const dayName = (d: number) => (lang === 'ar' ? ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])[d]
+/** "8:30" or "٨:٣٠" as [8, 30]. */
+export const clock = (s: string): [number, number] | null => { const m = s.trim().replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).match(/^([01]?\d|2[0-3]):([0-5]\d)$/); return m ? [+m[1], +m[2]] : null }

@@ -11,7 +11,7 @@ export default function Files() {
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); await q.refetch() } catch (e) { setError((e as Error).message) } setBusy(false) }
   return <Screen title={t('ملفاتك', 'Your files')} onRefresh={() => q.refetch()} refreshing={q.isRefetching && !q.isLoading}
     footer={<Button icon="cloud-upload-outline" busy={busy} title={t('ارفع ملف', 'Upload a file')} onPress={() => act(pickAndUpload)} />}>
-    <T dim>{t('الوكيل يقدر يقرأ الملفات دي ويضيف عليها: txt, md, csv, json, html, pdf.', 'The agent can read these and add its own: txt, md, csv, json, html, pdf.')}</T>
+    <T dim>{t('الوكيل يقدر يقرأ الملفات دي ويضيف عليها: نصوص وأكواد، csv, json, html, pdf, zip.', 'The agent can read these and add its own: text, code, csv, json, html, pdf, zip.')}</T>
     {error ? <Note bad text={error} /> : null}
     {q.isLoading ? <Skeleton /> : q.data?.length ? q.data.map(f => <Card key={f.id} label={f.name} onPress={() => act(() => openFile(f.id))}><Row>
       <Icon name="document-text-outline" color={c.accent} /><T w={500} lines={1} style={{ flex: 1 }}>{f.name}</T>

@@ -25,11 +25,23 @@ create table audit (id text primary key, action text not null, detail text, at i
 create trigger audit_keep_u before update on audit begin select raise(abort, 'audit is append-only'); end;
 create trigger audit_keep_d before delete on audit begin select raise(abort, 'audit is append-only'); end;
 pragma user_version = 1;`
+const V2 = `
+alter table task add column watch integer not null default 0;
+alter table task add column after text;
+alter table task add column images text;
+create table undo (id text primary key, root text not null, path text not null, data blob, at integer not null);
+create table event (id text primary key, title text not null, note text not null, at integer not null, before integer not null, repeat text not null check (repeat in ('none','daily','weekly','monthly')),
+  alert_at integer, stage integer not null, done integer not null default 0, start integer not null);
+create index event_due on event (alert_at);
+create table expense (id text primary key, amount real not null, currency text not null, category text not null, note text not null, at integer not null);
+create index expense_at on expense (at);
+pragma user_version = 2;`
 
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
   if (user_version === 0) await raw.exec(`begin; ${SCHEMA} commit;`)
+  if (user_version < 2) await raw.exec(`begin; ${V2} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

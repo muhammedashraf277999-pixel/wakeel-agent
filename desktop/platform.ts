@@ -3,12 +3,15 @@ import Database from 'better-sqlite3-multiple-ciphers'
 import { randomBytes } from 'node:crypto'
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdir, open, readdir, realpath, rename, stat, statfs, unlink, writeFile } from 'node:fs/promises'
+import { cpus, freemem, homedir, hostname, loadavg, totalmem, uptime } from 'node:os'
+import { connect } from 'node:tls'
 import http from 'node:http'
 import https from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
-import { join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { extractText, getDocumentProxy } from 'unpdf'
-import { ApiError, NetworkError, type Platform, type Req, type Res } from '../mobile/engine/platform'
+import { ApiError, NetworkError, type Platform, type Req, type Res, type Wire } from '../mobile/engine/platform'
 
 const local = new BlockList()
 for (const [a, n] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3]] as const) local.addSubnet(a, n, 'ipv4')
@@ -55,6 +58,50 @@ export async function guardedFetch(url: string, r: Req, loopback = false): Promi
   throw new ApiError(502, 'تحويلات كثيرة')
 }
 
+// A link inside the folder that points outside it is refused, for the file and for every folder above it.
+async function real(root: string, path: string, make = false) {
+  const top = await realpath(root), full = join(top, path)
+  let up = full
+  while (!existsSync(up)) up = dirname(up)
+  const there = await realpath(up)
+  if (there !== top && !there.startsWith(top.endsWith(sep) ? top : top + sep)) throw new Error('الملف بره الفولدر المسموح')
+  if (make) await mkdir(dirname(full), { recursive: true })
+  return full
+}
+export const folder: Omit<NonNullable<Platform['folder']>, 'pick'> = {
+  async list(root) {
+    const out: { path: string; size: number; at: number }[] = [], walk = [''], skip = new Set(['node_modules', '$RECYCLE.BIN', 'System Volume Information'])
+    for (let dir; out.length < 5000 && (dir = walk.shift()) !== undefined;) for (const f of await readdir(join(root, dir), { withFileTypes: true }).catch(() => [])) {
+      const path = dir ? `${dir}/${f.name}` : f.name
+      if (f.isDirectory() && !skip.has(f.name)) walk.push(path)
+      if (f.isFile() && out.length < 5000) { const s = await stat(join(root, path)).catch(() => null); if (s) out.push({ path, size: s.size, at: s.mtimeMs }) }
+    }
+    return out
+  },
+  async read(root, path, tail) {
+    const h = await open(await real(root, path), 'r')
+    try {
+      const { size } = await h.stat(), n = Math.min(size, tail ?? 50_000_000), data = new Uint8Array(n)
+      if (!tail && size > n) throw new Error('الملف كبير جداً')
+      for (let at = 0; at < n;) { const { bytesRead } = await h.read(data, at, n - at, size - n + at); if (!bytesRead) break; at += bytesRead }
+      return data
+    } finally { await h.close() }
+  },
+  async write(root, path, data) { const f = await real(root, path, true), t = `${f}.${randomBytes(4).toString('hex')}.tmp`; await writeFile(t, data, { flush: true }); await rename(t, f) },
+  async remove(root, path) { await unlink(await real(root, path)) },
+}
+const tls = (host: string, port: number) => new Promise<Wire>((ok, no) => {
+  const s = connect({ host, port, servername: host, timeout: 30_000 }, () => {
+    const it = s[Symbol.asyncIterator]()
+    ok({ write: b => new Promise((y, n) => s.write(b, e => (e ? n(new NetworkError('الاتصال اتقطع')) : y()))), read: async () => { try { const r = await it.next(); return r.done ? new Uint8Array(0) : new Uint8Array(r.value) } catch { throw new NetworkError('الاتصال اتقطع') } }, close: async () => void s.destroy() })
+  })
+  s.on('error', () => no(new NetworkError('لا يوجد اتصال'))); s.on('timeout', () => s.destroy(new Error('timeout')))
+})
+async function health() {
+  const gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`, d = await statfs(homedir())
+  return `الجهاز: ${hostname()} (${process.platform})\nالمعالج: ${cpus()[0]?.model.trim()}، ${cpus().length} نواة${process.platform === 'win32' ? '' : `، الحمل ${loadavg()[0].toFixed(1)}`}\nالرام: فاضي ${gb(freemem())} من ${gb(totalmem())}\nالتخزين: فاضي ${gb(d.bavail * d.bsize)} من ${gb(d.blocks * d.bsize)}\nشغال من ${Math.round(uptime() / 3600)} ساعة`
+}
+
 export type Vault = { encrypt(s: string): string; decrypt(s: string): string }
 export function nodePlatform(dir: string, vault: Vault, notify: Platform['notify'], fetch: Platform['fetch'] = guardedFetch): Platform {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -62,7 +109,7 @@ export function nodePlatform(dir: string, vault: Vault, notify: Platform['notify
   const secrets: Record<string, string> = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
   const flush = () => { writeFileSync(`${file}.new`, JSON.stringify(secrets), { mode: 0o600, flush: true }); renameSync(`${file}.new`, file) }
   return {
-    fetch, notify,
+    fetch, notify, tls, health,
     async openDb(name, key) {
       const d = new Database(join(dir, name))
       d.pragma("cipher = 'sqlcipher'"); d.pragma(`key = "x'${key}'"`)

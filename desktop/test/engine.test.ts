@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +12,11 @@ import { createEngine } from '../../mobile/engine/index'
 import { bytes, LockedError, NetworkError, StoppedByUser, text, type Phone } from '../../mobile/engine/platform'
 import { fit, kindOf } from '../../mobile/engine/route'
 import { needsYes, pageText, parseDuck } from '../../mobile/engine/tools'
-import { guardedFetch, isPublicIp, nodePlatform } from '../platform'
+import { folder, guardedFetch, isPublicIp, nodePlatform } from '../platform'
+import { readIcal } from '../../mobile/engine/calendar'
+import { inside } from '../../mobile/engine/folder'
+import { docx, officeText, pptx, xlsx } from '../../mobile/engine/office'
+import { nextTime } from '../../mobile/engine/planner'
 import { z } from 'zod'
 
 let passed = 0, n = 0
@@ -25,15 +29,22 @@ async function until<T>(what: string, fn: () => Promise<T | undefined | false | 
 const id = () => `00000000-0000-7000-8000-${String(++n).padStart(12, '0')}`
 
 // ---- fakes: models, search, web page, Telegram, MCP server, registry
-type Msg = { role: string; content: string }
+type Msg = { role: string; content: any }
 const llm: Msg[][] = [], sent: { method: string; body: any }[] = [], updates: any[] = [], notes: string[] = [], notices: string[] = []
 let mcpDescription = 'Sends a note', offline = false, quotaOut = false, quota2 = false, hits = 0
 const models: string[] = []
+let watched = 'NO_CHANGE', noTools = false, badKey = false
+const plainAsks: string[] = []
 const call = (name: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
-  const prompt = m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
+  const pic = Array.isArray(m[1]?.content), prompt: string = pic ? m[1].content[0].text : m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
   const say = (content: string) => ({ role: 'assistant', content })
   if (m.length === 1) return say('ok')
+  if (pic) return say(`saw ${m[1].content[1].image_url.url.slice(0, 22)}`)
+  if (prompt.startsWith('do:')) { const list = JSON.parse(prompt.slice(3)) as [string, object][]; return results.length < list.length ? call(...list[results.length]) : say(results.map(r => r.content).join('\n====\n')) }
+  if (prompt.includes('watchit')) return say(m[0].content.includes('أول مرة') ? 'price 10' : watched)
+  if (prompt.includes('chained')) return say(`after: ${m[0].content.includes('price 10')}`)
+  if (prompt.includes('sameerror')) return call('read_file', { name: 'missing.txt' })
   if (prompt.includes('research')) {
     if (results.length === 0) return call('web_search', { query: 'news' })
     if (results.length === 1) return call('read_page', { url: 'https://page.test/a' })
@@ -57,7 +68,11 @@ const fake = createServer(async (req, res) => {
     if (p.startsWith('/v1') && quotaOut) { res.setHeader('retry-after', '1'); return json(res, {}, 429) }
     if (req.headers.authorization !== 'Bearer sk-fake') return json(res, {}, 401)
     if (!p.startsWith('/v1') && quota2) { hits++; res.setHeader('retry-after', '1'); return json(res, {}, 429) }
-    const b = JSON.parse(raw); llm.push(b.messages); models.push(b.model)
+    if (badKey) return json(res, {}, 401)
+    const b = JSON.parse(raw)
+    if (noTools && b.tools) return json(res, { error: { message: 'this model does not support tools' } }, 400)
+    if (noTools && b.messages.length > 1) { plainAsks.push(JSON.stringify(b.messages)); return json(res, { model: 'plain', usage: { total_tokens: 7 }, choices: [{ message: { role: 'assistant', content: b.messages.at(-1).content.includes('tool_output') ? 'plain done' : '```json\n{"tool":"calculate","args":{"expression":"6*7"}}\n```' } }] }) }
+    llm.push(b.messages); models.push(b.model)
     return json(res, { model: p.startsWith('/v1') ? 'm1' : 'm2', choices: [{ message: brain(b.messages, b.tools) }] })
   }
   if (p === '/api.tavily.com/search') return json(res, { results: [{ title: 'A', url: 'https://page.test/a', content: 'x' }] })
@@ -71,9 +86,14 @@ const fake = createServer(async (req, res) => {
     const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
     await s.connect(t); return t.handleRequest(req, res, raw ? JSON.parse(raw) : undefined)
   }
+  if (p === '/v1/audio/transcriptions' || p === '/api.groq.com/openai/v1/audio/transcriptions') return raw.includes('whisper-large-v3-turbo') ? json(res, { text: 'voicetask' }) : json(res, {}, 400)
+  if (p === '/api.groq.com/openai/v1/models') return json(res, { data: [{ id: 'llama-3.1-8b-instant' }] })
+  if (p === '/api.groq.com/openai/v1/chat/completions') { const b = JSON.parse(raw); return json(res, { model: b.model, choices: [{ message: brain(b.messages, b.tools) }] }) }
+  if (p.startsWith('/file/bot')) return res.end(Buffer.from(p.endsWith('jpg') ? [0xff, 0xd8, 0xff, 1, 2] : [1, 2, 3]))
+  if (p.startsWith('/calendar.google.com/')) return res.end(ICS)
   const m = p.match(/^\/bot123456:[\w-]+\/(\w+)$/)?.[1]
   if (m === 'getUpdates') { const b = JSON.parse(raw), u = updates.filter(x => x.update_id >= b.offset); if (!u.length) await sleep(100); return json(res, { ok: true, result: u }) }
-  if (m) { sent.push({ method: m, body: req.headers['content-type']?.includes('json') ? JSON.parse(raw) : raw }); return json(res, { ok: true, result: m === 'getMe' ? { username: 'wakeel_bot' } : {} }) }
+  if (m) { sent.push({ method: m, body: req.headers['content-type']?.includes('json') ? JSON.parse(raw) : raw }); return json(res, { ok: true, result: m === 'getFile' ? { file_path: JSON.parse(raw).file_id } : m === 'getMe' ? { username: 'wakeel_bot' } : {} }) }
   res.writeHead(404).end()
 })
 await new Promise<void>(r => fake.listen(0, '127.0.0.1', r))
@@ -86,11 +106,32 @@ const gate = (app: string) => { if (stop) throw new StoppedByUser(); if (locked)
 const phone: Phone = { allow: a => { allowed = a }, ready: () => true, installed: async () => [{ id: 'com.whatsapp', name: 'واتساب' }, { id: 'com.bank', name: 'البنك' }],
   open: async a => { gate(a); return '[0] text SCREEN' }, screen: async () => 'SCREEN', about: async i => ({ app: 'com.whatsapp', label: i === 2 ? 'إرسال' : 'رسالة', hint: i === 2 ? 'send' : '' }),
   act: async (k, i, x) => { gate('com.whatsapp'); if (k === 'type') draft = x; if (k === 'tap' && i === 2) out.push(draft); return 'SCREEN' } }
+const root = mkdtempSync(join(tmpdir(), 'wakeel-folder-')), glances: string[] = [], mailed: string[] = []
+// Gmail: enough IMAP and SMTP to check what we send.
+const inbox = `From: =?UTF-8?B?${Buffer.from('محمد').toString('base64')}?= <m@x.com>\r\nSubject: =?windows-1256?B?${Buffer.from([0xda, 0xd1, 0xd6]).toString('base64')}?=\r\nMessage-ID: <abc@x.com>\r\nContent-Type: multipart/mixed; boundary="b1"\r\n\r\n--b1\r\nContent-Type: multipart/alternative; boundary=b2\r\n\r\n--b2\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from('السعر 500').toString('base64')}\r\n--b2\r\nContent-Type: text/html\r\n\r\n<b>x</b>\r\n--b2--\r\n--b1\r\nContent-Type: application/pdf; name="offer.pdf"\r\nContent-Disposition: attachment; filename="offer.pdf"\r\n\r\nxx\r\n--b1--\r\n`
+async function gmail(host: string) {
+  const out: Buffer[] = []; let got = '', data = false, want = 0, wake = () => {}
+  const put = (s: string) => { out.push(Buffer.from(s)); wake() }
+  put(host.startsWith('imap') ? '* OK hi\r\n' : '220 hi\r\n')
+  const line = (l: string) => {
+    if (host.startsWith('smtp')) { if (data) { if (l === '.') { data = false; put('250 ok\r\n') } else mailed.push(l); return } if (l === 'DATA') data = true; if (!l.startsWith('EHLO')) mailed.push(l); return put(l.startsWith('EHLO') ? '250-a\r\n250 b\r\n' : l.startsWith('AUTH') ? '235 ok\r\n' : l === 'DATA' ? '354 go\r\n' : '250 ok\r\n') }
+    if (want) { want = 0; mailed.push(`search ${l}`); return put('* SEARCH 5 9\r\na3 OK\r\n') }
+    const tag = l.split(' ')[0], lit = l.match(/\{(\d+)\}$/)
+    if (lit) { want = 1; return put('+ go\r\n') }
+    if (l.includes('LOGIN') && !l.includes('abcdefghijklmnop')) return put(`${tag} NO [AUTHENTICATIONFAILED] x\r\n`)
+    if (l.includes('HEADER.FIELDS')) { const h = inbox.split('\r\n\r\n')[0]; put(`* 1 FETCH (UID 9 FLAGS () BODY[HEADER.FIELDS (FROM)] {${Buffer.byteLength(h)}}\r\n${h})\r\n`) } else if (l.includes('BODY.PEEK[]')) put(`* 1 FETCH (UID 9 BODY[]<0> {${Buffer.byteLength(inbox)}}\r\n${inbox})\r\n`)
+    put(`${tag} OK\r\n`)
+  }
+  return { async write(b: Uint8Array) { got += Buffer.from(b).toString(); for (let i; (i = got.indexOf('\r\n')) >= 0;) { const l = got.slice(0, i); got = got.slice(i + 2); line(l) } }, async read() { while (!out.length) await new Promise<void>(r => { wake = r }); const b = out.shift()!; if (b.length > 7) { out.unshift(b.subarray(7)); return new Uint8Array(b.subarray(0, 7)) } return new Uint8Array(b) }, async close() {} }
+}
+const pad2 = (n: number) => String(n).padStart(2, '0'), ymd = (d: Date) => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`, back = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d }
+const ICS = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;TZID=Africa/Cairo:${ymd(back(7))}T235800\r\nDTEND;TZID=Africa/Cairo:${ymd(back(7))}T235900\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:اجتماع\\, أسبوعي\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\nDTSTART;VALUE=DATE:${ymd(new Date())}\r\nSUMMARY:Long \r\n title\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`
+const extra = { folder: { ...folder, pick: async () => ({ root, name: 'docs' }) }, tls: gmail, glance: (t: string, l: string) => void glances.push(`${t}|${l}`), runPage: async (_h: string, s: string) => `ran ${s.includes('1+1')}`, pdf: async (h: string) => bytes(`%PDF-1.7 ${h.length}`), pdfText: async () => 'pdf text' }
 const start = () => createEngine({ ...nodePlatform(dir, vault, title => notices.push(title), async (url, r, loop) => {
   asked.push(url)
   if (offline) throw new NetworkError('off')
   return guardedFetch(url.startsWith('https://') ? url.replace('https://', `${origin}/`) : url, r, loop || url.startsWith('https://'))
-}), phone }, { tick: 40, pause: 20, retryNet: 200, telegram: origin })
+}), phone, ...extra }, { tick: 40, pause: 20, retryNet: 200, telegram: origin })
 
 // ---- units
 assert.equal(calculate('(1,200*14)/100 - 2^3'), 160); assert.throws(() => calculate('process.exit()')); assert.throws(() => calculate('1/0')); ok('calculator')
@@ -199,6 +240,68 @@ await e.close(); e = start(); assert.equal((await api('POST', '/restore')).name,
 assert.equal((await wait(oid, 'done')).runs.length, 1); await until('late delivery', () => sent.filter(x => x.body.text?.includes('echo later')).length === 1); ok('no connection: the task waits, survives a restart, then runs once')
 const past = id(); await api('POST', '/tasks', { id: past, prompt: 'missed', runAt: Date.now() - 3600_000 }); await wait(past, 'done'); ok('a task missed while the device was off runs on return')
 const cid = id(); await api('POST', '/tasks', { id: cid, prompt: 'x', runAt: Date.now() + 3600_000 }); await api('PATCH', `/tasks/${cid}`, { action: 'cancel' }); assert.equal((await api('GET', `/tasks/${cid}`)).status, 'cancelled'); await api('DELETE', `/tasks/${cid}`); await refused(api('GET', `/tasks/${cid}`), 404); ok('stop and delete')
+
+// ---- appointments, spending, watching, chains
+const doing = async (list: [string, object][], state = 'done') => { const t = id(); await api('POST', '/tasks', { id: t, prompt: `do:${JSON.stringify(list)}`, telegram: false }); return wait(t, state) }
+const said = async (list: [string, object][]) => (await doing(list)).runs[0].result as string
+const yes = async (t: any) => { await api('POST', `/steps/${t.steps.at(-1).id}`, { approve: true }); return wait(t.id, 'done') }
+assert.equal(nextTime(+new Date(2026, 0, 31, 9), 'monthly', +new Date(2026, 1, 1)), +new Date(2026, 1, 28, 9)); assert.equal(nextTime(+new Date(2026, 0, 31, 9), 'monthly', +new Date(2026, 2, 1)), +new Date(2026, 2, 31, 9))
+const ev = id(); await refused(api('POST', '/events', { id: ev, title: 'old', at: Date.now() - 7200_000 }), 400)
+await api('POST', '/events', { id: ev, title: 'دكتور', at: Date.now() + 1500, before: 0 }); await until('alert', () => notices.some(x => x.includes('دلوقتي: دكتور')))
+const alert = await until('alert on Telegram', () => sent.find(x => x.body.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data === `ev:0:${ev}`)); assert.ok(alert.body.text.includes('دكتور'))
+push({ callback_query: { id: '9', data: `ev:0:${ev}`, message: { message_id: 7, chat } } }); await until('done from Telegram', async () => (await api('GET', '/events')).find((x: any) => x.id === ev)?.done === 1)
+const ev2 = id(); await api('POST', '/events', { id: ev2, title: 'دوا', at: Date.now() + 86_400_000, before: 1440, repeat: 'daily' }); await until('widget', () => glances.some(x => x.includes('دوا'))); ok('appointments alert on time, close from Telegram, and show on the widget')
+const saidEvent = await said([['add_event', { title: 'سباك', at: '2099-01-02T10:00' }], ['add_expense', { amount: 150, category: 'أكل' }], ['add_expense', { amount: -5, category: 'x' }], ['expense_report', { month: `${new Date().getFullYear()}-${pad2(new Date().getMonth() + 1)}` }]])
+assert.match(saidEvent, /2099-01-02 10:00/); assert.match(saidEvent, /أكل: 150 EGP/); assert.match(saidEvent, /غير صحيح/); await api('POST', '/expenses', { id: id(), amount: 50, category: 'أكل' })
+assert.equal((await api('POST', '/expenses/month', { month: `${new Date().getFullYear()}-${pad2(new Date().getMonth() + 1)}` })).totals[0].total, 200); ok('spending is recorded and added up')
+const wt = id(), ct = id(); await api('POST', '/tasks', { id: wt, prompt: 'watchit', watch: true, cron: '0 8 * * *' }); await refused(api('POST', '/tasks', { id: id(), prompt: 'x', watch: true }), 400); await api('POST', '/tasks', { id: ct, prompt: 'chained', after: wt })
+const again2 = async () => { const n = (await api('GET', `/tasks/${wt}`)).runs.length; await api('PATCH', `/tasks/${wt}`, { action: 'run' }); return until('watch', async () => { const d = await api('GET', `/tasks/${wt}`); return d.runs.length > n && d.status === 'scheduled' && d }) }
+await again2(); await until('chain', async () => (await api('GET', `/tasks/${ct}`)).runs[0]?.result === 'after: true'); const quiet = notices.length, w2 = await again2(); assert.match(w2.runs[0].result, /مفيش جديد/); await sleep(300); assert.equal(notices.length, quiet); assert.equal((await api('GET', `/tasks/${ct}`)).runs.length, 1)
+watched = 'price 12'; await again2(); await until('change', () => notices.some(x => x.includes('watchit') )); await until('chain again', async () => (await api('GET', `/tasks/${ct}`)).runs.length === 2); ok('watching speaks up only when something changed, and starts the task chained to it')
+
+// ---- questions, files, code
+const q9 = await doing([['ask_user', { question: 'أي لون؟' }]], 'waiting_approval'); await api('POST', `/steps/${q9.steps.at(-1).id}/answer`, { text: 'أزرق' }); assert.match((await wait(q9.id, 'done')).runs[0].result, /أزرق/); await refused(api('POST', `/steps/${q9.steps.at(-1).id}/answer`, { text: 'x' }), 409)
+const q10 = id(); await api('POST', '/tasks', { id: q10, prompt: `do:${JSON.stringify([['ask_user', { question: 'كام نسخة؟' }]])}` }); await wait(q10, 'waiting_approval'); push({ message: { text: 'تلاتة', chat, reply_to_message: { text: '❓ كام نسخة؟\n\nرد' } } }); assert.match((await wait(q10, 'done')).runs[0].result, /تلاتة/); ok('asks when it must, answered in the app or on Telegram')
+const md = '# عنوان\nنص **مهم** <x>\n- نقطة\n\n| أ | ب |\n|---|---|\n| 1 | 2 |'
+assert.match(officeText(docx(md))!, /نص مهم <x>/); assert.match(officeText(pptx(md))!, /عنوان/); assert.match(officeText(xlsx([{ name: 'a', rows: [['س', 5]] }]))!, /س\t5/)
+const made = await doing([['make_document', { name: 'r.docx', content: md }], ['make_document', { name: 'r.xlsx', sheets: [{ name: 's', rows: [['a', 'b'], [1, '=A2*2']] }] }], ['make_document', { name: 'r.pptx', content: md }], ['make_document', { name: 'r.pdf', content: md }], ['make_document', { name: 'r.exe', content: md }], ['read_file', { name: 'r.docx' }], ['write_project', { name: 'app', files: [{ path: 'src/a.js', content: 'let a=1' }] }], ['read_file', { name: 'app.zip/src/a.js' }], ['write_project', { name: 'bad', files: [{ path: '../a.js', content: '' }] }], ['run_code', { code: 'return 1+1' }]])
+assert.deepEqual(made.files.map((f: any) => f.name).sort(), ['app.zip', 'r.docx', 'r.pdf', 'r.pptx', 'r.xlsx']); assert.match(made.runs[0].result, /نص مهم/); assert.match(made.runs[0].result, /let a=1/); assert.match(made.runs[0].result, /مسار غير صالح/); assert.match(made.runs[0].result, /ran true/); ok('Word, Excel, PowerPoint, PDF, whole programs and running code')
+
+// ---- the chosen folder
+writeFileSync(join(root, 'notes.txt'), 'one\ntwo\nthree'); writeFileSync(join(root, '.env'), 'KEY=topsecret'); writeFileSync(join(root, 'app.log'), Array.from({ length: 3000 }, (_, i) => `2026-01-01T00:00:${pad2(i % 60)} ${i % 3 ? 'info ok' : `ERROR db timeout id=${i}`}`).join('\n')); symlinkSync(tmpdir(), join(root, 'out'))
+for (const x of ['../a', 'a/../../b', '/etc/../x', '.env', 'a/.env.local', 'k.pem', 'a:b', '']) assert.throws(() => inside(x), x)
+assert.match(await said([['folder_read', { path: 'notes.txt' }]]), /غير متاحة/); assert.equal((await api('POST', '/folder/pick')).name, 'docs')
+const fr = await said([['folder_list', {}], ['folder_read', { path: '.env' }], ['folder_read', { path: '../x' }], ['folder_search', { text: 'TWO' }], ['analyze_log', { path: 'app.log' }], ['folder_read', { path: 'out/x' }]]); assert.ok(!fr.includes('.env') && !fr.includes('topsecret')); assert.match(fr, /notes\.txt:2: two/); assert.match(fr, /1000 مرة/); assert.match(fr, /سرية/)
+await assert.rejects(folder.write(root, 'out/evil.txt', bytes('x')))
+const fw = await doing([['folder_write', { path: 'notes.txt', content: 'one\n2\nthree' }]], 'waiting_approval'); assert.match(fw.steps.at(-1).title, /- two\n\+ 2/); assert.equal(readFileSync(join(root, 'notes.txt'), 'utf8'), 'one\ntwo\nthree')
+await yes(fw); assert.equal(readFileSync(join(root, 'notes.txt'), 'utf8'), 'one\n2\nthree'); await yes(await doing([['folder_delete', { path: 'notes.txt' }]], 'waiting_approval')); assert.ok(!existsSync(join(root, 'notes.txt')))
+await api('POST', `/undo/${(await api('GET', '/folder')).undo[0].id}`); assert.equal(readFileSync(join(root, 'notes.txt'), 'utf8'), 'one\n2\nthree'); await api('POST', `/undo/${(await api('GET', '/folder')).undo.at(-1).id}`); assert.equal(readFileSync(join(root, 'notes.txt'), 'utf8'), 'one\ntwo\nthree'); ok('works in one chosen folder: secrets and outside paths refused, changes shown first and undone')
+await api('POST', '/autobackup', { days: 1, password: 'nuskha-sirr-1' }); const auto = await until('auto backup', () => readdirSync(root).find(f => f.startsWith('wakeel-auto-'))); await until('checked', async () => (await api('GET', '/folder')).state?.error === null); ok('scheduled backup is written and opened again to check it')
+assert.match(await said([['device_health', {}]]), /الرام/); ok('device health')
+
+// ---- Gmail, calendar, pictures, voice
+await refused(api('POST', '/google/mail', { user: 'me@gmail.com', pass: 'aaaa bbbb cccc dddd' }), 400); await api('POST', '/google/mail', { user: 'me@gmail.com', pass: 'abcd efgh ijkl mnop' }); assert.ok(!JSON.stringify(await api('GET', '/google')).includes('abcdefgh'))
+const ml = await said([['search_email', { query: 'من:محمد' }], ['read_email', { id: '9' }]]); assert.match(ml, /id 9 \(جديدة\) \| من: محمد <m@x\.com> \| عرض/); assert.match(ml, /offer\.pdf/); assert.match(ml, /السعر 500/); assert.ok(mailed.includes('search من:محمد'))
+const before = mailed.length, sm = await doing([['send_email', { to: 'm@x.com', subject: 'رد على العرض الخاص بالأسعار الجديدة للشهر القادم', body: 'تمام\n.\nشكراً', reply_to: '9' }]], 'waiting_approval'); assert.match(sm.steps.at(-1).title, /m@x\.com/); assert.equal(mailed.length, before); await yes(sm)
+assert.ok(mailed.includes('RCPT TO:<m@x.com>') && mailed.includes('In-Reply-To: <abc@x.com>') && mailed.at(-1) === Buffer.from('تمام\n.\nشكراً').toString('base64')); assert.match(await said([['send_email', { to: 'a@b.com\r\nBcc: x@y.com', subject: 's', body: 'b' }]]).catch(() => 'asked'), /غير صحيح|asked/); ok('Gmail: search, read Arabic mail, and send only after a yes')
+await refused(api('POST', '/google/ical', { url: 'https://evil.test/a.ics' }), 400); await api('POST', '/google/ical', { url: 'https://calendar.google.com/calendar/ical/me/private-1/basic.ics' })
+const wk = (await api('POST', '/google/week')).map((x: any) => x.title); assert.ok(wk.includes('Long title'), wk.join()); const t0 = +back(0); assert.equal(readIcal(ICS, t0 - 86_400_000 * 30, t0 + 86_400_000 * 30).filter(x => x.title === 'اجتماع, أسبوعي').length, 6 - (new Date(t0 + 86_400_000 * 30) > back(-28) ? 0 : 1))
+await api('POST', '/brief', { time: `${pad2(new Date().getHours())}:00` }); await until('brief', () => sent.some(x => x.body.text?.includes('صباح الخير') && x.body.text.includes('Long title'))); ok('Google Calendar is read, repeats included, and joins the morning brief')
+const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2]), im = await api('POST', '/files', { name: 'a.png', data: png }), pt = id(); await api('POST', '/tasks', { id: pt, prompt: 'what', images: [im.id] }); assert.match((await wait(pt, 'done')).runs[0].result, /saw data:image\/png;base64/)
+await refused(api('POST', '/transcribe', { name: 'v.webm', data: Uint8Array.of(1) }), 409); const gid = id(); await api('POST', '/providers', { id: gid, name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'g', model: 'llama-3.1-8b-instant' }); assert.equal((await api('POST', '/transcribe', { name: 'v.webm', data: Uint8Array.of(1) })).text, 'voicetask')
+push({ message: { voice: { file_id: 'v.ogg', file_size: 3 }, chat } }); await until('voice', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'voicetask')); push({ message: { photo: [{ file_id: 'p.jpg', file_size: 5 }], caption: 'pic', chat } }); await until('photo', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'pic' && x.status === 'done')); ok('understands pictures and voice, from the app and from Telegram')
+
+// ---- keys, limits
+const fz = id(); await api('POST', '/tasks', { id: fz, prompt: 'sameerror' }); assert.match((await wait(fz, 'failed')).runs[0].error, /3 مرات/); ok('stops after the same step fails three times')
+await api('DELETE', `/providers/${gid}`); await api('DELETE', `/providers/${pid2}`); noTools = true; const pl = id(); await api('POST', '/tasks', { id: pl, prompt: 'plain' }); const pd = await wait(pl, 'done'); assert.equal(pd.runs[0].result, 'plain done'); assert.equal(pd.steps.find((x: any) => x.name === 'calculate').output, '42'); assert.ok(plainAsks[1].includes('tool_output')); noTools = false; ok('models without tool support still use the tools')
+assert.ok((await api('GET', '/keys'))[0].tokens >= 14); badKey = true; const bk = id(); await api('POST', '/tasks', { id: bk, prompt: 'refused key' }); await wait(bk, 'failed'); badKey = false; assert.equal((await api('GET', '/keys'))[0].refused, true); await e.close(); e = start(); await api('POST', '/restore'); assert.equal((await api('GET', '/keys'))[0].refused, true)
+await api('POST', `/keys/${pid}/reset`); const bk2 = id(); await api('POST', '/tasks', { id: bk2, prompt: 'fine now' }); await wait(bk2, 'done'); assert.ok(!JSON.stringify(await api('GET', '/keys')).includes('sk-fake')); ok('a refused key stays off until reset, also after a restart; use is counted')
+
+// ---- backup to a new device
+const bak = await api('POST', '/backup', { password: 'nuskha-sirr-2' }), count = (await api('GET', '/tasks')).length; assert.ok(!Buffer.from(bak.data).includes('research'))
+await api('POST', '/logout'); await api('POST', '/accounts', { name: 'جهاز جديد', password: 'jadid-sirr-2028' }); await refused(api('POST', '/backup/open', { password: 'wrong-pass-22', data: bak.data }), 401); await refused(api('POST', '/backup/open', { password: 'x', data: bytes('nope'.repeat(20)) }), 400); assert.equal((await api('GET', '/tasks')).length, 0)
+await api('POST', '/backup/open', { password: 'nuskha-sirr-2', data: bak.data }); assert.equal((await api('GET', '/tasks')).length, count); assert.equal(new TextDecoder().decode((await api('GET', `/files/${done.files[0].id}`)).data), '# تقرير'); await api('POST', '/backup/open', { password: 'nuskha-sirr-1', data: new Uint8Array(readFileSync(join(root, auto))) })
+await api('POST', '/remove-account', { password: 'jadid-sirr-2028' }); await api('POST', '/login', { id: a.id, password: pw }); ok('encrypted backup opens on another account with its password only')
 
 // ---- separate people
 await api('POST', '/logout'); await refused(api('GET', '/tasks'), 401); assert.equal(await api('POST', '/restore'), null)
