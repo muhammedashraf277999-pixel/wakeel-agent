@@ -38,6 +38,14 @@ function KeepAwake() {
   return show ? <Card label={t('خليه شغال والموبايل نايم', 'Keep it working while the phone sleeps')} onPress={askForPermissions} style={{ borderColor: c.accent }}><Row><Icon name="moon" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('خليه شغال والموبايل نايم', 'Keep it working while the phone sleeps')}</T></Row><T dim>{t('اضغط ووافق على الإشعارات وعلى التشغيل من غير قيود البطارية.', 'Tap, then allow notifications and unrestricted battery use.')}</T></Card> : null
 }
 
+/** The way in for a new person: one step at a time, gone once a first task is done. */
+function FirstSteps({ ready, done }: { ready: boolean; done: boolean }) {
+  const c = useColors(), step = (n: number, ok: boolean, on: boolean, title: string, text: string, onPress?: () => void) => <Card key={n} label={title} onPress={on ? onPress : undefined} style={on ? { borderColor: c.accent } : { opacity: ok ? 0.7 : 0.55 }}><Row><View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ok ? c.accent : c.soft }}>{ok ? <Icon name="checkmark" size={17} color={c.onAccent} /> : <T w={700} size={14}>{n}</T>}</View><T w={700} style={{ flex: 1 }}>{title}</T></Row>{on ? <T dim size={14}>{text}</T> : null}</Card>
+  if (ready && done) return null
+  return <>{step(1, ready, !ready, t('اربط النموذج الأول', 'Connect a model first'), t('مفتاح مجاني من جوجل في دقيقتين، بالخطوات.', 'A free key from Google in two minutes, step by step.'), () => router.push('/provider'))}
+    {step(2, done, ready, t('جرّب أول مهمة', 'Try a first task'), t('اكتبها فوق، أو اختار فكرة من تحت.', 'Write it above, or pick an idea below.'))}</>
+}
+
 /** The person's fixed list: one press runs a task again. */
 function Saved() {
   const c = useColors(), client = useQueryClient(), list = useApi<{ id: string; title: string }[]>('/saved').data ?? []
@@ -95,7 +103,7 @@ export default function Tasks() {
   return <Screen wide title={t('وكيلي', 'Wakeel')} onRefresh={() => { q.refetch(); me.refetch() }} refreshing={q.isRefetching && !q.isLoading && !groups.open.length}
     action={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: offline ? c.warn : c.accent2 }} /><T size={13} dim>{offline ? t('مستني الإنترنت', 'Waiting for internet') : t('شغال', 'Working')}</T></View>}>
     <Composer name={me.data?.name?.split(' ')[0]} onSent={() => { client.invalidateQueries() }} />
-    {me.data && !me.data.ready ? <Card onPress={() => router.push('/provider')} style={{ borderColor: c.accent }}><Row><Icon name="link" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('اربط النموذج الأول', 'Connect a model first')}</T></Row><T dim>{t('مفتاح مجاني من Gemini أو Groq أو FreeLLMAPI، والتطبيق جاهز.', 'A free key from Gemini, Groq or FreeLLMAPI is all it needs.')}</T></Card> : null}
+    {me.data && q.data ? <FirstSteps ready={me.data.ready} done={all.some(x => x.last_run_at)} /> : null}
     <Saved />
     <Card label={t('المصاريف', 'Spending')} onPress={() => router.push('/expenses')} style={{ paddingVertical: 12 }}><Row><Icon name="wallet" color={c.accent} /><T w={500} style={{ flex: 1 }}>{t('المصاريف', 'Spending')}</T></Row></Card>
     {hasBackground && me.data?.ready ? <KeepAwake /> : null}

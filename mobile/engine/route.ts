@@ -39,11 +39,11 @@ export type Source = Provider & { id: string; models: string[]; auto: boolean }
 type Pick = { v: Provider; key: string; fit: number; fixed: boolean }
 /** `until: null` means the key itself was refused, and stays off until the person saves it again or resets it. */
 type Rest = { until: number | null; times: number; why: number }
-type State = { rest: Record<string, Rest>; use: Record<string, { day: string; calls: number; tokens: number; model: string; at: number }>; /** Milliseconds each model takes to begin answering. */ speed: Record<string, number> }
+type State = { rest: Record<string, Rest>; use: Record<string, { day: string; calls: number; tokens: number; model: string; at: number; quota?: { limit: number; left: number } }>; /** How many requests a key gave in a day before it ran out. */ most: Record<string, number>; /** Milliseconds each model takes to begin answering. */ speed: Record<string, number> }
 
 /** Spreads the work over all keys: the best model for the job first, then whichever rested longest. */
 export function createRouter(p: Platform, pause?: number) {
-  let state: State = { rest: {}, use: {}, speed: {} }, turn = 0
+  let state: State = { rest: {}, use: {}, most: {}, speed: {} }, turn = 0
   const used = new Map<string, number>(), today = () => new Date().toDateString()
   const picks = (all: Source[], kind: Kind): Pick[] => all.flatMap(s => {
     const names = s.auto ? [...new Set([...best(s.models.filter(m => !s.base_url.includes('//openrouter.ai') || /:free$|^openrouter\/free$/.test(m)), kind).slice(0, 4), s.model])] : [s.model]
@@ -74,7 +74,7 @@ export function createRouter(p: Platform, pause?: number) {
           delete state.rest[x.key]; used.set(x.key, ++turn)
           if (live?.first !== undefined) state.speed[x.key] = Math.round(((state.speed[x.key] ?? live.first) + live.first) / 2)
           const u = state.use[id]
-          state.use[id] = { day: today(), calls: (u?.day === today() ? u.calls : 0) + 1, tokens: (u?.day === today() ? u.tokens : 0) + r.tokens, model: x.v.model, at: Date.now() }
+          state.use[id] = { day: today(), calls: (u?.day === today() ? u.calls : 0) + 1, tokens: (u?.day === today() ? u.tokens : 0) + r.tokens, model: x.v.model, at: Date.now(), ...(r.quota ? { quota: r.quota } : {}) }
           return { ...r, key: x.key }
         } catch (e) {
           if (e instanceof NetworkError) { bad.add(id); continue }
@@ -83,6 +83,7 @@ export function createRouter(p: Platform, pause?: number) {
           if (code === 504) state.speed[x.key] = Math.max(state.speed[x.key] ?? 0, patience)
           // Spent quotas and broken servers rest for a while; a server that keeps failing rests longer each time.
           if (code === 429 || code === 402 || code >= 500) { quota = true; state.rest[x.key] = { times, why: code, until: Date.now() + (after ?? Math.min(60_000 * 3 ** (times - 1), 3600_000)) } }
+          if (code === 429 && (after ?? 0) >= 3600_000 && state.use[id]?.day === today()) state.most[id] = state.use[id].calls // the day's share is used up, so its size is known now
           if (code === 403) { bad.add(id); state.rest[x.key] = { times, why: code, until: Date.now() + 3600_000 } }
           if (code === 401) { bad.add(id); state.rest[id] = { times, why: code, until: null } }
         }
@@ -91,12 +92,13 @@ export function createRouter(p: Platform, pause?: number) {
       throw last ?? new NetworkError('لا يوجد اتصال')
     },
     forget: (id: string) => { for (const k of Object.keys(state.rest)) if (k === id || k.startsWith(`${id}|`)) delete state.rest[k] },
-    load: (s: string | null) => { state = { rest: {}, use: {}, speed: {}, ...(s ? JSON.parse(s) : {}) }; used.clear() },
+    load: (s: string | null) => { state = { rest: {}, use: {}, most: {}, speed: {}, ...(s ? JSON.parse(s) : {}) }; used.clear() },
     dump: () => JSON.stringify(state),
     /** What the screen shows about one key. Never the key itself. */
     status: (s: Source) => {
       const now = Date.now(), refused = state.rest[s.id]?.until === null, u = state.use[s.id], names = picks([s], 'fast').map(x => x.key), off = names.filter(k => resting(k, now))
-      return { refused, resting: off.length && off.length === names.length ? Math.min(...off.map(k => state.rest[k].until ?? Infinity)) : null, why: off.length ? state.rest[off[0]].why : null, model: u?.model ?? null, at: u?.at ?? null, calls: u?.day === today() ? u.calls : 0, tokens: u?.day === today() ? u.tokens : 0 }
+      const fresh = u?.day === today() ? u : undefined, limit = fresh?.quota?.limit ?? state.most[s.id] ?? (s.base_url.includes('//openrouter.ai') ? 50 : null)
+      return { limit, share: !limit ? null : Math.min(1, fresh?.quota ? 1 - fresh.quota.left / limit : (fresh?.calls ?? 0) / limit), refused, resting: off.length && off.length === names.length ? Math.min(...off.map(k => state.rest[k].until ?? Infinity)) : null, why: off.length ? state.rest[off[0]].why : null, model: u?.model ?? null, at: u?.at ?? null, calls: u?.day === today() ? u.calls : 0, tokens: u?.day === today() ? u.tokens : 0 }
     },
   }
 }

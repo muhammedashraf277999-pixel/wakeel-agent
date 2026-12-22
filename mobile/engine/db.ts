@@ -58,6 +58,7 @@ alter table lesson add column review_at integer;
 alter table lesson add column review_step integer not null default 0;
 create table exam (id text primary key, chat_id text not null references chat on delete cascade, kind text not null, unit text, quiz text not null, task_id text, score integer, passed integer not null default 0, tries integer not null default 0, weak text, created_at integer not null);
 create index exam_chat on exam (chat_id);
+alter table run add column since integer not null default 0;
 create table deck (id text primary key, title text not null, created_at integer not null);
 create table card (id text primary key, deck_id text not null references deck on delete cascade, front text not null, back text not null, step integer not null default 0, due integer not null);
 create index card_deck on card (deck_id, due);

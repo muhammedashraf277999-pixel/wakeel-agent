@@ -113,7 +113,7 @@ export function explain(v: { name: string; base_url: string; api_key: string }, 
   if (status === 429) return { code: 429, message: `${v.name}: المفتاح سليم بس الحصة خلصت دلوقتي. (${said})` }
   return { code: status, message: `${v.name} رد بخطأ ${status}${said ? `: ${said}` : ''}` }
 }
-async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDef[], live?: Live): Promise<{ message: Message; model: string; tokens: number }> {
+async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDef[], live?: Live): Promise<{ message: Message; model: string; tokens: number; quota?: { limit: number; left: number } }> {
   const lane = `${v.base_url}|${v.model}`, plain = wordy.has(lane) && messages.length > 1
   if (isGemini(v.base_url) && nativeOnly.has(v.api_key)) return nativeChat(p, v, messages, tools, live)
   // Gemini refuses an empty list of parameters.
@@ -139,7 +139,9 @@ async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDe
   if (b.error && !m) { const told = explain(v, Number(b.error.code) || 502, JSON.stringify(b)); throw Object.assign(new Error(told.message), { retry: told.code >= 500, code: told.code, why: told.message }) }
   if (!m || (!m.content && !m.tool_calls?.length)) throw Object.assign(new Error(`${v.name} رجّع رداً فارغاً`), { retry: true })
   const calls: ToolCall[] = m.tool_calls?.length ? m.tool_calls : calledInWords(m.content ?? '', tools)
-  return { tokens: Number(b.usage?.total_tokens) || (flow ? Math.ceil((body.length + (m.content?.length ?? 0)) / 4) : 0), // most leave the count out of a streamed answer
+  // Groq and Cerebras say how much of the day is left with every answer.
+  const daily = (k: string) => Number(res.headers[`x-ratelimit-${k}-requests-day`] ?? res.headers[`x-ratelimit-${k}-requests`]), limit = daily('limit'), left = daily('remaining')
+  return { ...(limit > 0 && left >= 0 ? { quota: { limit, left } } : {}), tokens: Number(b.usage?.total_tokens) || (flow ? Math.ceil((body.length + (m.content?.length ?? 0)) / 4) : 0), // most leave the count out of a streamed answer
     message: { ...m, role: 'assistant', content: m.tool_calls?.length || !calls.length ? m.content ?? null : null, ...(calls.length ? { tool_calls: calls } : {}) } as Message, model: `${v.name} · ${res.headers['x-routed-via'] ?? b.model ?? v.model}` }
 }
 /** Tries each provider in turn, twice when it is down and nobody else is waiting to answer. */

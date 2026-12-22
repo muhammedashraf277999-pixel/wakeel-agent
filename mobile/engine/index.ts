@@ -359,8 +359,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         }
         const failed = new Map<string, number>()
         let stuck = '' // no more tools then: the model writes up what it has
-        for (const st of steps) if (st.kind === 'tool' && st.status === 'failed') { const i = JSON.parse(st.input!), k = `${i.name}|${i.args}`, n = (failed.get(k) ?? 0) + 1; failed.set(k, n); if (n >= 3) stuck = `وقفت لأن نفس الخطوة فشلت 3 مرات: ${i.title}. ${st.output}` }
-        const last = !!stuck || steps.filter(st => st.kind === 'model').length >= (steps.some(st => st.kind === 'tool' && nameOf(st).startsWith('app_')) ? 60 : agent.max_steps)
+        for (const st of steps) if (st.seq >= run.since && st.kind === 'tool' && st.status === 'failed') { const i = JSON.parse(st.input!), k = `${i.name}|${i.args}`, n = (failed.get(k) ?? 0) + 1; failed.set(k, n); if (n >= 3) stuck = `وقفت لأن نفس الخطوة فشلت 3 مرات: ${i.title}. ${st.output}` }
+        const last = !!stuck || steps.filter(st => st.seq >= run.since && st.kind === 'model').length >= (steps.some(st => st.kind === 'tool' && nameOf(st).startsWith('app_')) ? 60 : agent.max_steps)
         const light = talking(), messages = light ? transcript(brief, near, prompt, steps) : transcript(system, got.past, prompt, steps)
         if (last) messages.push({ role: 'user', content: 'انتهى عدد الخطوات المسموح. اكتب أفضل نتيجة نهائية مما وصلت إليه، وقول إيه اللي ماقدرتش توصله وليه.' })
         const r: Awaited<ReturnType<typeof router.chat>> | null = await router.chat(got.providers, light ? (lesson ? 'deep' : 'chat') : kind, lane, messages, last ? [] : [...tools.values()].map(z => z.def).filter(d => (light ? hand(d.function.name) : d.function.name !== MORE)), show).finally(() => (x.live ? put(db, 'lanes', router.dump()) : undefined)).catch(async e => {
@@ -470,6 +470,9 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const g = await progress(x.db, goal); await put(x.db, 'goal_day', today)
       if (g.today < goal) p.notify('فاضل على هدف النهارده', `عملت ${g.today} من ${goal} نقطة.${g.streak ? ` كمّل علشان ما تقطعش ${g.streak} يوم متواصلين.` : ''}`)
     }
+    // One word before a free key runs out, so nobody finds out in the middle of a task.
+    const near = (await x.db.all('select * from provider order by pos')).map(r => ({ r, k: router.status({ id: r.id, name: r.name, base_url: r.base_url, api_key: '', model: r.model, models: JSON.parse(r.models), auto: !!r.auto }) })).filter(z => (z.k.share ?? 0) >= 0.8).map(z => z.r.name as string)
+    if (near.length && await setting(x.db, 'quota_day') !== `${today} ${near.join()}`) { await put(x.db, 'quota_day', `${today} ${near.join()}`); p.notify('الحصة المجانية قربت تخلص', `${near.join('، ')}: استهلكت أكتر من 80% من حصة النهارده.${near.length === (await x.db.one<{ n: number }>('select count(*) as n from provider'))!.n ? ' ضيف مفتاح تاني علشان الشغل ما يقفش.' : ' هكمل بالمفاتيح التانية لوحدي.'}`) }
     // Once a week, only for someone who is studying.
     if (hour >= 18 && hour < 22 && Date.now() - Number(await setting(x.db, 'week_at') ?? 0) > 6.9 * 86_400_000 && await x.db.one('select 1 from study where at < ? and at > ?', Date.now() - 5 * 86_400_000, Date.now() - 14 * 86_400_000)) {
       const g = await progress(x.db, goal); await put(x.db, 'week_at', String(Date.now()))
@@ -688,13 +691,20 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       return { ...t, runs, files: await db.all('select f.id, f.run_id, f.name from file f join run r on r.id = f.run_id where r.task_id = ? order by f.id', t.id),
         steps: steps.map(st => { const i = st.input ? JSON.parse(st.input) : null; return { id: st.id, kind: st.kind, status: st.status, model: st.model, name: i?.name ?? null, title: i?.title ?? null, args: i?.args?.slice(0, 4000) ?? null, output: st.kind === 'tool' ? st.output?.slice(0, 2000) ?? null : null } }) }
     }],
-    ['PATCH', new RegExp(`^/tasks/${ID}$`), on(z.object({ action: z.enum(['run', 'cancel']) }).strict(), (b, m, { db }) => db.tx(async q => {
+    ['PATCH', new RegExp(`^/tasks/${ID}$`), on(z.object({ action: z.enum(['run', 'cancel', 'resume']) }).strict(), (b, m, { db }) => db.tx(async q => {
       const t = found(await q.one('select status from task where id = ?', m[1]))
       if (b.action === 'cancel') {
         await q.run("update task set status = 'cancelled', next_run_at = null, updated_at = ? where id = ?", Date.now(), m[1])
         await q.run("update run set status = 'cancelled', finished_at = ? where task_id = ? and status in ('running','waiting_approval')", Date.now(), m[1])
       } else {
-        if (['running', 'waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'].includes(t.status)) throw new ApiError(409, 'المهمة شغالة بالفعل')
+        if (['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'].includes(t.status) && (b.action === 'resume' || t.status !== 'queued')) throw new ApiError(409, 'المهمة شغالة بالفعل')
+        const old = b.action === 'resume' ? await q.one("select id, scheduled_for, status from run where task_id = ? order by started_at desc limit 1", m[1]) : null
+        if (old && ['failed', 'cancelled'].includes(old.status)) {
+          // The same run goes on with everything it already found. Its earlier failures no longer count against it.
+          await q.run('update run set sent = 0, error = null, finished_at = null, since = (select coalesce(max(seq), -1) + 1 from step where run_id = ?) where id = ?', old.id, old.id)
+          await q.run("update task set status = 'queued', next_run_at = ?, updated_at = ? where id = ?", old.scheduled_for, Date.now(), m[1])
+          return void await audit(q, 'task_resume')
+        }
         await q.run("update task set status = 'queued', next_run_at = ?, updated_at = ? where id = ?", Date.now(), Date.now(), m[1])
       }
       await audit(q, `task_${b.action}`)

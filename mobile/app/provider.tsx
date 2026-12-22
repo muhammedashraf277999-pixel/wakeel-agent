@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Linking, Platform } from 'react-native'
-import { Button, Chips, Field, Note, Screen, T } from '../components/ui'
+import { Button, Card, Chips, Field, Note, Screen, T } from '../components/ui'
 import { api, useApi, uuidv7 } from '../lib/api'
 import { t } from '../lib/i18n'
 
@@ -21,6 +21,12 @@ const presets = [
   { name: 'FreeLLMAPI', url: Platform.OS === 'web' ? 'http://127.0.0.1:31415/v1' : 'http://127.0.0.1:3001/v1', keys: 'https://github.com/tashfeenahmed/freellmapi', looks: null, note: Platform.OS === 'web' ? t2('شغّل FreeLLMAPI على الكمبيوتر ده، وحط المفتاح اللي بيديهولك.', 'Run FreeLLMAPI on this computer and paste the key it gives you.') : t2('لازم FreeLLMAPI يكون شغال على الموبايل نفسه (مثلاً بتطبيق Termux).', 'FreeLLMAPI must run on this same phone, for example in Termux.') },
 ]
 const other = 'other'
+/** The way to a first key, for someone who has never made one. */
+const steps = (name: string) => ({
+  Gemini: t('1. اضغط "هات مفتاح" وادخل بحساب جوجل بتاعك.\n2. وافق على الشروط، واضغط Create API key.\n3. انسخ المفتاح (بيبدأ بـ AIza أو AQ).\n4. ارجع هنا، حطه في خانة المفتاح، واضغط "جرّب الاتصال واحفظ".', '1. Press "Get a key" and sign in with Google.\n2. Accept the terms and press Create API key.\n3. Copy the key (it starts with AIza or AQ).\n4. Come back, paste it below and press "Test and save".'),
+  Groq: t('1. اضغط "هات مفتاح" واعمل حساب بإيميلك.\n2. اضغط Create API Key واكتب أي اسم.\n3. انسخ المفتاح (بيبدأ بـ gsk) لأنه بيظهر مرة واحدة.\n4. حطه هنا واضغط "جرّب الاتصال واحفظ".', '1. Press "Get a key" and sign up.\n2. Press Create API Key and give it any name.\n3. Copy the key (it starts with gsk): it is shown once.\n4. Paste it here and press "Test and save".'),
+  OpenRouter: t('1. اضغط "هات مفتاح" واعمل حساب.\n2. اضغط Create Key واكتب أي اسم.\n3. انسخ المفتاح (بيبدأ بـ sk-or) لأنه بيظهر مرة واحدة.\n4. حطه هنا واضغط "جرّب الاتصال واحفظ".', '1. Press "Get a key" and sign up.\n2. Press Create Key and give it any name.\n3. Copy the key (it starts with sk-or): it is shown once.\n4. Paste it here and press "Test and save".'),
+} as Record<string, string>)[name]
 
 export default function Provider() {
   const { id } = useLocalSearchParams<{ id?: string }>(), client = useQueryClient()
@@ -45,7 +51,8 @@ export default function Provider() {
   return <Screen back title={t('مزود النموذج', 'Model provider')} footer={<Button icon="link" busy={busy === 'save'} disabled={!!busy || !f.name.trim() || !f.baseUrl || (!id && !f.apiKey) || (!auto && !f.model.trim())} title={busy === 'save' ? t('بجرب النماذج...', 'Trying the models...') : t('جرّب الاتصال واحفظ', 'Test and save')}
       onPress={() => act('save', async () => { await api('POST', '/providers', { id: id ?? newId, name: id || !preset ? f.name.trim() : label(f.name), model: auto && !id ? '' : f.model.trim(), auto: !!auto, ...address() }); await leave() })} />}>
     {id ? null : <Chips value={preset?.name ?? other} onChange={v => { const p = presets.find(x => x.name === v); setModels([]); setError(''); set({ name: p?.name ?? '', baseUrl: p?.url ?? 'https://', apiKey: '', model: '' }) }} items={[...presets.map(p => ({ v: p.name, label: p.name })), { v: other, label: t('غيره', 'Other') }]} />}
-    {preset && !id ? <><T dim>{preset.note()}</T>
+    {all && !all.length && !id ? <Note text={t('أول مرة؟ ابدأ بـ Gemini: مجاني وبيشوف الصور والفيديو. مش محتاج تدفع حاجة ولا تكتب بيانات بنك.', 'First time? Start with Gemini: free, and it sees pictures and video. No payment or bank details are needed.')} /> : null}
+    {preset && !id ? <><T dim>{preset.note()}</T>{steps(preset.name) ? <Card><T style={{ lineHeight: 28 }}>{steps(preset.name)}</T></Card> : null}
       <Button kind="soft" icon="open-outline" title={local ? t('افتح صفحة FreeLLMAPI', 'Open the FreeLLMAPI page') : t('هات مفتاح', 'Get a key')} onPress={() => { Linking.openURL(preset.keys) }} /></> : null}
     {!preset || id ? <Field label={t('الاسم', 'Name')} value={f.name} onChangeText={on('name')} /> : null}
     {!preset || local ? <Field ltr label={t('العنوان', 'Address')} hint={t('أي مزود متوافق مع OpenAI. لازم https، إلا لو شغال على نفس الجهاز.', 'Any OpenAI-compatible provider. It must be https unless it runs on this device.')} autoCapitalize="none" value={f.baseUrl} onChangeText={on('baseUrl')} /> : null}

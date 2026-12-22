@@ -1,15 +1,15 @@
 import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { AppState, Linking } from 'react-native'
+import { AppState, Linking, View } from 'react-native'
 import { Button, Card, Chips, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, signOut, useApi } from '../../lib/api'
 import { askForPermissions, backgroundOn, changeBackground, hasBackground, openMakerSettings, unrestricted } from '../../lib/background'
 import { t, setLang, setTheme, useLang, useTheme, when } from '../../lib/i18n'
 
-type Key = { id: string; name: string; refused: boolean; resting: number | null; why: number | null; model: string | null; calls: number; tokens: number }
+type Key = { id: string; name: string; refused: boolean; resting: number | null; why: number | null; model: string | null; calls: number; tokens: number; limit: number | null; share: number | null }
 /** One line on how a key is doing: working, resting until a time, or refused. */
 const keyText = (k: Key) => k.refused ? t('المفتاح مرفوض. اضغط علشان تصلحه', 'Key refused. Tap to fix it') : k.resting ? `${k.why === 429 || k.why === 402 ? t('الحصة خلصت، هيرجع', 'Quota used up, back at') : t('الموقع واقف، هيجرب تاني', 'Site is down, trying again at')} ${when(k.resting)}`
-  : k.calls ? `${k.model} · ${t(`${k.calls} طلب و${k.tokens.toLocaleString()} توكن النهارده`, `${k.calls} requests, ${k.tokens.toLocaleString()} tokens today`)}` : t('جاهز', 'Ready')
+  : k.calls ? `${k.model} · ${t(`${k.calls} طلب و${k.tokens.toLocaleString()} توكن النهارده`, `${k.calls} requests, ${k.tokens.toLocaleString()} tokens today`)}${k.share !== null ? t(` · حوالي ${Math.round(k.share * 100)}% من حصة اليوم`, ` · about ${Math.round(k.share * 100)}% of the day`) : ''}` : t('جاهز', 'Ready')
 export default function Settings() {
   const c = useColors(), lang = useLang(), theme = useTheme()
   const me = useApi<{ name: string; search: boolean; telegram: { token: boolean; linked: boolean } }>('/me', 5_000)
@@ -33,6 +33,9 @@ export default function Settings() {
     <T w={700}>{t('مفاتيح النماذج', 'Model keys')}</T>
     <T size={13} dim>{t('أضف أكتر من مفتاح: الوكيل بيختار النموذج الأنسب لكل مهمة، ولما حصة تخلص بيكمل بالباقي.', 'Add several keys: the agent picks the best model for each task and moves on when a quota ends.')}</T>
     {providers.data?.map(p => line(`${p.refused ? '🔴' : p.resting ? '🟠' : '🟢'} ${p.name}`, keyText(p), () => router.push({ pathname: '/provider', params: { id: p.id } }), p.id))}
+    {providers.data?.some(k => k.share !== null) ? <Card style={{ gap: 12 }}><T w={500}>{t('المجاني النهارده (تقريباً)', 'Free use today (about)')}</T>{providers.data.filter(k => k.share !== null).map(k => { const n = Math.round(k.share! * 100); return <View key={k.id} accessible accessibilityLabel={`${k.name} ${n}%`} style={{ gap: 6 }}><Row><T size={14} style={{ flex: 1 }}>{k.name}</T><T size={13} dim>{t(`${n}% من حوالي ${k.limit!.toLocaleString()} طلب`, `${n}% of about ${k.limit!.toLocaleString()} requests`)}</T></Row>
+      <View style={{ height: 8, borderRadius: 4, backgroundColor: c.soft, overflow: 'hidden' }}><View style={{ width: `${n}%`, height: 8, backgroundColor: n >= 80 ? c.warn : c.accent }} /></View></View> })}</Card> : null}
+    {providers.data?.some(k => k.calls && k.share === null) ? <T size={13} dim>{t('المواقع اللي مش بتقول حدها، هعرفه أول مرة حصتها تخلص وأوريهولك هنا.', 'Some sites do not state their limit. I learn it the first time it runs out and show it here.')}</T> : null}
     <Button kind="soft" icon="add" title={t('إضافة مفتاح', 'Add key')} onPress={() => router.push('/provider')} />
     <T w={700}>{t('بحث الويب', 'Web search')}</T>
     <Card style={{ gap: 12 }}><T dim>{me.data?.search ? t('شغال بمفتاح Tavily.', 'Using your Tavily key.') : t('شغال من غير مفتاح من كذا مصدر. لو بتبحث كتير، مفتاح Tavily المجاني أدق وأثبت.', 'Works without a key, from several sources. If you search a lot, a free Tavily key is steadier.')}</T>
