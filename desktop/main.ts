@@ -1,0 +1,70 @@
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, shell, Tray } from 'electron'
+import { existsSync } from 'node:fs'
+import { join, normalize, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createEngine } from '../mobile/engine'
+import { ApiError } from '../mobile/engine/platform'
+import { nodePlatform } from './platform'
+
+const web = join(__dirname, '../web'), ORIGIN = 'app://wakeel', hidden = process.argv.includes('--hidden')
+let win: BrowserWindow | null = null, tray: Tray | null = null, quitting = false
+
+if (process.env.WAKEEL_DATA) app.setPath('userData', process.env.WAKEEL_DATA) // used by the automatic test
+if (!app.requestSingleInstanceLock()) app.exit()
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+
+function show() {
+  if (win) { win.show(); return win.focus() }
+  win = new BrowserWindow({
+    width: 1100, height: 820, minWidth: 380, minHeight: 560, show: false, title: 'وكيلي', icon: join(web, 'icon.png'), autoHideMenuBar: true, backgroundColor: '#080C0B',
+    webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, devTools: !app.isPackaged },
+  })
+  win.once('ready-to-show', () => win?.show())
+  win.on('close', e => { if (!quitting) { e.preventDefault(); win?.hide() } }) // keeps working next to the clock
+  win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' } })
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(`${ORIGIN}/`)) e.preventDefault() })
+  win.loadURL(`${ORIGIN}/`)
+}
+
+app.on('second-instance', show)
+app.on('before-quit', () => { quitting = true })
+app.on('window-all-closed', () => {})
+app.whenReady().then(async () => {
+  app.setAppUserModelId('app.wakeel.desktop')
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('The system credential store is not available')
+  const engine = createEngine(nodePlatform(join(app.getPath('userData'), 'data'), {
+    encrypt: s => safeStorage.encryptString(s).toString('base64'), decrypt: s => safeStorage.decryptString(Buffer.from(s, 'base64')),
+  }, (title, body) => { const n = new Notification({ title, body }); n.on('click', show); n.show() }))
+
+  const s = (await import('electron')).session.defaultSession
+  s.setPermissionRequestHandler((_w, _p, cb) => cb(false))
+  protocol.handle('app', async req => {
+    const file = normalize(join(web, decodeURIComponent(new URL(req.url).pathname)))
+    const real = file.startsWith(web + sep) && existsSync(file) && !file.endsWith(sep) ? file : join(web, 'index.html')
+    const r = await net.fetch(pathToFileURL(real).toString()), headers = new Headers(r.headers)
+    // The screens talk only to this app; nothing shown on them can reach the internet.
+    headers.set('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    return new Response(r.body, { headers })
+  })
+  ipcMain.handle('call', async (e, method: unknown, path: unknown, body: unknown) => {
+    if (!e.senderFrame?.url.startsWith(`${ORIGIN}/`)) return { status: 403, error: 'forbidden' }
+    try { return { value: await engine.call(String(method), String(path), body) } } catch (x) { return x instanceof ApiError ? { status: x.status, error: x.message } : { status: 500, error: 'error' } }
+  })
+  await engine.call('POST', '/restore').catch(() => null)
+
+  // The screen may turn off, but the computer does not fall asleep by itself while someone is signed in and it is plugged in.
+  let awake = -1
+  const power = async () => {
+    const on = !powerMonitor.isOnBatteryPower() && !!(await engine.call('GET', '/accounts')).current
+    if (on && awake < 0) awake = powerSaveBlocker.start('prevent-app-suspension')
+    if (!on && awake >= 0) { powerSaveBlocker.stop(awake); awake = -1 }
+  }
+  setInterval(() => power().catch(() => {}), 30_000); power().catch(() => {})
+
+  if (app.isPackaged && !process.env.WAKEEL_DATA) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] })
+  tray = new Tray(nativeImage.createFromPath(join(web, 'icon.png')).resize({ width: 32, height: 32 }))
+  tray.setToolTip('وكيلي شغال')
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'افتح وكيلي', click: show }, { type: 'separator' }, { label: 'اقفل خالص', click: () => app.quit() }]))
+  tray.on('click', show)
+  if (!hidden) show()
+}).catch(e => { console.error(e instanceof Error ? e.message : 'start failed'); app.exit(1) })

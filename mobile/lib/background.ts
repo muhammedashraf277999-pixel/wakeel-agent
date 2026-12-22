@@ -1,0 +1,28 @@
+import { AppRegistry, AppState, PermissionsAndroid, Platform } from 'react-native'
+import Native from '../modules/wakeel-native'
+import { engine } from './engine'
+import { getSecret, setSecret } from './secure'
+
+let end = () => {}
+// Runs for as long as the service lives, also when it started after a reboot and no screen was ever opened.
+AppRegistry.registerHeadlessTask('WakeelEngine', () => async () => {
+  const me = await engine.call('POST', '/restore').catch(() => null)
+  if (!me && AppState.currentState !== 'active') return Native.setBackground(false) // nobody is signed in
+  await new Promise<void>(r => { end = r })
+})
+export const hasBackground = true
+export const backgroundOn = async () => (await getSecret('background')) !== '0'
+export const unrestricted = () => Native.unrestricted()
+export const openMakerSettings = () => { Native.openMakerSettings() }
+/** Called at sign in: on unless the person turned it off. */
+export async function startBackground() { if (await backgroundOn()) Native.setBackground(true) }
+export function stopBackground() { Native.setBackground(false); end(); end = () => {} }
+export async function changeBackground(on: boolean) {
+  await setSecret('background', on ? '1' : '0')
+  if (on) Native.setBackground(true); else stopBackground()
+}
+/** The two system questions that decide whether Android lets the agent keep working while the phone sleeps. */
+export async function askForPermissions() {
+  if (Number(Platform.Version) >= 33) await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS')
+  if (!Native.unrestricted()) Native.askUnrestricted()
+}

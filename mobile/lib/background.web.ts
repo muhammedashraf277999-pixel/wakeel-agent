@@ -1,0 +1,9 @@
+// The desktop app stays next to the clock and does this itself.
+export const hasBackground = false
+export const backgroundOn = async () => true
+export const unrestricted = () => true
+export const openMakerSettings = () => {}
+export const startBackground = async () => {}
+export const stopBackground = () => {}
+export const changeBackground = async (_on: boolean) => {}
+export const askForPermissions = async () => {}

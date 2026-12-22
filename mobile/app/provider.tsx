@@ -1,24 +1,55 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
-import { Button, Field, Note, Screen } from '../components/ui'
+import { Linking, Platform } from 'react-native'
+import { Button, Chips, Field, Note, Screen, T } from '../components/ui'
 import { api, useApi, uuidv7 } from '../lib/api'
 import { t } from '../lib/i18n'
 
+// `best` picks the model offered first; the person can choose any other from the provider's own list.
+const presets = [
+  { name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai', keys: 'https://aistudio.google.com/apikey', best: [/^gemini-flash-latest$/, /^gemini-[\d.]+-flash$/, /flash/] },
+  { name: 'Groq', url: 'https://api.groq.com/openai/v1', keys: 'https://console.groq.com/keys', best: [/gpt-oss-120b/, /llama-3\.3-70b/, /70b|120b/] },
+  { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1', keys: 'https://openrouter.ai/settings/keys', best: [/^openrouter\/free$/, /:free$/] },
+  { name: 'Cerebras', url: 'https://api.cerebras.ai/v1', keys: 'https://cloud.cerebras.ai', best: [/gpt-oss-120b/, /70b|120b/] },
+  { name: 'Mistral', url: 'https://api.mistral.ai/v1', keys: 'https://console.mistral.ai/api-keys', best: [/^mistral-small-latest$/, /small/] },
+  { name: 'FreeLLMAPI', url: Platform.OS === 'web' ? 'http://127.0.0.1:31415/v1' : 'http://127.0.0.1:3001/v1', keys: 'https://github.com/tashfeenahmed/freellmapi', best: [/^auto$/] },
+]
+const other = 'other'
+
 export default function Provider() {
   const { id } = useLocalSearchParams<{ id?: string }>(), client = useQueryClient()
-  const old = useApi<{ id: string; name: string; base_url: string; default_model: string }[]>('/providers').data?.find(p => p.id === id)
+  const old = useApi<{ id: string; name: string; base_url: string; model: string }[]>('/providers').data?.find(p => p.id === id)
   const [newId] = useState(uuidv7), [busy, setBusy] = useState(''), [error, setError] = useState('')
-  const [f, set] = useState({ name: old?.name ?? 'FreeLLMAPI', baseUrl: old?.base_url ?? 'http://freellmapi:3001/v1', apiKey: '', model: old?.default_model ?? 'auto' })
+  const [f, set] = useState({ name: old?.name ?? 'Gemini', baseUrl: old?.base_url ?? presets[0].url, apiKey: '', model: old?.model ?? '' })
+  const [models, setModels] = useState<string[]>([])
+  const preset = presets.find(p => p.url === f.baseUrl)
   const on = (k: keyof typeof f) => (v: string) => set(p => ({ ...p, [k]: v }))
-  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries(); router.back() } catch (e) { setError((e as Error).message); setBusy('') } }
-  return <Screen back title={t('مزود النموذج', 'Model provider')} footer={<Button busy={busy === 'save'} disabled={!!busy || !f.name || !f.baseUrl || !f.model || (!id && !f.apiKey)} title={t('جرّب الاتصال واحفظ', 'Test and save')}
-    onPress={() => act('save', () => api('POST', '/providers', { id: id ?? newId, name: f.name.trim(), baseUrl: f.baseUrl.trim(), model: f.model.trim(), ...(f.apiKey.trim() ? { apiKey: f.apiKey.trim() } : {}) }))} />}>
-    <Field label={t('الاسم', 'Name')} value={f.name} onChangeText={on('name')} />
-    <Field ltr label={t('العنوان', 'Address')} hint={t('العنوان الجاهز هو FreeLLMAPI المثبت مع السيرفر. لأي مزود آخر متوافق مع OpenAI اكتب رابط https الخاص به.', 'The default is the FreeLLMAPI installed with your server. For any other OpenAI-compatible provider, enter its https address.')} autoCapitalize="none" value={f.baseUrl} onChangeText={on('baseUrl')} />
-    <Field ltr label={t('المفتاح', 'API key')} secureTextEntry autoCapitalize="none" placeholder={id ? '••••••••' : 'freellmapi-...'} value={f.apiKey} onChangeText={on('apiKey')} />
-    <Field ltr label={t('النموذج', 'Model')} autoCapitalize="none" value={f.model} onChangeText={on('model')} hint={t('auto يخلي FreeLLMAPI يختار أفضل نموذج متاح.', 'auto lets FreeLLMAPI pick the best available model.')} />
+  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const leave = async () => { await client.invalidateQueries(); router.back() }
+  const address = () => ({ baseUrl: f.baseUrl.trim(), ...(f.apiKey.trim() ? { apiKey: f.apiKey.trim() } : {}) })
+  const load = () => act('models', async () => {
+    const list = await api<string[]>('POST', '/providers/models', { ...(id ? { id } : {}), ...address() })
+    const best = preset?.best.map(r => list.find(m => r.test(m))).find(Boolean) ?? list[0] ?? ''
+    setModels(list); set(p => ({ ...p, model: list.includes(p.model) ? p.model : best }))
+  })
+  const local = preset?.name === 'FreeLLMAPI'
+  return <Screen back title={t('مزود النموذج', 'Model provider')} footer={f.model
+    ? <Button busy={busy === 'save'} disabled={!!busy || !f.name.trim() || !f.baseUrl || (!id && !f.apiKey)} title={t('جرّب الاتصال واحفظ', 'Test and save')}
+      onPress={() => act('save', async () => { await api('POST', '/providers', { id: id ?? newId, name: f.name.trim(), model: f.model.trim(), ...address() }); await leave() })} />
+    : <Button busy={busy === 'models'} disabled={!!busy || !f.baseUrl || !f.apiKey} title={t('التالي: اختيار النموذج', 'Next: choose a model')} onPress={load} />}>
+    {id ? null : <Chips value={preset?.name ?? other} onChange={v => { const p = presets.find(x => x.name === v); setModels([]); setError(''); set({ name: p?.name ?? '', baseUrl: p?.url ?? 'https://', apiKey: '', model: '' }) }} items={[...presets.map(p => ({ v: p.name, label: p.name })), { v: other, label: t('غيره', 'Other') }]} />}
+    {preset && !id ? <><T dim>{!local ? t('اعمل مفتاح مجاني من موقع المزود، انسخه وحطه هنا.', 'Create a free key on the provider\u2019s site and paste it here.')
+      : Platform.OS === 'web' ? t('شغّل FreeLLMAPI على الكمبيوتر ده، وحط المفتاح اللي بيديهولك.', 'Run FreeLLMAPI on this computer and paste the key it gives you.')
+        : t('لازم FreeLLMAPI يكون شغال على الموبايل نفسه (مثلاً بتطبيق Termux).', 'FreeLLMAPI must run on this same phone, for example in Termux.')}</T>
+      <Button kind="soft" icon="open-outline" title={local ? t('افتح صفحة FreeLLMAPI', 'Open the FreeLLMAPI page') : t('هات مفتاح', 'Get a key')} onPress={() => { Linking.openURL(preset.keys) }} /></> : null}
+    {!preset || id ? <Field label={t('الاسم', 'Name')} value={f.name} onChangeText={on('name')} /> : null}
+    {!preset || local ? <Field ltr label={t('العنوان', 'Address')} hint={t('أي مزود متوافق مع OpenAI. لازم https، إلا لو شغال على نفس الجهاز.', 'Any OpenAI-compatible provider. It must be https unless it runs on this device.')} autoCapitalize="none" value={f.baseUrl} onChangeText={on('baseUrl')} /> : null}
+    <Field ltr label={t('المفتاح', 'API key')} secureTextEntry autoCapitalize="none" placeholder={id ? '••••••••' : ''} value={f.apiKey} onChangeText={on('apiKey')} />
+    {f.model || models.length ? <Field ltr label={t('النموذج', 'Model')} autoCapitalize="none" value={f.model} onChangeText={on('model')} /> : null}
+    {models.length > 1 ? <Chips value={f.model} onChange={on('model')} items={models.slice(0, 24).map(m => ({ v: m, label: m }))} /> : null}
+    {id && !models.length ? <Button kind="soft" busy={busy === 'models'} title={t('اعرض النماذج المتاحة', 'Show available models')} onPress={load} /> : null}
     {error ? <Note bad text={error} /> : null}
-    {id ? <Button kind="bad" busy={busy === 'del'} title={t('حذف المزود', 'Delete provider')} onPress={() => act('del', () => api('DELETE', `/providers/${id}`))} /> : null}
+    {id ? <Button kind="bad" busy={busy === 'del'} title={t('حذف المزود', 'Delete provider')} onPress={() => act('del', async () => { await api('DELETE', `/providers/${id}`); await leave() })} /> : null}
   </Screen>
 }

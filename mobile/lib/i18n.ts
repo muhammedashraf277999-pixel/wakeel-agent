@@ -17,11 +17,11 @@ export async function loadLang() {
   if (v === 'light' || v === 'dark') { theme = v; subs.forEach(f => f()) }
   if ((await getSecret('lang')) === 'en') { lang = 'en'; subs.forEach(f => f()) } }
 
-export const when = (iso: string | null) => iso
+export const when = (iso: number | null) => iso
   ? new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)) : ''
 export const statusText = (s: string) => ({
   queued: t('في الانتظار', 'Queued'), running: t('بينفّذ', 'Running'), waiting_approval: t('محتاج موافقتك', 'Needs your OK'),
-  scheduled: t('مجدولة', 'Scheduled'), done: t('خلصت', 'Done'), failed: t('فشلت', 'Failed'), cancelled: t('متوقفة', 'Stopped'), offline: t('هتتبعت لما الاتصال يرجع', 'Sends when you are back online'),
+  scheduled: t('مجدولة', 'Scheduled'), done: t('خلصت', 'Done'), failed: t('فشلت', 'Failed'), cancelled: t('متوقفة', 'Stopped'), waiting_network: t('مستني الإنترنت', 'Waiting for internet'),
 }[s] ?? s)
 export function cronText(cron: string | null) {
   const m = cron?.match(/^(\d+) (\d+) \* \* (\*|\d)$/)

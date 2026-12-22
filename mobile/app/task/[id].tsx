@@ -5,17 +5,17 @@ import { Alert, Platform, Pressable, Share, View } from 'react-native'
 import { Badge, Button, Card, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, useApi } from '../../lib/api'
 import { cronText, statusText, t, when } from '../../lib/i18n'
-import { openRemoteFile } from '../../lib/transfer'
+import { openFile } from '../../lib/transfer'
 
-type Run = { id: string; status: string; result: string | null; error: string | null; started_at: string; finished_at: string | null }
+type Run = { id: string; status: string; result: string | null; error: string | null; started_at: number; finished_at: number | null }
 type Step = { id: string; kind: 'model' | 'tool'; status: string; title: string | null; args: string | null; output: string | null }
-type Task = { id: string; title: string; prompt: string; status: string; cron: string | null; next_run_at: string | null; agent: string; runs: Run[]; steps: Step[]; files: { id: string; run_id: string; name: string }[] }
+type Task = { id: string; title: string; prompt: string; status: string; cron: string | null; next_run_at: number | null; agent: string; runs: Run[]; steps: Step[]; files: { id: string; run_id: string; name: string }[] }
 const pretty = (s: string | null) => { try { return Object.entries(JSON.parse(s || '{}')).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n') } catch { return s ?? '' } }
 
 export default function TaskScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const c = useColors(), client = useQueryClient()
-  const q = useApi<Task>(`/tasks/${id}`, d => (d && ['queued', 'running'].includes(d.status) ? 2000 : 15_000))
+  const q = useApi<Task>(`/tasks/${id}`, d => (d && ['queued', 'running', 'waiting_network'].includes(d.status) ? 2000 : 15_000))
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [open, setOpen] = useState(''), [older, setOlder] = useState('')
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key); setError('')
@@ -30,7 +30,7 @@ export default function TaskScreen() {
   const d = q.data
   if (!d) return <Screen back title={t('المهمة', 'Task')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton rows={3} />}</Screen>
   const [last, ...rest] = d.runs
-  const active = ['queued', 'running', 'waiting_approval'].includes(d.status)
+  const active = ['queued', 'running', 'waiting_approval', 'waiting_network'].includes(d.status)
   return <Screen back title={d.title} onRefresh={() => q.refetch()} refreshing={q.isRefetching && busy === 'pull'}
     action={<Pressable accessibilityRole="button" accessibilityLabel={t('حذف المهمة', 'Delete task')} hitSlop={12} onPress={remove}><Icon name="trash-outline" color={c.bad} /></Pressable>}>
     <Row><Badge status={d.status} /><T size={13} dim style={{ flex: 1 }}>{d.status === 'scheduled' ? `${d.cron ? `${cronText(d.cron)} · ` : ''}${when(d.next_run_at)}` : d.agent}</T></Row>
@@ -47,7 +47,7 @@ export default function TaskScreen() {
       <T size={16} selectable>{last.result}</T>
       <Button kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => Share.share({ message: last.result! }).catch(() => {})} />
     </Card> : last?.error ? <Note bad text={last.error} /> : null}
-    {d.files.filter(f => f.run_id === last?.id).map(f => <Card key={f.id} onPress={() => act(f.id, () => openRemoteFile(f.id, f.name))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
+    {d.files.filter(f => f.run_id === last?.id).map(f => <Card key={f.id} onPress={() => act(f.id, () => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
 
     <Row>{active
       ? <Button style={{ flex: 1 }} kind="bad" icon="stop" title={t('إيقاف', 'Stop')} busy={busy === 'cancel'} onPress={() => act('cancel', () => api('PATCH', `/tasks/${id}`, { action: 'cancel' }))} />

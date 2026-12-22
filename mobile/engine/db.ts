@@ -1,0 +1,44 @@
+import type { RawDb, Row, Val } from './platform'
+
+export type Q = { run(sql: string, ...p: Val[]): Promise<number>; all<T = Row>(sql: string, ...p: Val[]): Promise<T[]>; one<T = Row>(sql: string, ...p: Val[]): Promise<T | undefined> }
+export type Db = Q & { tx<T>(fn: (q: Q) => Promise<T>): Promise<T>; close(): Promise<void> }
+
+const SCHEMA = `
+create table setting (k text primary key, v text not null);
+create table provider (id text primary key, name text not null, base_url text not null, api_key text not null, model text not null, pos integer not null);
+create table agent (id text primary key, name text not null, instructions text not null, provider_id text references provider on delete set null, model text, max_steps integer not null default 20);
+create table tool (id text primary key, source text not null check (source in ('mcp','skill')), ref text not null unique, title text not null, version text not null, hash text not null,
+  manifest text not null, endpoint text, headers text, mode text not null default 'ask' check (mode in ('auto','ask','deny')));
+create table task (id text primary key, agent_id text not null references agent on delete cascade, title text not null, prompt text not null,
+  status text not null check (status in ('queued','running','waiting_approval','waiting_network','done','failed','cancelled','scheduled')),
+  cron text, next_run_at integer, telegram integer not null default 1, by_run text, version integer not null default 1, created_at integer not null, updated_at integer not null);
+create index task_due on task (next_run_at);
+create table run (id text primary key, task_id text not null references task on delete cascade, scheduled_for integer not null, status text not null,
+  result text, error text, tries integer not null default 0, started_at integer not null, finished_at integer, sent integer not null default 0, send_tries integer not null default 0, send_at integer not null default 0,
+  unique (task_id, scheduled_for));
+create table step (id text primary key, run_id text not null references run on delete cascade, seq integer not null, kind text not null check (kind in ('model','tool')),
+  input text, output text, model text, status text not null, unique (run_id, seq));
+create table file (id text primary key, run_id text references run on delete set null, name text not null, mime text not null, size integer not null, data blob not null, created_at integer not null);
+create table memory (id text primary key, agent_id text not null references agent on delete cascade, body text not null);
+create table audit (id text primary key, action text not null, detail text, at integer not null);
+create trigger audit_keep_u before update on audit begin select raise(abort, 'audit is append-only'); end;
+create trigger audit_keep_d before delete on audit begin select raise(abort, 'audit is append-only'); end;
+pragma user_version = 1;`
+
+export async function wrap(raw: RawDb): Promise<Db> {
+  await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
+  const { user_version } = (await raw.all('pragma user_version', []))[0]
+  if (user_version === 0) await raw.exec(`begin; ${SCHEMA} commit;`)
+  // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
+  let tail: Promise<unknown> = Promise.resolve()
+  const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }
+  const q: Q = { run: (s, ...p) => raw.run(s, p), all: (s, ...p) => raw.all(s, p) as Promise<any[]>, one: async (s, ...p) => (await raw.all(s, p))[0] as any }
+  return {
+    run: (s, ...p) => turn(() => q.run(s, ...p)), all: (s, ...p) => turn(() => q.all(s, ...p)) as Promise<any[]>, one: (s, ...p) => turn(() => q.one(s, ...p)) as Promise<any>,
+    tx: fn => turn(async () => {
+      await raw.exec('begin immediate')
+      try { const r = await fn(q); await raw.exec('commit'); return r } catch (e) { await raw.exec('rollback').catch(() => {}); throw e }
+    }),
+    close: () => turn(() => raw.close()),
+  }
+}

@@ -1,0 +1,84 @@
+import { hashRaw } from '@node-rs/argon2'
+import Database from 'better-sqlite3-multiple-ciphers'
+import { randomBytes } from 'node:crypto'
+import { lookup as dnsLookup, type LookupAddress } from 'node:dns'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
+import https from 'node:https'
+import { BlockList, isIP, type LookupFunction } from 'node:net'
+import { join } from 'node:path'
+import { extractText, getDocumentProxy } from 'unpdf'
+import { ApiError, NetworkError, type Platform, type Req, type Res } from '../mobile/engine/platform'
+
+const local = new BlockList()
+for (const [a, n] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3]] as const) local.addSubnet(a, n, 'ipv4')
+const global6 = new BlockList(), odd6 = new BlockList()
+global6.addSubnet('2000::', 3, 'ipv6')
+for (const [a, n] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16]] as const) odd6.addSubnet(a, n, 'ipv6')
+export const isPublicIp = (ip: string) => isIP(ip) === 4 ? !local.check(ip, 'ipv4') : isIP(ip) === 6 && global6.check(ip, 'ipv6') && !odd6.check(ip, 'ipv6')
+
+const refuse = () => new ApiError(400, 'عنوان داخلي غير مسموح')
+// Checked inside the socket's own DNS lookup, so a second DNS answer cannot swap the address.
+const publicLookup: LookupFunction = (host, opts, cb) => dnsLookup(host, { ...opts, all: true }, (err, list) => {
+  if (err) return cb(err, '', 0)
+  if (!list.length || list.some(a => !isPublicIp(a.address))) return cb(refuse(), '', 0)
+  if (opts.all) return (cb as unknown as (e: null, a: LookupAddress[]) => void)(null, list)
+  cb(null, list[0].address, list[0].family)
+})
+function once(u: URL, r: Req, loop: boolean, signal: AbortSignal) {
+  return new Promise<Res>((ok, no) => {
+    const fail = (e: Error) => no(e instanceof ApiError ? e : new NetworkError('لا يوجد اتصال'))
+    const q = (loop ? http : https).request(u, { method: r.method ?? 'GET', headers: { 'accept-encoding': 'identity', ...r.headers, ...(r.body !== undefined ? { 'content-length': Buffer.byteLength(r.body as string) } : {}) }, signal, lookup: loop ? undefined : publicLookup }, res => {
+      const parts: Buffer[] = []
+      let size = 0
+      res.on('data', (d: Buffer) => { size += d.length; if (size > (r.max ?? 5_000_000)) { res.destroy(); no(new ApiError(502, 'الرد أكبر من المسموح')) } else parts.push(d) })
+      res.on('end', () => ok({ status: res.statusCode ?? 0, headers: Object.fromEntries(Object.entries(res.headers).map(([k, v]) => [k, String(v)])), body: new Uint8Array(Buffer.concat(parts)) }))
+      res.on('error', fail)
+    })
+    q.on('error', fail)
+    q.end(r.body)
+  })
+}
+export async function guardedFetch(url: string, r: Req, loopback = false): Promise<Res> {
+  let u = new URL(url), h = r
+  const signal = AbortSignal.timeout(r.timeout ?? 25_000)
+  for (let hop = 0; hop < 6; hop++) {
+    const loop = loopback && u.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(u.hostname), host = u.hostname.replace(/^\[|\]$/g, '')
+    if (u.username || u.password || (!loop && (u.protocol !== 'https:' || (isIP(host) && !isPublicIp(host))))) throw refuse()
+    const res = await once(u, h, loop, signal), next = res.headers.location
+    if (![301, 302, 303, 307, 308].includes(res.status) || !next || (r.method ?? 'GET') !== 'GET') return res
+    const to = new URL(next, u)
+    if (to.protocol === 'http:' && !loop) to.protocol = 'https:'
+    if (to.origin !== u.origin) h = { ...r, headers: r.headers?.['user-agent'] ? { 'user-agent': r.headers['user-agent'] } : {} } // keys stay with the site they belong to
+    u = to
+  }
+  throw new ApiError(502, 'تحويلات كثيرة')
+}
+
+export type Vault = { encrypt(s: string): string; decrypt(s: string): string }
+export function nodePlatform(dir: string, vault: Vault, notify: Platform['notify'], fetch: Platform['fetch'] = guardedFetch): Platform {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const file = join(dir, 'secrets.json')
+  const secrets: Record<string, string> = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+  const flush = () => { writeFileSync(`${file}.new`, JSON.stringify(secrets), { mode: 0o600, flush: true }); renameSync(`${file}.new`, file) }
+  return {
+    fetch, notify,
+    async openDb(name, key) {
+      const d = new Database(join(dir, name))
+      d.pragma("cipher = 'sqlcipher'"); d.pragma(`key = "x'${key}'"`)
+      return {
+        exec: async s => void d.exec(s),
+        run: async (s, p) => d.prepare(s).run(...p).changes,
+        all: async (s, p) => (d.prepare(s).all(...p) as Record<string, unknown>[]).map(r => { for (const k in r) if (Buffer.isBuffer(r[k])) r[k] = new Uint8Array(r[k] as Buffer); return r }),
+        close: async () => void d.close(),
+      }
+    },
+    deleteDb: async name => { for (const x of ['', '-wal', '-shm']) rmSync(join(dir, name + x), { force: true }) },
+    argon2: async (pw, salt) => new Uint8Array(await hashRaw(pw, { salt, memoryCost: 65536, timeCost: 3, parallelism: 1, outputLen: 32, algorithm: 2 })),
+    random: n => new Uint8Array(randomBytes(n)),
+    getSecret: async k => (k in secrets ? vault.decrypt(secrets[k]) : null),
+    setSecret: async (k, v) => { secrets[k] = vault.encrypt(v); flush() },
+    delSecret: async k => { delete secrets[k]; flush() },
+    async pdfText(data) { return (await extractText(await getDocumentProxy(data), { mergePages: true })).text },
+  }
+}

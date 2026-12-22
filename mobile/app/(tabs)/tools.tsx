@@ -6,7 +6,7 @@ import { api, useApi } from '../../lib/api'
 import { t } from '../../lib/i18n'
 
 type Installed = { id: string; source: string; title: string; description: string | null; tools: string[] | null; mode: 'auto' | 'ask' | 'deny' }
-export type StoreItem = { ref: string; title: string; description: string; version: string; website: string | null; url: string; headers: { name: string; description: string; required: boolean }[] }
+export type StoreItem = { ref: string; title: string; description: string; version: string; url: string; headers: { name: string; description: string; required: boolean }[] }
 const builtin = () => [
   [t('بحث الويب', 'Web search'), t('نتائج حديثة من الإنترنت', 'Fresh results from the internet')], [t('قراءة الصفحات وملفات PDF', 'Read pages and PDFs'), t('يفتح الروابط ويلخصها', 'Opens and summarizes links')],
   [t('الملفات', 'Files'), t('يقرأ ملفاتك وينشئ ملفات جديدة', 'Reads your files and creates new ones')], [t('الجدولة والتذكير', 'Scheduling'), t('مهام في موعد أو متكررة', 'One-time or repeating tasks')],
@@ -37,23 +37,23 @@ function Mine() {
 }
 function Registry() {
   const [text, setText] = useState(''), term = useDeferredValue(text.trim())
-  const q = useQuery({ queryKey: ['registry', term], queryFn: async () => { await new Promise(r => setTimeout(r, 350)); return api<StoreItem[]>('GET', `/store/registry?q=${encodeURIComponent(term)}`) } })
+  const q = useQuery({ queryKey: ['registry', term], queryFn: async () => { await new Promise(r => setTimeout(r, 350)); return api<StoreItem[]>('POST', '/store/registry', { q: term }) } })
   return <>
     <Field ltr label={t('ابحث في السجل الرسمي', 'Search the official registry')} placeholder="calendar, weather, notion" value={text} onChangeText={setText} autoCapitalize="none" />
     <T size={13} dim>{t('أي حد يقدر ينشر في السجل، والأدوات دي بتشتغل على سيرفرات أصحابها. ثبّت من جهات تعرفها.', 'Anyone can publish here and these tools run on their owners\u2019 servers. Install from sources you know.')}</T>
-    {q.isLoading ? <Skeleton /> : q.error ? <Note bad text={q.error.message} /> : q.data?.length ? q.data.map(i => <Card key={i.ref} label={i.title} onPress={() => open({ kind: 'mcp', source: 'mcp_registry', ...i })}>
+    {q.isLoading ? <Skeleton /> : q.error ? <Note bad text={q.error.message} /> : q.data?.length ? q.data.map(i => <Card key={i.ref} label={i.title} onPress={() => open({ kind: 'mcp', ...i })}>
       <T w={700} lines={1}>{i.title}</T><T size={13} dim lines={3}>{i.description}</T><Row><T size={12} dim lines={1} style={{ flex: 1 }}>{i.ref}</T>{i.headers.length ? <T size={12} dim>{t('محتاجة مفتاح', 'Needs a key')}</T> : null}</Row>
     </Card>) : <Empty icon="search-outline" title={t('مفيش نتائج', 'No results')} text={t('جرّب كلمة إنجليزية تانية.', 'Try another word.')} />}
   </>
 }
 function Skills() {
   const [repo, setRepo] = useState('anthropics/skills'), [asked, setAsked] = useState('anthropics/skills')
-  const q = useQuery({ queryKey: ['skills', asked], queryFn: () => api<{ sha: string; skills: { path: string; name: string }[] }>('GET', `/store/skills?repo=${encodeURIComponent(asked)}`), staleTime: 600_000 })
+  const q = useQuery({ queryKey: ['skills', asked], queryFn: () => api<{ sha: string; skills: { path: string; name: string }[] }>('POST', '/store/skills', { repo: asked }), staleTime: 600_000 })
   return <>
     <Field ltr label={t('مستودع GitHub', 'GitHub repository')} value={repo} onChangeText={setRepo} autoCapitalize="none" autoCorrect={false} onSubmitEditing={() => setAsked(repo.trim())} />
     <Button kind="soft" title={t('اعرض المهارات', 'Show skills')} busy={q.isFetching} onPress={() => setAsked(repo.trim())} />
     <T size={13} dim>{t('المهارة تعليمات مكتوبة بس. أي سكربتات معاها مش بتتنزل، فالمهارات المعتمدة عليها مش هتشتغل كاملة.', 'A skill is written guidance only. Its scripts are not downloaded, so skills that rely on them are limited.')}</T>
-    {q.error ? <Note bad text={q.error.message} /> : q.data?.skills.map(s => <Card key={s.path} onPress={() => open({ kind: 'skill', source: 'skill', repo: asked, sha: q.data.sha, path: s.path, title: s.name })}><T w={500}>{s.name}</T></Card>)}
+    {q.error ? <Note bad text={q.error.message} /> : q.data?.skills.map(s => <Card key={s.path} onPress={() => open({ kind: 'skill', repo: asked, sha: q.data.sha, path: s.path, title: s.name })}><T w={500}>{s.name}</T></Card>)}
   </>
 }
 function ByUrl() {
@@ -61,6 +61,6 @@ function ByUrl() {
   return <>
     <Field label={t('اسم الأداة', 'Tool name')} value={title} onChangeText={setTitle} />
     <Field ltr label={t('رابط MCP', 'MCP address')} placeholder="https://example.com/mcp" value={url} onChangeText={setUrl} autoCapitalize="none" keyboardType="url" />
-    <Button title={t('راجع الأداة', 'Review tool')} disabled={!title.trim() || !/^https:\/\/\S+\.\S+/.test(url.trim())} onPress={() => open({ kind: 'mcp', source: 'mcp_url', ref: url.trim(), url: url.trim(), title: title.trim(), version: 'live', headers: [{ name: 'Authorization', description: t('اختياري، مثال: Bearer xxxx', 'Optional, e.g. Bearer xxxx'), required: false }] })} />
+    <Button title={t('راجع الأداة', 'Review tool')} disabled={!title.trim() || !/^https:\/\/\S+\.\S+/.test(url.trim())} onPress={() => open({ kind: 'mcp', ref: url.trim(), url: url.trim(), title: title.trim(), version: 'live', headers: [{ name: 'Authorization', description: t('اختياري، مثال: Bearer xxxx', 'Optional, e.g. Bearer xxxx'), required: false }] })} />
   </>
 }

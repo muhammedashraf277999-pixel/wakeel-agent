@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Button, Card, Chips, Field, Note, Row, Screen, T } from '../components/ui'
-import { sendTask, useApi, uuidv7 } from '../lib/api'
+import { api, useApi, uuidv7 } from '../lib/api'
 import { dayName, t } from '../lib/i18n'
 import { pickAndUpload } from '../lib/transfer'
 
@@ -23,8 +23,8 @@ export default function New() {
     if (mode === 'once' && at() < new Date()) return setError(t('الموعد ده فات', 'That time has passed'))
     setBusy('send')
     try {
-      await sendTask({ id, prompt: prompt.trim(), telegram: !!telegram, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Cairo',
-        ...(agent ? { agentId: agent } : {}), ...(mode === 'once' ? { runAt: at().toISOString() } : {}),
+      await api('POST', '/tasks', { id, prompt: prompt.trim(), telegram: !!telegram,
+        ...(agent ? { agentId: agent } : {}), ...(mode === 'once' ? { runAt: +at() } : {}),
         ...(mode === 'daily' ? { cron: `${+hm![2]} ${+hm![1]} * * *` } : mode === 'weekly' ? { cron: `${+hm![2]} ${+hm![1]} * * ${day}` } : {}) })
       client.invalidateQueries()
       router.back()

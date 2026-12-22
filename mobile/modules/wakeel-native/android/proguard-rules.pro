@@ -1,0 +1,3 @@
+-dontwarn com.gemalto.jp2.**
+-dontwarn org.bouncycastle.**
+-dontwarn javax.naming.**

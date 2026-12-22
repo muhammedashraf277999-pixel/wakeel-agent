@@ -10,11 +10,11 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import { AppState, View } from 'react-native'
 import { Lock } from '../components/lock'
 import { useColors, useDark } from '../components/ui'
-import { flushOutbox, isOffline, restore, setSignedOutHandler } from '../lib/api'
+import { restore, setSignedOutHandler } from '../lib/api'
 import { loadLang, useLang } from '../lib/i18n'
 
 SplashScreen.preventAutoHideAsync()
-const client = new QueryClient({ defaultOptions: { queries: { staleTime: 5_000, gcTime: 3600_000, retry: (n, e) => n < 1 && !isOffline(e) } } })
+const client = new QueryClient({ defaultOptions: { mutations: { networkMode: 'always' }, queries: { staleTime: 5_000, gcTime: 3600_000, retry: false, networkMode: 'always' } } })
 const Session = createContext<{ setSignedIn: (v: boolean) => void }>({ setSignedIn: () => {} })
 export const useSession = () => useContext(Session)
 
@@ -28,13 +28,6 @@ export default function Layout() {
     const s = AppState.addEventListener('change', a => focusManager.setFocused(a === 'active'))
     return () => s.remove()
   }, [])
-  useEffect(() => {
-    if (!signedIn) return
-    const sync = () => flushOutbox().then(n => { if (n) client.invalidateQueries() }).catch(() => {})
-    sync()
-    const id = setInterval(() => { if (AppState.currentState === 'active') sync() }, 15_000)
-    return () => clearInterval(id)
-  }, [signedIn])
   const ready = fonts && signedIn !== null
   useEffect(() => { if (ready) SplashScreen.hideAsync() }, [ready])
   if (!ready) return null

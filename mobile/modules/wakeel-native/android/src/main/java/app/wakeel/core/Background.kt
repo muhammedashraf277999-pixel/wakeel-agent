@@ -1,0 +1,72 @@
+package app.wakeel.core
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.facebook.react.HeadlessJsTaskService
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.jstasks.HeadlessJsTaskConfig
+
+object Background {
+  private const val PREFS = "wakeel-background"
+  fun isOn(c: Context) = c.getSharedPreferences(PREFS, 0).getBoolean("on", false)
+  fun set(c: Context, on: Boolean) {
+    c.getSharedPreferences(PREFS, 0).edit().putBoolean("on", on).apply()
+    if (on) start(c) else { alarm(c).cancel(wake(c)); c.stopService(Intent(c, AgentService::class.java)) }
+  }
+  fun start(c: Context) {
+    watch(c)
+    // Android can refuse a start from the background when battery saving still applies. The next alarm or app open tries again.
+    try { ContextCompat.startForegroundService(c, Intent(c, AgentService::class.java)) } catch (e: RuntimeException) { Log.w("wakeel", "background start refused") }
+  }
+  private fun alarm(c: Context) = c.getSystemService(AlarmManager::class.java)
+  private fun wake(c: Context) = PendingIntent.getBroadcast(c, 1, Intent(c, WakeReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+  /** Brings the service back within minutes if the system stopped it, also while the phone sleeps. */
+  fun watch(c: Context) = alarm(c).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 10 * 60_000, wake(c))
+
+  fun notice(c: Context, channel: String, title: String, text: String?): Notification {
+    val m = c.getSystemService(NotificationManager::class.java)
+    if (Build.VERSION.SDK_INT >= 26) {
+      m.createNotificationChannel(NotificationChannel("work", "وكيلي شغال", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
+      m.createNotificationChannel(NotificationChannel("results", "النتائج وطلبات الموافقة", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+    val open = c.packageManager.getLaunchIntentForPackage(c.packageName)?.let { PendingIntent.getActivity(c, 0, it, PendingIntent.FLAG_IMMUTABLE) }
+    return NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.wakeel_bolt).setColor(0xFF0F7A5A.toInt()).setContentTitle(title).setContentText(text)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setOngoing(channel == "work").setAutoCancel(channel != "work").setSilent(channel == "work").build()
+  }
+  fun notify(c: Context, title: String, text: String) {
+    val m = NotificationManagerCompat.from(c)
+    if (m.areNotificationsEnabled()) try { m.notify((SystemClock.elapsedRealtime() % 1_000_000).toInt() + 10, notice(c, "results", title, text)) } catch (e: SecurityException) { Log.w("wakeel", "notifications are off") }
+  }
+}
+
+/** Keeps the engine running with the screen off. The parent class holds the wake lock. */
+class AgentService : HeadlessJsTaskService() {
+  private var started = false
+  override fun onCreate() {
+    super.onCreate()
+    ServiceCompat.startForeground(this, 1, Background.notice(this, "work", "وكيلي شغال", "بينفذ مهامك في مواعيدها"), if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+  }
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (!started) { started = true; startTask(HeadlessJsTaskConfig("WakeelEngine", Arguments.createMap(), 0, true)) }
+    return START_STICKY
+  }
+}
+
+class WakeReceiver : BroadcastReceiver() {
+  override fun onReceive(c: Context, i: Intent) { if (Background.isOn(c)) Background.start(c) }
+}

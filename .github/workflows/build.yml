@@ -1,22 +1,17 @@
 name: build
 on: { push: { branches: [main] }, pull_request: {}, workflow_dispatch: {} }
 permissions: { contents: read }
+concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 jobs:
-  server:
+  engine:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults: { run: { working-directory: server } }
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq redis-server postgresql && sudo systemctl stop redis-server
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm test
-      - run: docker build -t wakeel-server .
-      - run: cp ../deploy/.env.example ../deploy/.env && docker compose -f ../deploy/docker-compose.yml config -q
+        with: { node-version: 22 }
+      - run: npm ci --prefix mobile && npm ci --prefix desktop
+      - run: npm run typecheck --prefix mobile && npm run typecheck --prefix desktop && npm test --prefix desktop
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -26,11 +21,28 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+        with: { distribution: temurin, java-version: 17, cache: gradle }
       - run: npm ci
-      - run: npm run typecheck
       - run: npx expo prebuild -p android --no-install
       - run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
         working-directory: mobile/android
       - uses: actions/upload-artifact@v4
         with: { name: wakeel-apk, path: mobile/android/app/build/outputs/apk/release/app-release.apk }
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: desktop, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --prefix ../mobile && npm ci
+      - run: npm run web && npm run bundle
+      - run: npx electron-builder --win --publish never
+      # Installs it the way a person would, then drives the installed copy.
+      - run: ./release/Wakeel-Setup.exe //S && sleep 15 && npm run test:app -- "$LOCALAPPDATA/Programs/wakeel-desktop/Wakeel.exe" || { ls "$LOCALAPPDATA/Programs"/*; exit 1; }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: windows-shots, path: "desktop/shot-*.png" }
+      - uses: actions/upload-artifact@v4
+        with: { name: wakeel-windows, path: desktop/release/Wakeel-Setup.exe }
