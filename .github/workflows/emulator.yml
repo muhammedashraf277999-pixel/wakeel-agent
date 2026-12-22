@@ -1,5 +1,5 @@
 name: emulator
-on: { push: { branches: [main], paths: ["mobile/**", ".github/workflows/emulator.yml"] }, workflow_dispatch: {} }
+on: { push: { branches: [main, next], paths: ["mobile/**", ".github/workflows/emulator.yml"] }, workflow_dispatch: {} }
 permissions: { contents: write }
 concurrency: { group: "emulator-${{ github.ref }}", cancel-in-progress: true }
 jobs:
@@ -34,5 +34,5 @@ jobs:
           working-directory: mobile
           script: python3 test/emulator.py app.apk
       - if: always()
-        run: bash ../.github/keep.sh shots-android shot-*.png
+        run: bash ../.github/keep.sh shots-android shot-*
         env: { GH_TOKEN: "${{ github.token }}" }

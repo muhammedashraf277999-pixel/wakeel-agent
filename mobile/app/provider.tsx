@@ -23,6 +23,7 @@ export default function Provider() {
   const [newId] = useState(uuidv7), [busy, setBusy] = useState(''), [error, setError] = useState('')
   const [f, set] = useState({ name: old?.name ?? 'Gemini', baseUrl: old?.base_url ?? presets[0].url, apiKey: '', model: old?.model ?? '' }), [auto, setAuto] = useState(old?.auto ?? 1)
   const [models, setModels] = useState<string[]>([])
+  const key = useApi<{ id: string; refused: boolean; resting: number | null }[]>('/keys').data?.find(k => k.id === id)
   const preset = presets.find(p => p.url === f.baseUrl)
   const on = (k: keyof typeof f) => (v: string) => set(p => ({ ...p, [k]: v }))
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy('') }
@@ -53,6 +54,7 @@ export default function Provider() {
     {models.length > 1 && !auto ? <Chips value={f.model} onChange={on('model')} items={models.slice(0, 24).map(m => ({ v: m, label: m }))} /> : null}
     {id && !models.length && !auto ? <Button kind="soft" busy={busy === 'models'} title={t('اعرض النماذج المتاحة', 'Show available models')} onPress={load} /> : null}
     {error ? <Note bad text={error} /> : null}
+    {key?.refused || key?.resting ? <Button kind="soft" icon="refresh" busy={busy === 'reset'} title={t('جرّب المفتاح ده تاني دلوقتي', 'Try this key again now')} onPress={() => act('reset', async () => { await api('POST', `/keys/${id}/reset`); await leave() })} /> : null}
     {id ? <Button kind="bad" busy={busy === 'del'} title={t('حذف المزود', 'Delete provider')} onPress={() => act('del', async () => { await api('DELETE', `/providers/${id}`); await leave() })} /> : null}
   </Screen>
 }

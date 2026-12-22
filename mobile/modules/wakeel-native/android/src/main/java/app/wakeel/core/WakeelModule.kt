@@ -1,15 +1,20 @@
 package app.wakeel.core
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import androidx.core.content.FileProvider
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
@@ -17,8 +22,12 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
+
+private const val LISTEN = 7431
+private const val SHOOT = 7432
 
 class WakeelModule : Module() {
   private val context: Context get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -28,6 +37,9 @@ class WakeelModule : Module() {
     try { p.resolve(fn()) } catch (e: ControlError) { p.reject(CodedException(e.code, e.message, null)) } catch (e: Refused) { p.reject(CodedException("ERR_REFUSED", e.message, null)) } catch (e: IOException) { p.reject(CodedException("ERR_NETWORK", "offline", null)) }
     catch (e: Throwable) { p.reject(CodedException("ERR_WAKEEL", e.javaClass.simpleName, null)) }
   }
+  private var listening: Promise? = null
+  private var shooting: Promise? = null
+  private val shot get() = File(File(context.cacheDir, "shots").apply { mkdirs() }, "photo.jpg")
   private fun open(i: Intent) = try { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (e: RuntimeException) { false }
 
   @SuppressLint("BatteryLife")
@@ -45,6 +57,43 @@ class WakeelModule : Module() {
     AsyncFunction("pdfText") { data: ByteArray, promise: Promise -> job(promise) {
       PDFBoxResourceLoader.init(context)
       PDDocument.load(data).use { PDFTextStripper().getText(it) }
+    } }
+    // ---- sealed pages, mail connections, calendar, health, voice, widget
+    AsyncFunction("runPage") { html: String, script: String, promise: Promise -> job(promise) { Page.run(context, html, script) } }
+    AsyncFunction("pdf") { html: String, promise: Promise -> job(promise) { Page.pdf(context, html) } }
+    AsyncFunction("wireOpen") { host: String, port: Int, promise: Promise -> job(promise) { Wires.open(host, port) } }
+    AsyncFunction("wireWrite") { id: Int, data: ByteArray, promise: Promise -> job(promise) { Wires.write(id, data); null } }
+    AsyncFunction("wireRead") { id: Int, promise: Promise -> job(promise) { Wires.read(id) } }
+    AsyncFunction("wireClose") { id: Int, promise: Promise -> job(promise) { Wires.close(id); null } }
+    Function("calendarReady") { Cal.ready(context) }
+    AsyncFunction("calendarRead") { from: Double, to: Double, promise: Promise -> job(promise) { Cal.read(context, from.toLong(), to.toLong()) } }
+    AsyncFunction("calendarAdd") { title: String, note: String, at: Double, end: Double, promise: Promise -> job(promise) { Cal.add(context, title, note, at.toLong(), end.toLong()); null } }
+    AsyncFunction("health") { promise: Promise -> job(promise) { Health.text(context) } }
+    AsyncFunction("speak") { text: String, promise: Promise -> Voice.speak(context, text) { promise.resolve(it) } }
+    Function("stopSpeaking") { Voice.stop() }
+    Function("widget") { title: String, lines: String -> Widget.show(context, title, lines) }
+    // The system's own speech screen records, so this app never needs the microphone.
+    AsyncFunction("listen") { language: String, promise: Promise ->
+      listening?.resolve(null); listening = promise
+      try {
+        appContext.throwingActivity.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+          .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language).putExtra(RecognizerIntent.EXTRA_PROMPT, "قول المهمة"), LISTEN)
+      } catch (e: ActivityNotFoundException) { listening = null; promise.reject(CodedException("ERR_VOICE", "التعرف على الصوت مش موجود على الموبايل. ثبّت تطبيق Google.", null)) }
+    }
+    // The camera app takes the picture, so this app never needs the camera.
+    AsyncFunction("takePhoto") { promise: Promise ->
+      shooting?.resolve(null); shooting = promise
+      try {
+        val to = FileProvider.getUriForFile(context, "${context.packageName}.shots", shot)
+        appContext.throwingActivity.startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, to).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION), SHOOT)
+      } catch (e: ActivityNotFoundException) { shooting = null; promise.reject(CodedException("ERR_PHOTO", "مفيش تطبيق كاميرا على الموبايل", null)) }
+    }
+    AsyncFunction("shrinkPhoto") { data: ByteArray, promise: Promise -> job(promise) { Photo.shrink(data) } }
+    OnActivityResult { _, r -> if (r.requestCode == SHOOT) {
+      val p = shooting; shooting = null
+      if (p != null) if (r.resultCode == Activity.RESULT_OK) job(p) { try { Photo.shrink(shot.readBytes()) } finally { shot.delete() } } else p.resolve(null)
+    } else if (r.requestCode == LISTEN) {
+      listening?.resolve(if (r.resultCode == Activity.RESULT_OK) r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null); listening = null
     } }
     // ---- using other apps
     Function("allowApps") { apps: List<String> -> Control.allowed = apps.toSet() }

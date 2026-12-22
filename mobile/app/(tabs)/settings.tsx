@@ -4,12 +4,16 @@ import { AppState, Linking } from 'react-native'
 import { Button, Card, Chips, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, signOut, useApi } from '../../lib/api'
 import { askForPermissions, backgroundOn, changeBackground, hasBackground, openMakerSettings, unrestricted } from '../../lib/background'
-import { t, setLang, setTheme, useLang, useTheme } from '../../lib/i18n'
+import { t, setLang, setTheme, useLang, useTheme, when } from '../../lib/i18n'
 
+type Key = { id: string; name: string; refused: boolean; resting: number | null; why: number | null; model: string | null; calls: number; tokens: number }
+/** One line on how a key is doing: working, resting until a time, or refused. */
+const keyText = (k: Key) => k.refused ? t('المفتاح مرفوض. اضغط علشان تصلحه', 'Key refused. Tap to fix it') : k.resting ? `${k.why === 429 || k.why === 402 ? t('الحصة خلصت، هيرجع', 'Quota used up, back at') : t('الموقع واقف، هيجرب تاني', 'Site is down, trying again at')} ${when(k.resting)}`
+  : k.calls ? `${k.model} · ${t(`${k.calls} طلب و${k.tokens.toLocaleString()} توكن النهارده`, `${k.calls} requests, ${k.tokens.toLocaleString()} tokens today`)}` : t('جاهز', 'Ready')
 export default function Settings() {
   const c = useColors(), lang = useLang(), theme = useTheme()
   const me = useApi<{ name: string; search: boolean; telegram: { token: boolean; linked: boolean } }>('/me', 5_000)
-  const providers = useApi<{ id: string; name: string; model: string; auto: number }[]>('/providers')
+  const providers = useApi<Key[]>('/keys', 10_000)
   const agents = useApi<{ id: string; name: string; instructions: string }[]>('/agents')
   const memories = useApi<{ id: string; text: string }[]>('/memories')
   const [error, setError] = useState(''), [busy, setBusy] = useState(''), [token, setToken] = useState(''), [key, setKey] = useState('')
@@ -28,13 +32,15 @@ export default function Settings() {
         <Button icon="paper-plane-outline" busy={busy === 'tg'} disabled={!tg.token && !token.trim()} title={t('اربط تيليجرام', 'Link Telegram')} onPress={() => act('tg', async () => { const { url } = await api('POST', '/telegram', token.trim() ? { token: token.trim() } : {}); setToken(''); await Linking.openURL(url) })} /></>}</Card>
     <T w={700}>{t('مفاتيح النماذج', 'Model keys')}</T>
     <T size={13} dim>{t('أضف أكتر من مفتاح: الوكيل بيختار النموذج الأنسب لكل مهمة، ولما حصة تخلص بيكمل بالباقي.', 'Add several keys: the agent picks the best model for each task and moves on when a quota ends.')}</T>
-    {providers.data?.map(p => line(p.name, p.auto ? t('بيختار النموذج حسب المهمة', 'Picks the model by task') : p.model, () => router.push({ pathname: '/provider', params: { id: p.id } }), p.id))}
+    {providers.data?.map(p => line(`${p.refused ? '🔴' : p.resting ? '🟠' : '🟢'} ${p.name}`, keyText(p), () => router.push({ pathname: '/provider', params: { id: p.id } }), p.id))}
     <Button kind="soft" icon="add" title={t('إضافة مفتاح', 'Add key')} onPress={() => router.push('/provider')} />
     <T w={700}>{t('بحث الويب', 'Web search')}</T>
     <Card style={{ gap: 12 }}><T dim>{me.data?.search ? t('شغال بمفتاح Tavily.', 'Using your Tavily key.') : t('شغال ببحث مجاني ممكن يقف أحياناً. مفتاح Tavily المجاني أثبت.', 'Using a free search that can stop at times. A free Tavily key is steadier.')}</T>
       {me.data?.search ? <Button kind="bad" busy={busy === 'key'} title={t('امسح المفتاح', 'Remove key')} onPress={() => act('key', async () => { await api('POST', '/search-key', { key: '' }); await me.refetch() })} />
         : <><Field ltr secureTextEntry autoCapitalize="none" label={t('مفتاح Tavily (اختياري)', 'Tavily key (optional)')} value={key} onChangeText={setKey} />
           <Row><Button style={{ flex: 1 }} kind="soft" title={t('هات مفتاح', 'Get a key')} onPress={() => { Linking.openURL('https://app.tavily.com') }} /><Button style={{ flex: 1 }} busy={busy === 'key'} disabled={!key.trim()} title={t('حفظ', 'Save')} onPress={() => act('key', async () => { await api('POST', '/search-key', { key: key.trim() }); setKey(''); await me.refetch() })} /></Row></>}</Card>
+    <T w={700}>{t('حساب جوجل', 'Google')}</T>
+    {line(t('Gmail وتقويم جوجل', 'Gmail and Google Calendar'), t('يقرأ ويرد ويضيف مواعيد، والإرسال بموافقتك', 'Reads, replies and adds events. Sending needs your OK'), () => router.push('/google'))}
     <T w={700}>{t('الوكلاء', 'Agents')}</T>
     {agents.data?.map(a => line(a.name, a.instructions, () => router.push({ pathname: '/agent', params: { id: a.id } }), a.id))}
     {providers.data?.length ? <Button kind="soft" icon="add" title={t('وكيل جديد', 'New agent')} onPress={() => router.push('/agent')} /> : null}

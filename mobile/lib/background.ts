@@ -28,3 +28,7 @@ export async function askForPermissions() {
   if (Number(Platform.Version) >= 33) await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS')
   if (!Native.unrestricted()) Native.askUnrestricted()
 }
+export async function askCalendar() {
+  const r = await PermissionsAndroid.requestMultiple(['android.permission.READ_CALENDAR', 'android.permission.WRITE_CALENDAR'])
+  if (Object.values(r).includes('never_ask_again')) Native.openAppInfo()
+}

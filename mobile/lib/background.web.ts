@@ -9,3 +9,4 @@ export const startBackground = async () => {}
 export const stopBackground = () => {}
 export const changeBackground = async (_on: boolean) => {}
 export const askForPermissions = async () => {}
+export const askCalendar = async () => {}

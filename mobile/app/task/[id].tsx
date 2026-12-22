@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Alert, Platform, Pressable, Share, View } from 'react-native'
 import { Badge, Button, Card, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
+import { Speak } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { cronText, statusText, t, when } from '../../lib/i18n'
 import { openFile } from '../../lib/transfer'
@@ -52,7 +53,7 @@ export default function TaskScreen() {
 
     {last?.result ? <Card>
       <T size={16} selectable>{last.result}</T>
-      <Button kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => Share.share({ message: last.result! }).catch(() => {})} />
+      <Row><Speak text={last.result} /><Button style={{ flex: 1 }} kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => Share.share({ message: last.result! }).catch(() => {})} /></Row>
     </Card> : last?.error ? <Note bad text={last.error} /> : null}
     {d.files.filter(f => f.run_id === last?.id).map(f => <Card key={f.id} onPress={() => act(f.id, () => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
 

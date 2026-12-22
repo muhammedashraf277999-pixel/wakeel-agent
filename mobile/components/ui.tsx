@@ -96,7 +96,7 @@ export const Empty = ({ icon, title, text, children }: { icon: IconName; title: 
     <T dim style={{ textAlign: 'center' }}>{text}</T>{children}
   </View>
 
-export function Screen({ title, back, action, children, onRefresh, refreshing, footer }: { title: string; back?: boolean; action?: ReactNode; children: ReactNode; onRefresh?: () => void; refreshing?: boolean; footer?: ReactNode }) {
+export function Screen({ title, back, wide, action, children, onRefresh, refreshing, footer }: { title: string; back?: boolean; /** Uses the width of a tablet or a large window. */ wide?: boolean; action?: ReactNode; children: ReactNode; onRefresh?: () => void; refreshing?: boolean; footer?: ReactNode }) {
   const c = useColors(), inset = useSafeAreaInsets()
   return <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: inset.top }}>
     <LinearGradient pointerEvents="none" colors={[c.glow, c.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 260 }} />
@@ -104,7 +104,7 @@ export function Screen({ title, back, action, children, onRefresh, refreshing, f
       {back ? <Pressable accessibilityRole="button" accessibilityLabel={t('رجوع', 'Back')} hitSlop={12} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}><Icon name={getLang() === 'ar' ? 'chevron-forward' : 'chevron-back'} size={26} /></Pressable> : null}
       <T size={back ? 18 : 24} w={700} lines={1} style={{ flex: 1 }}>{title}</T>{action}
     </Row>
-    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12, paddingBottom: 32, width: '100%', maxWidth: 720, alignSelf: 'center' }}
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12, paddingBottom: 32, width: '100%', maxWidth: wide ? 1040 : 720, alignSelf: 'center' }}
       refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={c.accent} colors={[c.accent]} /> : undefined}>{children}</ScrollView>
     {footer ? <View style={{ padding: 16, paddingBottom: 16 + (back ? inset.bottom : 0), width: '100%', maxWidth: 720, alignSelf: 'center' }}>{footer}</View> : null}
   </View>

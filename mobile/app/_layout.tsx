@@ -12,6 +12,7 @@ import { Lock } from '../components/lock'
 import { useColors, useDark } from '../components/ui'
 import { restore, setSignedOutHandler } from '../lib/api'
 import { loadLang, useLang } from '../lib/i18n'
+import { clearShared } from '../lib/transfer'
 
 SplashScreen.preventAutoHideAsync()
 const client = new QueryClient({ defaultOptions: { mutations: { networkMode: 'always' }, queries: { staleTime: 5_000, gcTime: 3600_000, retry: false, networkMode: 'always' } } })
@@ -23,6 +24,7 @@ export default function Layout() {
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
   const lang = useLang(), c = useColors(), isDark = useDark()
   useEffect(() => {
+    clearShared()
     setSignedOutHandler(() => { client.clear(); setSignedIn(false) })
     loadLang().then(restore).then(setSignedIn, () => setSignedIn(false))
     const s = AppState.addEventListener('change', a => focusManager.setFocused(a === 'active'))
@@ -36,7 +38,7 @@ export default function Layout() {
     <View key={lang} style={{ flex: 1, backgroundColor: c.bg, direction: lang === 'ar' ? 'rtl' : 'ltr' }}>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg, direction: lang === 'ar' ? 'rtl' : 'ltr' }, animation: 'fade_from_bottom' }}>
         <Stack.Protected guard={signedIn!}>
-          <Stack.Screen name="(tabs)" /><Stack.Screen name="new" /><Stack.Screen name="task/[id]" /><Stack.Screen name="provider" /><Stack.Screen name="agent" /><Stack.Screen name="install" /><Stack.Screen name="security" /><Stack.Screen name="saved" /><Stack.Screen name="apps" /><Stack.Screen name="expenses" />
+          <Stack.Screen name="(tabs)" /><Stack.Screen name="new" /><Stack.Screen name="task/[id]" /><Stack.Screen name="provider" /><Stack.Screen name="agent" /><Stack.Screen name="install" /><Stack.Screen name="security" /><Stack.Screen name="saved" /><Stack.Screen name="apps" /><Stack.Screen name="expenses" /><Stack.Screen name="google" /><Stack.Screen name="folder" />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}><Stack.Screen name="login" /></Stack.Protected>
       </Stack>

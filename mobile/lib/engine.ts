@@ -1,11 +1,48 @@
 import * as Crypto from 'expo-crypto'
 import * as SQLite from 'expo-sqlite'
 import { createEngine } from '../engine'
-import { ApiError, bytes, LockedError, NetworkError, StoppedByUser } from '../engine/platform'
+import { Directory, File, FileMode } from 'expo-file-system'
+import { ApiError, bytes, LockedError, NetworkError, StoppedByUser, type Platform } from '../engine/platform'
 import Native from '../modules/wakeel-native'
 import { delSecret, getSecret, setSecret } from './secure'
 
 const phone = <T>(p: Promise<T>) => p.catch((e: { code?: string; message: string }): never => { throw e.code === 'ERR_LOCKED' ? new LockedError(e.message) : e.code === 'ERR_STOPPED' ? new StoppedByUser(e.message) : new Error(e.message) })
+const net = <T>(p: Promise<T>) => p.catch((e: { code?: string; message: string }): never => { throw e.code === 'ERR_NETWORK' ? new NetworkError('لا يوجد اتصال') : new Error(e.message) })
+const mimeOf = (path: string) => ({ txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', html: 'text/html', pdf: 'application/pdf', jpg: 'image/jpeg', png: 'image/png' })[path.split('.').at(-1)!.toLowerCase()] ?? 'application/octet-stream' // an unknown type keeps the name as written
+function find(root: string, path: string) {
+  let at: Directory | File = new Directory(root)
+  for (const name of path.split('/')) { const hit: Directory | File | undefined = at instanceof Directory ? at.list().find(x => x.name === name) : undefined; if (!hit) return null; at = hit }
+  return at
+}
+/** Any folder the person opened to the app, on the phone or a memory card. */
+const folder: NonNullable<Platform['folder']> = {
+  async pick() { try { const d = await Directory.pickDirectoryAsync(); return { root: d.uri, name: d.name } } catch (e) { if (/cancel/i.test((e as Error).message)) return null; throw e } },
+  async list(root) {
+    const out: { path: string; size: number; at: number }[] = [], walk: [Directory, string][] = [[new Directory(root), '']]
+    for (let n; out.length < 3000 && (n = walk.shift());) {
+      await new Promise(r => setTimeout(r)) // the screens stay smooth while a large folder is read
+      for (const x of n[0].list()) { const path = n[1] ? `${n[1]}/${x.name}` : x.name; if (x instanceof Directory) walk.push([x, path]); else if (out.length < 3000) out.push({ path, size: x.size ?? 0, at: x.modificationTime ?? 0 }) }
+    }
+    return out
+  },
+  async read(root, path, tail) {
+    const f = find(root, path)
+    if (!(f instanceof File)) throw new Error('الملف غير موجود')
+    const size = f.size ?? 0
+    if (!tail || size <= tail) { if (size > 50_000_000) throw new Error('الملف كبير جداً'); return f.bytes() }
+    const h = f.open(FileMode.ReadOnly)
+    try { h.offset = size - tail; return h.readBytes(tail) } finally { h.close() }
+  },
+  async write(root, path, data) {
+    const parts = path.split('/'), name = parts.pop()!
+    let d = new Directory(root)
+    for (const p of parts) { const hit = d.list().find(x => x.name === p); if (hit instanceof File) throw new Error('فيه ملف بنفس اسم الفولدر'); d = hit ?? d.createDirectory(p) }
+    const old = d.list().find(x => x.name === name)
+    if (old instanceof Directory) throw new Error('فيه فولدر بنفس الاسم');
+    (old ?? d.createFile(name, mimeOf(path))).write(data)
+  },
+  async remove(root, path) { const f = find(root, path); if (!(f instanceof File)) throw new Error('الملف غير موجود'); f.delete() },
+}
 /** The engine on Android. One copy serves the screens and the background service. */
 export const engine = createEngine({
   async openDb(name, key) {
@@ -16,6 +53,9 @@ export const engine = createEngine({
   deleteDb: name => SQLite.deleteDatabaseAsync(name),
   argon2: Native.argon2, random: n => Crypto.getRandomBytes(n), pdfText: Native.pdfText, notify: Native.notify,
   getSecret: k => getSecret(k), setSecret, delSecret,
+  runPage: (h, s) => net(Native.runPage(h, s)), pdf: h => net(Native.pdf(h)), health: Native.health, folder, glance: Native.widget,
+  async tls(host, port) { const id = await net(Native.wireOpen(host, port)); return { write: b => net(Native.wireWrite(id, b)), read: () => net(Native.wireRead(id)), close: () => Native.wireClose(id) } },
+  calendar: { ready: Native.calendarReady, read: (a, b) => net(Native.calendarRead(a, b)), add: (t, n, a, b) => net(Native.calendarAdd(t, n, a, b)) },
   phone: { allow: Native.allowApps, ready: Native.canControl, installed: () => Native.installedApps(), open: a => phone(Native.openApp(a)), screen: () => phone(Native.readScreen()), about: i => phone(Native.aboutItem(i)), act: (k, i, x) => phone(Native.act(k, i, x)) },
   async fetch(url, r, loopback = false) {
     try { return await Native.fetch(url, r.method ?? 'GET', r.headers ?? {}, r.body === undefined ? null : typeof r.body === 'string' ? bytes(r.body) : r.body, r.timeout ?? 25_000, r.max ?? 5_000_000, loopback) } catch (e) {

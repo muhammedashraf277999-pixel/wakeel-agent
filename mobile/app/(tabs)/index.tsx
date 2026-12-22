@@ -2,11 +2,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
-import { AppState, Keyboard, StyleSheet, TextInput, View } from 'react-native'
+import { AppState, Keyboard, useWindowDimensions, Platform, StyleSheet, TextInput, View } from 'react-native'
 import { Badge, Card, Chips, Icon, Note, Press, Rise, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
+import { Mic } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { askForPermissions, backgroundOn, hasBackground, unrestricted } from '../../lib/background'
 import { cronText, getLang, t, when } from '../../lib/i18n'
+import { pickPhoto } from '../../lib/transfer'
 
 type Task = { id: string; title: string; status: string; cron: string | null; watch: number; after: string | null; next_run_at: number | null; last_run_at: number | null; agent: string }
 const open = ['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'], ended = ['done', 'failed', 'cancelled']
@@ -16,6 +18,9 @@ const ideas = (): { icon: IconName; label: string; prompt: string; mode: 'now' |
   { icon: 'newspaper-outline', label: t('ملخص أخبار كل يوم', 'Daily news brief'), prompt: t('لخصلي أهم 5 أخبار في التكنولوجيا النهارده، ومع كل خبر رابطه', 'Summarize today\u2019s top 5 tech stories, each with its link'), mode: 'daily' },
   { icon: 'pricetags-outline', label: t('مقارنة أسعار', 'Compare prices'), prompt: t('قارن أسعار ومواصفات: ', 'Compare prices and specs of: '), mode: 'now' },
   { icon: 'document-text-outline', label: t('تلخيص ملف', 'Summarize a file'), prompt: t('لخص الملف ده في نقاط واستخرج أهم الأرقام', 'Summarize this file in points and pull out the key numbers'), mode: 'now' },
+  { icon: 'document-attach-outline', label: t('عرض أو تقرير جاهز', 'Ready report or slides'), prompt: t('اعمل لي ملف PowerPoint من 6 شرائح عن: ', 'Make a 6-slide PowerPoint about: '), mode: 'now' },
+  { icon: 'pulse-outline', label: t('صحة الجهاز كل يوم', 'Daily device health'), prompt: t('افحص صحة الجهاز وحالة مهامي، وقولي لو فيه حاجة محتاجة تدخل', 'Check this device\u2019s health and my tasks, and tell me if anything needs attention'), mode: 'daily' },
+  { icon: 'bug-outline', label: t('افحص آخر خطأ', 'Inspect the latest error'), prompt: t('حلل أحدث ملف log في الفولدر بتاعي، وقولي سبب الخطأ المتكرر وحله', 'Analyze the newest log file in my folder and explain the repeated error and its fix'), mode: 'now' },
   { icon: 'eye-outline', label: t('متابعة موضوع', 'Follow a topic'), prompt: t('تابع الجديد عن الموضوع ده وابعتلي اللي اتغير بس: ', 'Follow this topic and send only what changed: '), mode: 'daily' },
 ]
 
@@ -67,6 +72,9 @@ function Composer({ name, onSent }: { name?: string; onSent: () => void }) {
         style={{ color: '#FFFFFF', fontFamily: 'Plex_400', fontSize: 16, lineHeight: 26, minHeight: 60, maxHeight: 160, paddingHorizontal: 8, paddingVertical: 4, textAlignVertical: 'top', textAlign: ar ? 'right' : 'left', writingDirection: ar ? 'rtl' : 'ltr' }} />
       <Row style={{ justifyContent: 'space-between' }}>
         <Press accessibilityRole="button" accessibilityLabel={t('مهمة جديدة', 'New task')} onPress={() => { router.push({ pathname: '/new', params: { prompt: text } }); setText('') }} style={{ minHeight: 44, paddingHorizontal: 8, flexDirection: 'row', gap: 6, alignItems: 'center' }}><Icon name="options-outline" color="#FFFFFF" /><T size={14} color="#FFFFFF">{t('موعد أو ملف', 'Time or file')}</T></Press>
+        <View style={{ flex: 1 }} />
+        <Press accessibilityRole="button" accessibilityLabel={t('مهمة من صورة', 'Task from a picture')} onPress={async () => { setError(''); try { const p = await pickPhoto(Platform.OS !== 'web'); if (p) { router.push({ pathname: '/new', params: { prompt: text, photo: JSON.stringify(p) } }); setText('') } } catch (e) { setError((e as Error).message) } }} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}><Icon name="camera" size={22} color="#FFFFFF" /></Press>
+        <Mic light onError={setError} onText={s => setText(p => `${p}${p ? ' ' : ''}${s}`)} />
         <Press accessibilityRole="button" accessibilityLabel={t('ابعت المهمة', 'Send task')} disabled={!text.trim() || busy} onPress={send} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', opacity: text.trim() && !busy ? 1 : 0.5 }}><Icon name="arrow-up" size={24} color="#0A3B2D" /></Press>
       </Row>
     </View>
@@ -76,13 +84,13 @@ function Composer({ name, onSent }: { name?: string; onSent: () => void }) {
 
 export default function Tasks() {
   const c = useColors(), client = useQueryClient()
-  const [filter, setFilter] = useState(kept)
+  const [filter, setFilter] = useState(kept), wide = useWindowDimensions().width >= 900
   const q = useApi<Task[]>('/tasks', d => (d?.some(x => open.includes(x.status)) ? 3000 : 20_000))
   const me = useApi<{ ready: boolean; name: string }>('/me')
   const all = q.data ?? []
   const groups = { all, open: all.filter(x => open.includes(x.status)), scheduled: all.filter(x => x.status === 'scheduled'), done: all.filter(x => ended.includes(x.status)) }
   const list = groups[filter], needs = all.filter(x => x.status === 'waiting_approval'), offline = all.some(x => x.status === 'waiting_network')
-  return <Screen title={t('وكيلي', 'Wakeel')} onRefresh={() => { q.refetch(); me.refetch() }} refreshing={q.isRefetching && !q.isLoading && !groups.open.length}
+  return <Screen wide title={t('وكيلي', 'Wakeel')} onRefresh={() => { q.refetch(); me.refetch() }} refreshing={q.isRefetching && !q.isLoading && !groups.open.length}
     action={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: offline ? c.warn : c.accent2 }} /><T size={13} dim>{offline ? t('مستني الإنترنت', 'Waiting for internet') : t('شغال', 'Working')}</T></View>}>
     <Composer name={me.data?.name?.split(' ')[0]} onSent={() => { client.invalidateQueries() }} />
     {me.data && !me.data.ready ? <Card onPress={() => router.push('/provider')} style={{ borderColor: c.accent }}><Row><Icon name="link" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('اربط النموذج الأول', 'Connect a model first')}</T></Row><T dim>{t('مفتاح مجاني من Gemini أو Groq أو FreeLLMAPI، والتطبيق جاهز.', 'A free key from Gemini, Groq or FreeLLMAPI is all it needs.')}</T></Card> : null}
@@ -94,12 +102,12 @@ export default function Tasks() {
       {ideas().map((x, i) => <Rise key={x.label} i={i}><Card label={x.label} onPress={() => router.push({ pathname: '/new', params: { prompt: x.prompt, mode: x.mode } })}><Row><View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={x.icon} color={c.accent} /></View><View style={{ flex: 1 }}><T w={500}>{x.label}</T><T size={13} dim lines={1}>{x.prompt}</T></View></Row></Card></Rise>)}</>
       : <Chips value={filter} onChange={v => { kept = v; setFilter(v) }} items={[{ v: 'all', label: t('الكل', 'All') }, { v: 'open', label: `${t('شغالة', 'Active')} ${groups.open.length || ''}`.trim() }, { v: 'scheduled', label: `${t('مجدولة', 'Scheduled')} ${groups.scheduled.length || ''}`.trim() }, { v: 'done', label: t('منتهية', 'Finished') }]} />}
     {q.isLoading ? <Skeleton /> : q.error ? <Note bad text={q.error.message} />
-      : list.map((x, i) => { const bad = x.status === 'failed', warn = x.status === 'waiting_approval'; return <Rise key={x.id} i={i}><Card label={x.title} onPress={() => router.push(`/task/${x.id}`)}>
+      : <View style={wide ? { flexDirection: 'row', flexWrap: 'wrap', gap: 12 } : { gap: 12 }}>{list.map((x, i) => { const bad = x.status === 'failed', warn = x.status === 'waiting_approval'; return <View key={x.id} style={wide ? { width: '48.8%' } : undefined}><Rise i={i}><Card label={x.title} onPress={() => router.push(`/task/${x.id}`)}>
         <Row style={{ alignItems: 'flex-start', gap: 12 }}>
           <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: bad ? c.badSoft : warn ? c.warnSoft : c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icons[x.status] ?? 'flash'} color={bad ? c.bad : warn ? c.warn : c.accent} /></View>
           <View style={{ flex: 1, gap: 4 }}><T w={500} lines={2}>{x.title}</T>
             <Row style={{ flexWrap: 'wrap', gap: 8 }}><Badge status={x.status} /><T size={13} dim>{x.status === 'scheduled' ? x.cron ? `${x.watch ? t('متابعة · ', 'Watching · ') : ''}${cronText(x.cron)}` : x.after ? t('بعد مهمة تانية', 'After another task') : when(x.next_run_at) : x.last_run_at ? when(x.last_run_at) : x.agent}</T></Row></View>
-        </Row></Card></Rise> })}
+        </Row></Card></Rise></View> })}</View>}
     {!q.isLoading && !q.error && all.length && !list.length ? <T dim style={{ textAlign: 'center', paddingVertical: 24 }}>{t('مفيش مهام هنا دلوقتي', 'Nothing here right now')}</T> : null}
   </Screen>
 }

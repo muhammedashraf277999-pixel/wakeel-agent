@@ -5,9 +5,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 APP = 'app.wakeel.mobile'
 asked = []
 screens = []
+native = []
 def control(req):
     """Plays a model that opens the allowed app and presses one of its tabs."""
     m = req['messages']
+    if len(m) > 1 and 'toolstask' in m[1]['content']:
+        done = [x['content'] for x in m if x['role'] == 'tool']; native[:] = done
+        steps = [('device_health', {}), ('run_code', {'code': "let net='open';try{await fetch('http://127.0.0.1:3001/v1/models')}catch{net='shut'};return 6*7+' '+net+' '+typeof window"}), ('run_code', {'code': 'while(true){}'}),
+          ('make_document', {'name': 'report.pdf', 'content': '# تقرير المبيعات\n\nالمبيعات زادت **20%** عن الشهر اللي فات.\n\n| الصنف | الكمية |\n|---|---|\n' + ''.join(f'| صنف {i} | {i * 10} |\n' for i in range(1, 60))}), ('make_document', {'name': 'report.docx', 'content': '# Report\n\nDone'})]
+        if len(done) == len(steps): return {'role': 'assistant', 'content': 'TOOLSDONE'}
+        name, args = steps[len(done)]
+        return {'role': 'assistant', 'content': None, 'tool_calls': [{'id': f'n{len(done)}', 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(args)}}]}
     if len(m) < 2 or 'apptask' not in m[1]['content']: return None
     tools = {t['function']['name']: t['function'] for t in req.get('tools', [])}; done = [x['content'] for x in m if x['role'] == 'tool']; screens[:] = done
     def call(name, **a): return {'role': 'assistant', 'content': None, 'tool_calls': [{'id': f'c{len(done)}', 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(a)}}]}
@@ -84,6 +92,23 @@ type_in('اكتب مهمة سريعة', 'firsttask'); tap('ابعت المهمة
 adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
 if not service(): fail('the background service is not running')
 adb('shell', 'dumpsys', 'deviceidle', 'whitelist', f'+{APP}'); adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS')
+
+type_in('اكتب مهمة سريعة', 'toolstask'); tap('ابعت المهمة'); tap('toolstask', wait=60); find('TOOLSDONE', wait=90); print('\n'.join(native)[:1500])
+if '42 shut undefined' not in native[1]: fail('agent code did not run sealed')
+if 'stopped' not in native[2]: fail('endless agent code was not stopped')
+if not all(x.startswith('تم حفظ') for x in native[3:]): fail('documents were not made')
+print('ok  device health, sealed code, documents'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
+tap('الملفات'); tap('report.pdf'); time.sleep(4); pdf = adb('exec-out', f'cat /data/data/{APP}/cache/shared/report.pdf', raw=True); shot('share')
+open('shot-report.pdf', 'wb').write(pdf)
+if not pdf.startswith(b'%PDF'): fail('the PDF did not come out')
+print('ok  PDF made on the phone', len(pdf)); adb('shell', 'input', 'keyevent', '4'); time.sleep(2)
+tap('المواعيد'); find('موعد جديد'); shot('events'); tap('الإعدادات'); time.sleep(2); shot('settings')
+if 'app.wakeel.core.Widget' not in adb('shell', 'dumpsys', 'appwidget'): fail('the home screen widget is not offered')
+print('ok  home screen widget is offered')
+tap('المهام')
+for name, size in (('tablet-tall', '1600x2560'), ('tablet-wide', '2560x1600')):
+    adb('shell', 'wm', 'size', size); adb('shell', 'wm', 'density', '320'); time.sleep(6); find('مهمة جديدة'); shot(name)
+adb('shell', 'wm', 'size', 'reset'); adb('shell', 'wm', 'density', 'reset'); time.sleep(6); launch(); find('مهمة جديدة'); print('ok  tablet sizes')
 
 schedule('sleeptask', 2); due = time.time()
 adb('shell', 'input', 'keyevent', '3'); adb('shell', 'am', 'kill', APP); adb('shell', 'dumpsys', 'battery', 'unplug'); adb('shell', 'input', 'keyevent', '223'); time.sleep(2)

@@ -1,20 +1,22 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
+import { Platform, View } from 'react-native'
 import { Button, Card, Chips, Field, Note, Row, Screen, T } from '../components/ui'
+import { Mic } from '../components/voice'
 import { api, useApi, uuidv7 } from '../lib/api'
 import { dayName, t } from '../lib/i18n'
-import { pickAndUpload } from '../lib/transfer'
+import { pickAndUpload, pickPhoto } from '../lib/transfer'
 
 export default function New() {
   const client = useQueryClient()
   const agents = useApi<{ id: string; name: string }[]>('/agents')
   const [id] = useState(uuidv7) // one id for this form, so pressing send twice creates one task
-  const from = useLocalSearchParams<{ prompt?: string; mode?: 'now' | 'daily'; after?: string; afterTitle?: string }>()
+  const from = useLocalSearchParams<{ prompt?: string; mode?: 'now' | 'daily'; after?: string; afterTitle?: string; talk?: string; photo?: string }>()
   const [prompt, setPrompt] = useState(from.prompt ?? ''), [mode, setMode] = useState<'now' | 'once' | 'daily' | 'weekly' | 'watch'>(from.mode ?? 'now'), [every, setEvery] = useState(3)
   const [time, setTime] = useState('08:00'), [offset, setOffset] = useState(1), [day, setDay] = useState(new Date().getDay())
   const [agent, setAgent] = useState(''), [telegram, setTelegram] = useState(1)
-  const [busy, setBusy] = useState<'send' | 'file' | null>(null), [error, setError] = useState('')
+  const [busy, setBusy] = useState<'send' | 'file' | null>(null), [error, setError] = useState(''), [images, setImages] = useState<{ id: string; name: string }[]>(() => { try { return from.photo ? [JSON.parse(from.photo)] : [] } catch { return [] } })
   const hm = time.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).match(/^([01]?\d|2[0-3]):([0-5]\d)$/)
   const at = () => { const d = new Date(); d.setDate(d.getDate() + offset); d.setHours(+hm![1], +hm![2], 0, 0); return d }
   const send = async () => {
@@ -23,7 +25,7 @@ export default function New() {
     if (mode === 'once' && at() < new Date()) return setError(t('الموعد ده فات', 'That time has passed'))
     setBusy('send')
     try {
-      await api('POST', '/tasks', { id, prompt: prompt.trim(), telegram: !!telegram,
+      await api('POST', '/tasks', { id, prompt: prompt.trim() || t('اشرح اللي في الصورة، ولو فاتورة أو مستند طلّع بياناته المهمة.', 'Explain the picture. If it is an invoice or document, list its key data.'), ...(images.length ? { images: images.map(i => i.id) } : {}), telegram: !!telegram,
         ...(from.after ? { after: from.after } : {}), ...(mode === 'watch' ? { watch: true, cron: every === 24 ? `${new Date().getMinutes()} ${new Date().getHours()} * * *` : `${new Date().getMinutes()} */${every} * * *` } : {}),
         ...(agent ? { agentId: agent } : {}), ...(mode === 'once' ? { runAt: +at() } : {}),
         ...(mode === 'daily' ? { cron: `${+hm![2]} ${+hm![1]} * * *` } : mode === 'weekly' ? { cron: `${+hm![2]} ${+hm![1]} * * ${day}` } : {}) })
@@ -36,9 +38,18 @@ export default function New() {
     try { const name = await pickAndUpload(); if (name) { setPrompt(p => `${p}${p ? '\n' : ''}${t('الملف', 'File')}: ${name}`); client.invalidateQueries({ queryKey: ['/files'] }) } } catch (e) { setError((e as Error).message) }
     setBusy(null)
   }
-  return <Screen back title={t('مهمة جديدة', 'New task')} footer={<Button icon="send" busy={busy === 'send'} disabled={!prompt.trim() || !!busy} title={mode === 'now' ? t('نفّذ دلوقتي', 'Run now') : t('احفظ الموعد', 'Schedule')} onPress={send} />}>
+  const photo = async (camera: boolean) => {
+    setBusy('file'); setError('')
+    try { const p = await pickPhoto(camera); if (p) setImages(a => [...a, p].slice(-5)) } catch (e) { setError((e as Error).message) }
+    setBusy(null)
+  }
+  return <Screen back title={t('مهمة جديدة', 'New task')} footer={<Button icon="send" busy={busy === 'send'} disabled={(!prompt.trim() && !images.length) || !!busy} title={mode === 'now' ? t('نفّذ دلوقتي', 'Run now') : t('احفظ الموعد', 'Schedule')} onPress={send} />}>
     <Field multiline label={t('عايز الوكيل يعمل إيه؟', 'What should the agent do?')} placeholder={t('ابحث عن أرخص 3 تذاكر طيران للرياض الأسبوع الجاي ورتبهم في جدول', 'Find the 3 cheapest flights to Riyadh next week and put them in a table')} value={prompt} onChangeText={setPrompt} maxLength={20000} />
-    <Button kind="soft" icon="attach" busy={busy === 'file'} disabled={!!busy} title={t('إرفاق ملف', 'Attach a file')} onPress={attach} />
+    <Row><Mic start={from.talk === '1'} onText={s => setPrompt(p => `${p}${p ? ' ' : ''}${s}`)} onError={setError} />
+      {Platform.OS === 'web' ? null : <Button style={{ flex: 1 }} kind="soft" icon="camera" disabled={!!busy} title={t('صوّر', 'Camera')} onPress={() => photo(true)} />}
+      <Button style={{ flex: 1 }} kind="soft" icon="image" disabled={!!busy} title={t('صورة', 'Picture')} onPress={() => photo(false)} />
+      <Button style={{ flex: 1 }} kind="soft" icon="attach" busy={busy === 'file'} disabled={!!busy} title={t('ملف', 'File')} onPress={attach} /></Row>
+    {images.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{images.map((i, n) => <Button key={i.id} kind="soft" icon="close" title={t(`صورة ${n + 1}`, `Picture ${n + 1}`)} onPress={() => setImages(a => a.filter(x => x.id !== i.id))} />)}</View> : null}
     {from.after ? <Note text={t(`هتشتغل لوحدها كل ما "${from.afterTitle}" تخلص، وهتاخد نتيجتها.`, `Runs by itself whenever "${from.afterTitle}" finishes, using its result.`)} /> : <><T w={500} size={14}>{t('إمتى؟', 'When?')}</T>
     <Chips value={mode} onChange={setMode} items={[{ v: 'now', label: t('دلوقتي', 'Now') }, { v: 'once', label: t('مرة واحدة', 'Once') }, { v: 'daily', label: t('كل يوم', 'Daily') }, { v: 'weekly', label: t('كل أسبوع', 'Weekly') }, { v: 'watch', label: t('تابع ونبّهني', 'Watch') }]} /></>}
     {mode === 'watch' ? <><T size={13} dim>{t('بيراجع كل فترة، ويكلمك بس لو السعر أو الخبر أو الصفحة اتغيرت.', 'Checks regularly and tells you only when the price, news or page changed.')}</T><Chips value={every} onChange={setEvery} items={[{ v: 1, label: t('كل ساعة', 'Hourly') }, { v: 3, label: t('كل 3 ساعات', 'Every 3 h') }, { v: 6, label: t('كل 6 ساعات', 'Every 6 h') }, { v: 24, label: t('مرة في اليوم', 'Once a day') }]} /></> : null}

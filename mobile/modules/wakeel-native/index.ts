@@ -4,6 +4,22 @@ export default requireNativeModule<{
   argon2(password: string, salt: Uint8Array): Promise<Uint8Array>
   fetch(url: string, method: string, headers: Record<string, string>, body: Uint8Array | null, timeout: number, max: number, loopback: boolean): Promise<{ status: number; headers: Record<string, string>; body: Uint8Array }>
   pdfText(data: Uint8Array): Promise<string>
+  runPage(html: string, script: string): Promise<string>
+  pdf(html: string): Promise<Uint8Array>
+  wireOpen(host: string, port: number): Promise<number>
+  wireWrite(id: number, data: Uint8Array): Promise<void>
+  wireRead(id: number): Promise<Uint8Array>
+  wireClose(id: number): Promise<void>
+  calendarReady(): boolean
+  calendarRead(from: number, to: number): Promise<{ title: string; at: number; end: number; allDay: boolean; place: string }[]>
+  calendarAdd(title: string, note: string, at: number, end: number): Promise<void>
+  health(): Promise<string>
+  speak(text: string): Promise<boolean>
+  stopSpeaking(): void
+  widget(title: string, lines: string): void
+  takePhoto(): Promise<Uint8Array | null>
+  shrinkPhoto(data: Uint8Array): Promise<Uint8Array>
+  listen(language: string): Promise<string | null>
   allowApps(apps: string[]): void
   canControl(): boolean
   installedApps(): Promise<{ id: string; name: string }[]>

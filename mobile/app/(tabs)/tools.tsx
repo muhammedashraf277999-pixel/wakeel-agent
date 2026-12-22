@@ -13,6 +13,8 @@ const builtin = () => [
   [t('الملفات', 'Files'), t('يقرأ ملفاتك وينشئ ملفات جديدة', 'Reads your files and creates new ones')], [t('الجدولة والتذكير', 'Scheduling'), t('مهام في موعد أو متكررة', 'One-time or repeating tasks')],
   [t('البحث عن أداة', 'Tool finder'), t('لو ناقصه أداة، يدوّر لك في المتجر ويقترحها', 'Searches the store for a missing tool and suggests it')], [t('القائمة الثابتة', 'Saved list'), t('يحفظ المهام اللي بتكررها', 'Keeps the tasks you repeat')],
   [t('البرمجة', 'Coding'), t('يكتب مشاريع كاملة في ملف zip، ويصلح كودك، ويجرّب JavaScript فعلياً', 'Writes whole projects as a zip, fixes your code, and really runs JavaScript')], [t('المواعيد والمصاريف', 'Calendar and spending'), t('يسجل المواعيد وينبهك، ويسجل مصاريفك', 'Saves events with alerts and tracks spending')],
+  [t('المستندات', 'Documents'), t('Word وExcel وPowerPoint وPDF جاهزة', 'Ready Word, Excel, PowerPoint and PDF files')], [t('الصور والصوت', 'Pictures and voice'), t('يفهم الفواتير والمستندات المصورة، وتقدر تكلمه', 'Understands photographed invoices and papers, and you can talk to it')],
+  [t('الإيميل والتقويم', 'Email and calendar'), t('Gmail وتقويم جوجل، بعد ما تربطهم من الإعدادات', 'Gmail and Google Calendar, once linked in Settings')], [t('الفولدر واللوجات وصحة الجهاز', 'Folder, logs and device health'), t('يعدل ملفاتك بموافقتك، ويلخص الأخطاء، ويفحص الجهاز', 'Edits your files with your OK, sums up errors, checks the device')],
   [t('الذاكرة', 'Memory'), t('يفتكر تفضيلاتك', 'Remembers your preferences')], [t('الحساب', 'Calculator'), t('عمليات دقيقة', 'Exact arithmetic')],
 ]
 export default function Tools() {
