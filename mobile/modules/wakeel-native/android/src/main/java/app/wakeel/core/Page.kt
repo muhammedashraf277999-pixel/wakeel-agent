@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.pdf.PdfDocument
 import android.os.Handler
 import android.os.Looper
+import android.print.RealText
+import android.util.Log
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -13,6 +15,7 @@ import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -64,7 +67,19 @@ for(const t of document.querySelectorAll('tr,h1,h2,h3')){const b=t.getBoundingCl
 while(o[o.length-1]+h<all&&o.length<500){const a=o[o.length-1];let e=a+h;for(let i=0;i<60;i++){const c=r.filter(b=>b[0]<e-.5&&b[1]>e+.5&&b[1]-b[0]<h&&b[0]>a+1);if(!c.length)break;e=Math.min(...c.map(b=>b[0]))}o.push(e)}o.push(all);return o})"""
   private const val W = 595; private const val H = 842; private const val MARGIN = 45 // A4 in points
 
-  fun pdf(c: Context, html: String): ByteArray {
+  /** Words that can be searched and copied. A phone that cannot print this way gets a picture of each page. */
+  fun pdf(c: Context, html: String): ByteArray = try { printed(c, html) } catch (e: Throwable) { Log.w("wakeel", "print: ${e.javaClass.simpleName}"); drawn(c, html) }
+
+  private fun printed(c: Context, html: String): ByteArray = page(c, html, 700) { w, alive ->
+    Thread.sleep(150); alive()
+    val f = File.createTempFile("print", ".pdf", c.cacheDir)
+    try {
+      ui<Unit>(60) { ok -> RealText.print(w.createPrintDocumentAdapter("page"), f) { ok(if (it == null) Result.success(Unit) else Result.failure(it)) } }
+      f.readBytes().also { if (it.size < 100 || String(it, 0, 5, Charsets.US_ASCII) != "%PDF-") throw IllegalStateException() }
+    } finally { f.delete() }
+  }
+
+  private fun drawn(c: Context, html: String): ByteArray {
     val density = c.resources.displayMetrics.density; val width = 700
     return page(c, html, (width * density).toInt()) { w, alive ->
       val scale = (W - 2 * MARGIN) / width.toFloat(); val tall = (H - 2 * MARGIN) / scale
