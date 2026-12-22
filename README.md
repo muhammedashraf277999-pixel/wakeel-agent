@@ -1,24 +1,18 @@
 # وكيلي
 
-وكيل ذكاء اصطناعي شخصي: تكتب المهمة من تطبيق أندرويد أو تيليجرام، فينفذها السيرفر ويرسل النتيجة.
+وكيل ذكاء اصطناعي شخصي. التطبيق نفسه هو السيرفر: كل نسخة، على الموبايل أو الكمبيوتر، قائمة بذاتها، وكل شخص له حساب وملف بيانات متشفر منفصل.
 
-- `server/` واجهة API (Next.js) وعامل التنفيذ وقاعدة البيانات
-- `mobile/` تطبيق أندرويد (Expo)
-- `deploy/` التشغيل بـ Docker Compose
-
-## التشغيل على سيرفر (Ubuntu، ذاكرة 4 جيجا مفضلة)
-
-1. ثبّت [Docker](https://docs.docker.com/engine/install/) وافتح المنفذين 80 و443.
-2. نفّذ `./deploy/wakeel.sh install` واتبع الأسئلة. لو مفيش دومين، السكربت يستخدم عنواناً مجانياً من sslip.io.
-3. امسح كود QR بتطبيق Google Authenticator.
-4. نفّذ `./deploy/wakeel.sh models-open`، وأضف مفاتيح المزودين المجانية في FreeLLMAPI، وانسخ مفتاحه الموحد. بعدها `models-close`.
-5. في التطبيق: سجّل الدخول، ثم الإعدادات ← إضافة مزود، والصق المفتاح.
-
-احتفظ بنسخة خاصة من `deploy/.env`. بدون `MASTER_KEY` لا يمكن قراءة البيانات.
+- `mobile/engine/` المحرك المشترك: الحسابات، المهام، الأدوات، تيليجرام، الجدولة
+- `mobile/` الشاشات وتطبيق أندرويد (Expo). `modules/wakeel-native` فيه الخدمة الخلفية والاتصال المحمي وArgon2id
+- `desktop/` نسخة ويندوز (Electron) بنفس المحرك ونفس الشاشات
+- `server/` و`deploy/` النسخة السحابية الأولى، محفوظة كأساس للنسخة التجارية ومش مستخدمة في التطبيقين
 
 ## التطوير
 
-- `cd server && npm ci && npm run build && npm test` (يحتاج PostgreSQL 16 وRedis على الجهاز)
-- `cd mobile && npm ci && npx expo run:android`
+- الاختبارات: `npm ci --prefix mobile && npm ci --prefix desktop && npm test --prefix desktop`
+- أندرويد: `cd mobile && npx expo run:android`
+- ويندوز: `cd desktop && npm run web && npm run bundle && npx electron-builder --win`
 
-FreeLLMAPI مخصص للاستخدام الشخصي والتجربة. قبل بيع الخدمة استخدم مزوداً مدفوعاً.
+ملفات التثبيت بتتبني على GitHub Actions. نسخة أندرويد بتتوقّع بعد البناء بمفتاح صاحب التطبيق، والمفتاح مش موجود في المستودع.
+
+FreeLLMAPI للاستخدام الشخصي والتجربة. قبل بيع الخدمة استخدم مزوداً مدفوعاً.

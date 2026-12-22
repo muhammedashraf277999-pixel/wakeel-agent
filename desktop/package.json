@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "esbuild test/engine.test.ts --bundle --platform=node --format=esm --external:@node-rs/argon2 --external:better-sqlite3-multiple-ciphers --external:unpdf --external:@modelcontextprotocol/sdk --outfile=out/test.mjs --log-level=warning && node out/test.mjs",
-    "web": "cd ../mobile && expo export -p web --output-dir ../desktop/web && cp assets/icon.png ../desktop/web/icon.png",
+    "web": "npm run web --prefix ../mobile -- --output-dir ../desktop/web && node -e \"fs.copyFileSync('../mobile/assets/icon.png','web/icon.png')\"",
     "bundle": "esbuild main.ts preload.ts --bundle --platform=node --format=cjs --out-extension:.js=.cjs --outdir=out --external:electron --external:@node-rs/argon2 --external:better-sqlite3-multiple-ciphers --external:unpdf --minify --log-level=warning",
     "test:app": "node test/app.mjs"
   },
