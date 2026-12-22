@@ -41,6 +41,8 @@ def fail(why):
 def find(label, edit=False, wait=40, scroll=False):
     end = time.time() + wait
     while time.time() < end:
+        for t, _, _, *b in nodes():
+            if t == 'Wait': x1, y1, x2, y2 = map(int, b); adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
         for exact in (True, False):
             for t, cls, desc, *b in nodes():
                 if (label in (t, desc) if exact else not edit and label in t) and (not edit or 'EditText' in cls):
@@ -70,6 +72,8 @@ def schedule(text, minutes):
     tap('احفظ الموعد'); find(text)
 
 adb('root'); time.sleep(3); ports()
+adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1') # a slow emulator's own launcher must not cover the app
+adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS'); time.sleep(20)
 print(adb('install', '-r', sys.argv[1])); adb('logcat', '-c'); launch()
 find('اعمل الحساب', wait=120); shot('login'); print('ok  app starts')
 type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); type_in('اكتبها تاني', 'testpass2026'); tap('اعمل الحساب', scroll=True)
