@@ -21,6 +21,7 @@ function show() {
   })
   win.once('ready-to-show', () => win?.show())
   win.on('close', e => { if (!quitting) { e.preventDefault(); win?.hide() } }) // keeps working next to the clock
+  win.on('closed', () => { win = null })
   win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' } })
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(`${ORIGIN}/`)) e.preventDefault() })
   win.loadURL(`${ORIGIN}/`)
