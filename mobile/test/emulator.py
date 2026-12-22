@@ -33,8 +33,9 @@ class H(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get('content-length') or 0))
         if self.path == '/v1/models': out = {'data': [{'id': 'auto'}]}
         else:
-            req = json.loads(body); text = req['messages'][-1]['content']; asked.append((time.time(), text))
-            out = {'model': 'auto', 'choices': [{'message': control(req) or {'role': 'assistant', 'content': 'ANSWER ' + text}}]}
+            req = json.loads(body); text = req['messages'][-1]['content']; check = 'You check an answer' in str(req['messages'][0]['content'])
+            if not check: asked.append((time.time(), text))
+            out = {'model': 'auto', 'choices': [{'message': check and {'role': 'assistant', 'content': '{"ok":true}'} or control(req) or {'role': 'assistant', 'content': 'ANSWER ' + text}}]}
             if req.get('stream') and out['choices'][0]['message'].get('content'):
                 said = out['choices'][0]['message']['content']; self.send_response(200); self.send_header('content-type', 'text/event-stream'); self.end_headers()
                 def piece(x): self.wfile.write(f'data: {json.dumps({"model": "auto", "choices": [{"delta": {"content": x}}]}, ensure_ascii=False)}\n\n'.encode()); self.wfile.flush()
