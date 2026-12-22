@@ -31,6 +31,7 @@ export default requireNativeModule<{
   act(kind: 'tap' | 'type' | 'up' | 'down' | 'back', item: number, text: string): Promise<string>
   openControlSettings(): boolean
   openAppInfo(): boolean
+  hideScreen(on: boolean): Promise<void>
   notify(title: string, text: string): void
   setBackground(on: boolean): void
   unrestricted(): boolean

@@ -144,7 +144,7 @@ if 'ControlService' in package:
     if len(screens) < 2 or '[0]' not in screens[1]: print(screens); fail('could not use the chosen app')
     print('ok  opens the chosen app and presses a button in it'); print(screens[1][:600])
 else:
-    bad = [p for p in ('BIND_ACCESSIBILITY', 'BIND_NOTIFICATION_LISTENER', 'READ_SMS', 'RECEIVE_SMS', 'QUERY_ALL_PACKAGES', 'SYSTEM_ALERT_WINDOW', 'REQUEST_INSTALL_PACKAGES', 'MANAGE_EXTERNAL_STORAGE') if p in package]
+    bad = [p for p in ('BIND_ACCESSIBILITY', 'BIND_NOTIFICATION_LISTENER', 'READ_SMS', 'RECEIVE_SMS', 'QUERY_ALL_PACKAGES', 'SYSTEM_ALERT_WINDOW', 'REQUEST_INSTALL_PACKAGES', 'EXTERNAL_STORAGE', 'READ_MEDIA', 'permission.CAMERA', 'RECORD_AUDIO') if p in package]
     if bad: fail(f'the store version asks for {bad}')
     print('ok  asks for nothing that Google blocks')
 

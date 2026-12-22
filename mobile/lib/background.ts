@@ -13,6 +13,8 @@ AppRegistry.registerHeadlessTask('WakeelEngine', () => async () => {
 export const hasBackground = true
 export const backgroundOn = async () => (await getSecret('background')) !== '0'
 export const hasControl = Native.hasControl()
+/** Keeps the app out of screenshots, recording and the recent-apps preview while the lock is on. */
+export const hideScreen = (on: boolean) => Native.hideScreen(on)
 export const unrestricted = () => Native.unrestricted()
 export const openControlSettings = () => { Native.openControlSettings() }
 export const openAppInfo = () => { Native.openAppInfo() }
