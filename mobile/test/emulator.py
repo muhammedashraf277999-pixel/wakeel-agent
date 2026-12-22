@@ -78,20 +78,22 @@ def schedule(text, minutes):
     """Writes a one-time task a few minutes ahead through the form."""
     at = time.localtime(int(adb('shell', 'date', '+%s').strip()) + minutes * 60)
     zone = adb('shell', 'date', '-d', f'@{int(time.mktime(at))}', '+%H:%M').strip()
-    tap('مهمة جديدة'); type_in('عايز الوكيل يعمل إيه؟', text); tap('مرة واحدة'); tap('النهارده'); adb('shell', 'input', 'swipe', '540', '1500', '540', '500', '400'); time.sleep(1.5); f = find('الساعة (24 ساعة)', edit=True)
-    adb('shell', 'input', 'tap', *map(str, f)); time.sleep(3); shot('time'); clock = lambda: [n[0] for n in nodes() if n[2] == 'الساعة (24 ساعة)']
-    adb('shell', 'input', 'keyevent', '123', *['67'] * 6); time.sleep(1.5); print('after fast deletes', clock())
-    for _ in range(8):
-        if clock() == ['']: break
-        adb('shell', 'input', 'keyevent', '123'); adb('shell', 'input', 'keyevent', '67'); time.sleep(.7); print('after one delete', clock())
-    adb('shell', 'input', 'text', zone); time.sleep(1.5); print('after typing', zone, clock()); shot('typed'); hide_keyboard()
-    if not any(zone == n[0] for n in nodes()): fail(f'the time field did not take {zone}')
+    tap('مهمة جديدة'); type_in('عايز الوكيل يعمل إيه؟', text); tap('مرة واحدة'); tap('النهارده'); adb('shell', 'input', 'swipe', '540', '1500', '540', '500', '400'); time.sleep(1.5)
+    x1, y1, x2, y2 = next(map(int, n[3:]) for n in nodes() if n[2].startswith('الساعة '))
+    adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(3); shot('time')
+    keys = [n for n in nodes() if 'text input' in n[2].lower()]
+    if not keys: fail('the clock did not open')
+    x1, y1, x2, y2 = map(int, keys[0][3:]); adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(2)
+    for n in range(2):
+        x1, y1, x2, y2 = map(int, [e for e in nodes() if 'EditText' in e[1]][n][3:]); adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(1)
+        adb('shell', 'input', 'keyevent', '123', '67', '67', '67'); adb('shell', 'input', 'text', zone.split(':')[n]); time.sleep(1)
+    shot('typed'); hide_keyboard(); tap('OK')
     tap('احفظ الموعد'); time.sleep(2)
     if any(n[0] == 'احفظ الموعد' for n in nodes()): fail('the schedule was not saved')
     find(text)
 
 adb('root'); time.sleep(3); ports()
-adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1') # a slow emulator's own launcher must not cover the app
+adb('shell', 'settings', 'put', 'system', 'time_12_24', '24'); adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1') # a slow emulator's own launcher must not cover the app
 adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS'); time.sleep(20)
 print(adb('install', '-r', sys.argv[1])); adb('logcat', '-c'); launch()
 find('اعمل الحساب', wait=120); shot('login'); print('ok  app starts')
@@ -99,13 +101,6 @@ type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); t
 tap('اربط النموذج الأول', wait=60); print('ok  account created')
 tap('FreeLLMAPI'); type_in('المفتاح', 'kkkk'); tap('التالي: اختيار النموذج'); tap('جرّب الاتصال واحفظ', wait=30)
 find('خليه شغال والموبايل نايم'); shot('home'); print('ok  model on this phone connected')
-def look(l): return [n[0] for n in nodes() if n[2] == l]
-tap('مهمة جديدة'); P = 'عايز الوكيل يعمل إيه؟'; H = 'الساعة (24 ساعة)'
-f = find(P, edit=True); adb('shell', 'input', 'tap', *map(str, f)); time.sleep(3); adb('shell', 'input', 'text', 'abcdef'); time.sleep(1); print('after typing', look(P))
-adb('shell', 'input', 'keyevent', '67'); time.sleep(1); print('after DEL key', look(P)); adb('shell', 'input', 'tap', '997', '2029'); time.sleep(1); print('after keyboard backspace', look(P)); shot('p'); hide_keyboard()
-tap('مرة واحدة'); f = find(H, edit=True); adb('shell', 'input', 'tap', *map(str, f)); time.sleep(3)
-adb('shell', 'input', 'keyevent', '67'); time.sleep(1); print('after DEL key', look(H)); adb('shell', 'input', 'tap', '997', '2029'); time.sleep(1); print('after keyboard backspace', look(H)); adb('shell', 'input', 'text', '7'); time.sleep(1); print('after 7', look(H)); shot('h')
-print(adb('logcat', '-d', '-t', '300', 'ReactNativeJS:V', 'AndroidRuntime:E', '*:W')[-5000:]); sys.exit('after diagnosis')
 type_in('اكتب مهمة سريعة', 'firsttask'); tap('ابعت المهمة'); model_gets('firsttask', 30); tap('firsttask'); find('ANSWER firsttask'); shot('result'); print('ok  task runs')
 adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
 if not service(): fail('the background service is not running')

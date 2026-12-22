@@ -2,6 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button, Card, Chips, Empty, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, useApi, uuidv7 } from '../../lib/api'
+import { View } from 'react-native'
+import { TimeField } from '../../components/time'
 import { clock, dayName, t, when } from '../../lib/i18n'
 
 type Repeat = 'none' | 'daily' | 'weekly' | 'monthly'
@@ -11,7 +13,7 @@ const blank = () => ({ id: uuidv7(), title: '', note: '', time: '10:00', day: 0,
 
 export default function Events() {
   const c = useColors(), client = useQueryClient(), q = useApi<Event[]>('/events', 30_000), brief = useApi<{ time: string | null; text: string | null }>('/brief', 60_000)
-  const [f, set] = useState<ReturnType<typeof blank> | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [morning, setMorning] = useState('')
+  const [f, set] = useState<ReturnType<typeof blank> | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [morning, setMorning] = useState('08:00')
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const save = () => {
     const hm = clock(f!.time), d = new Date(), date = f!.date.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
@@ -34,7 +36,7 @@ export default function Events() {
       <Field label={t('الموعد', 'Event')} placeholder={t('دكتور الأسنان', 'Dentist')} maxLength={200} value={f.title} onChangeText={title => set({ ...f, title })} />
       <Chips value={f.day} onChange={day => set({ ...f, day })} items={[...Array.from({ length: 7 }, (_, i) => ({ v: i, label: i === 0 ? t('النهارده', 'Today') : i === 1 ? t('بكرة', 'Tomorrow') : dayName((new Date().getDay() + i) % 7) })), { v: 9, label: t('تاريخ تاني', 'Other date') }]} />
       {f.day === 9 ? <Field ltr label={t('التاريخ', 'Date')} placeholder="2027-01-31" value={f.date} onChangeText={date => set({ ...f, date })} /> : null}
-      <Field ltr label={t('الساعة (24 ساعة)', 'Time (24-hour)')} maxLength={5} value={f.time} onChangeText={time => set({ ...f, time })} />
+      <TimeField label={t('الساعة', 'Time')} value={f.time} onChange={time => set({ ...f, time })} />
       <T w={500} size={14}>{t('نبّهني قبلها بـ', 'Warn me before')}</T><Chips value={f.before} onChange={before => set({ ...f, before })} items={[{ v: 0, label: t('في وقتها بس', 'Only on time') }, { v: 10, label: t('10 دقايق', '10 min') }, { v: 30, label: t('نص ساعة', '30 min') }, { v: 60, label: t('ساعة', '1 hour') }, { v: 1440, label: t('يوم', '1 day') }]} />
       <T w={500} size={14}>{t('التكرار', 'Repeat')}</T><Chips value={f.repeat} onChange={repeat => set({ ...f, repeat })} items={(Object.keys(repeats()) as Repeat[]).map(v => ({ v, label: repeats()[v] }))} />
       <Field multiline label={t('ملاحظات', 'Notes')} maxLength={2000} value={f.note} onChangeText={note => set({ ...f, note })} /></Card> : null}
@@ -46,6 +48,6 @@ export default function Events() {
     <T w={700}>{t('ملخص الصباح', 'Morning brief')}</T>
     <Card style={{ gap: 12 }}><T dim>{t('مواعيدك ومهامك ومصاريف امبارح في رسالة واحدة كل يوم، من غير ما تستهلك من حصة النماذج.', 'Your events, tasks and yesterday\u2019s spending in one message each day, without using any model quota.')}</T>
       {brief.data?.time ? <><T>{t('كل يوم الساعة', 'Every day at')} {brief.data.time}</T><Button kind="bad" busy={busy === 'brief'} title={t('وقّفه', 'Turn off')} onPress={() => act('brief', () => api('POST', '/brief', { time: null }))} /></>
-        : <Row><Field ltr label={t('الساعة', 'Time')} maxLength={5} placeholder="08:00" value={morning} onChangeText={setMorning} style={{ width: 110 }} /><Button style={{ flex: 1, marginTop: 28 }} busy={busy === 'brief'} title={t('شغّله', 'Turn on')} onPress={() => { const hm = clock(morning || '08:00'); if (!hm) return setError(t('اكتب الوقت بالشكل 08:30', 'Write the time as 08:30')); act('brief', () => api('POST', '/brief', { time: hm.map(n => String(n).padStart(2, '0')).join(':') })) }} /></Row>}</Card>
+        : <Row><View style={{ flex: 1 }}><TimeField label={t('الساعة', 'Time')} value={morning} onChange={setMorning} /></View><Button style={{ flex: 1, marginTop: 28 }} busy={busy === 'brief'} title={t('شغّله', 'Turn on')} onPress={() => { const hm = clock(morning); if (!hm) return setError(t('اكتب الوقت بالشكل 08:30', 'Write the time as 08:30')); act('brief', () => api('POST', '/brief', { time: hm.map(n => String(n).padStart(2, '0')).join(':') })) }} /></Row>}</Card>
   </Screen>
 }

@@ -2,6 +2,7 @@ package app.wakeel.core
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -12,6 +13,7 @@ import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import android.text.format.DateFormat
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -109,6 +111,13 @@ class WakeelModule : Module() {
     AsyncFunction("act") { kind: String, item: Int, text: String, promise: Promise -> job(promise) { Control.act(kind, item, text) } }
     Function("openControlSettings") { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
     Function("openAppInfo") { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
+    AsyncFunction("pickTime") { hour: Int, minute: Int, promise: Promise ->
+      val a = appContext.currentActivity
+      if (a == null) promise.resolve(null) else {
+        var picked: String? = null
+        TimePickerDialog(a, { _, h, m -> picked = String.format(java.util.Locale.US, "%02d:%02d", h, m) }, hour, minute, DateFormat.is24HourFormat(a)).apply { setOnDismissListener { promise.resolve(picked) } }.show()
+      }
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("hideScreen") { on: Boolean -> appContext.currentActivity?.window?.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_SECURE) else clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }; Unit }.runOnQueue(Queues.MAIN)
     Function("notify") { title: String, text: String -> Background.notify(context, title, text) }
     Function("setBackground") { on: Boolean -> Background.set(context.applicationContext, on) }

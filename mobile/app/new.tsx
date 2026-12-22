@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Platform, View } from 'react-native'
 import { Button, Card, Chips, Field, Note, Row, Screen, T } from '../components/ui'
+import { TimeField } from '../components/time'
 import { Mic } from '../components/voice'
 import { api, useApi, uuidv7 } from '../lib/api'
 import { dayName, t } from '../lib/i18n'
@@ -55,7 +56,7 @@ export default function New() {
     {mode === 'watch' ? <><T size={13} dim>{t('بيراجع كل فترة، ويكلمك بس لو السعر أو الخبر أو الصفحة اتغيرت.', 'Checks regularly and tells you only when the price, news or page changed.')}</T><Chips value={every} onChange={setEvery} items={[{ v: 1, label: t('كل ساعة', 'Hourly') }, { v: 3, label: t('كل 3 ساعات', 'Every 3 h') }, { v: 6, label: t('كل 6 ساعات', 'Every 6 h') }, { v: 24, label: t('مرة في اليوم', 'Once a day') }]} /></> : null}
     {mode === 'once' ? <Chips value={offset} onChange={setOffset} items={Array.from({ length: 7 }, (_, i) => ({ v: i, label: i === 0 ? t('النهارده', 'Today') : i === 1 ? t('بكرة', 'Tomorrow') : dayName((new Date().getDay() + i) % 7) }))} /> : null}
     {mode === 'weekly' ? <Chips value={day} onChange={setDay} items={[6, 0, 1, 2, 3, 4, 5].map(v => ({ v, label: dayName(v) }))} /> : null}
-    {mode !== 'now' && mode !== 'watch' ? <Field ltr label={t('الساعة (24 ساعة)', 'Time (24-hour)')} value={time} onChangeText={setTime} keyboardType="numbers-and-punctuation" maxLength={5} /> : null}
+    {mode !== 'now' && mode !== 'watch' ? <TimeField label={t('الساعة', 'Time')} value={time} onChange={setTime} /> : null}
     {(agents.data?.length ?? 0) > 1 ? <><T w={500} size={14}>{t('الوكيل', 'Agent')}</T><Chips value={agent || agents.data![0].id} onChange={setAgent} items={agents.data!.map(a => ({ v: a.id, label: a.name }))} /></> : null}
     <T w={500} size={14}>{t('النتيجة توصل فين؟', 'Where should the result go?')}</T>
     <Chips value={telegram} onChange={setTelegram} items={[{ v: 1, label: t('التطبيق وتيليجرام', 'App and Telegram') }, { v: 0, label: t('التطبيق بس', 'App only') }]} />
