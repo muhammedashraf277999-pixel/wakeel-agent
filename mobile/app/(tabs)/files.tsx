@@ -12,7 +12,7 @@ export default function Files() {
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); await q.refetch() } catch (e) { setError((e as Error).message) } setBusy(false) }
   return <Screen title={t('ملفاتك', 'Your files')} onRefresh={() => q.refetch()} refreshing={q.isRefetching && !q.isLoading}
     footer={<Button icon="cloud-upload-outline" busy={busy} title={t('ارفع ملف', 'Upload a file')} onPress={() => act(pickAndUpload)} />}>
-    <T dim>{t('الوكيل يقدر يقرأ الملفات دي ويضيف عليها: نصوص وأكواد، Word وExcel وPowerPoint وPDF وصور وzip.', 'The agent can read these and add its own: text, code, Word, Excel, PowerPoint, PDF, pictures, zip.')}</T>
+    <T dim>{t('الوكيل يقدر يقرأ الملفات دي ويضيف عليها: نصوص وأكواد، Word وExcel وPowerPoint وPDF، وصور وفيديو وصوت وzip.', 'The agent can read these and add its own: text, code, Word, Excel, PowerPoint, PDF, pictures, video, sound, zip.')}</T>
     <Card label={t('فولدر على الجهاز', 'A folder on this device')} onPress={() => router.push('/folder')} style={{ paddingVertical: 12 }}><Row><Icon name="folder-open" color={c.accent} /><View style={{ flex: 1 }}><T w={500}>{t('فولدر على الجهاز', 'A folder on this device')}</T><T size={13} dim>{t('خلّي الوكيل يشتغل على ملفاتك الأصلية، بموافقتك ومع تراجع', 'Let the agent work on your own files, with your OK and undo')}</T></View></Row></Card>
     {error ? <Note bad text={error} /> : null}
     {q.isLoading ? <Skeleton /> : q.data?.length ? q.data.map(f => <Card key={f.id} label={f.name} onPress={() => act(() => openFile(f.id))}><Row>

@@ -1,5 +1,4 @@
 import { strToU8, unzipSync, zipSync } from 'fflate'
-import { parse } from 'node-html-parser'
 import { calculate } from './calc'
 import { localText } from './cron'
 import type { Db } from './db'
@@ -8,11 +7,13 @@ import { change, diff, inside, isText, listFolder, logReport, type Root } from '
 import { EMAIL, readMail, searchMail, sendMail, type Account } from './mail'
 import { docx, officeText, pdfPage, pptx, xlsx, type Sheet } from './office'
 import { sealedRun, SEALED } from './page'
-import { saveFile } from './files'
-import { getJson, mcp, type McpTool, type ToolDef } from './net'
+import { isMedia, saveFile } from './files'
+import { getJson, mcp, type McpTool, type Provider, type ToolDef } from './net'
 import { parseLocal, saveEvent, finishEvent, spending, type Repeat } from './planner'
 import { bytes, text, type Phone, type Platform } from './platform'
 import { hashOf, searchRegistry } from './store'
+import { watchVideo } from './video'
+import { pageText, searchWeb, UA, wasSeen } from './web'
 
 export type AllowedApp = { id: string; name: string; mode: 'ask' | 'auto' }
 export type RunCtx = {
@@ -23,6 +24,7 @@ export type RunCtx = {
   p: Platform; db: Db; uid: () => string; agentId: string; runId: string; canSchedule: boolean
   schedule: (t: { title: string; prompt: string; cron?: string; runAt?: number }) => Promise<void>
   save: (title: string, prompt: string) => Promise<unknown>
+  providers: Provider[]
   /** Text the person or the open web supplied. A page opens only if its address appears here, so a hostile page
       cannot make the agent send private data out inside a made-up address. */
   seen: string[]
@@ -35,44 +37,22 @@ const str = (a: Args, k: string, max = 20_000) => { const v = a[k]; if (typeof v
 const S = (description: string) => ({ type: 'string', description })
 const def = (name: string, description: string, properties: Record<string, object>, required = Object.keys(properties)): ToolDef => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } })
 
-export function parseDuck(html: string) {
-  return parse(html).querySelectorAll('.result').filter(r => !r.classList.contains('result--ad')).slice(0, 8).flatMap(r => {
-    const a = r.querySelector('.result__a'), href = a?.getAttribute('href') ?? ''
-    const url = href.match(/[?&]uddg=([^&]+)/)?.[1]
-    const address = url ? decodeURIComponent(url) : href
-    return a && /^https?:/.test(address) ? [`${a.text.trim()}\n${address}\n${r.querySelector('.result__snippet')?.text.trim() ?? ''}`] : []
-  })
-}
-async function webSearch(x: RunCtx, query: string) {
-  const key = (await x.db.one<{ v: string }>("select v from setting where k = 'tavily'"))?.v
-  if (key) {
-    const r = await getJson(x.p, 'https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ query, max_results: 8 }) })
-    return (r.results as { title: string; url: string; content: string }[]).map(i => `${i.title}\n${i.url}\n${i.content}`).join('\n\n') || 'لا توجد نتائج'
-  }
-  const r = await x.p.fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, { timeout: 25_000, max: 3_000_000, headers: { 'user-agent': 'Mozilla/5.0 (compatible; Wakeel/2.0)' } })
-  const list = r.status === 200 ? parseDuck(text(r.body)) : []
-  if (!list.length) throw new Error('البحث المجاني غير متاح دلوقتي. ممكن تضيف مفتاح Tavily مجاني من الإعدادات.')
-  return list.join('\n\n')
-}
-export function pageText(html: string) {
-  const doc = parse(html, { blockTextElements: { script: false, style: false, noscript: false } })
-  doc.querySelectorAll('script,style,noscript,svg,nav,footer').forEach(n => n.remove())
-  const links = doc.querySelectorAll('a').filter(a => /^https?:/.test(a.getAttribute('href') ?? '')).slice(0, 40).map(a => `${a.text.trim().slice(0, 80)}: ${a.getAttribute('href')}`)
-  return `${doc.querySelector('title')?.text ?? ''}\n${(doc.querySelector('main') ?? doc).structuredText}\n\nروابط:\n${links.join('\n')}`
-}
 async function readPage(x: RunCtx, url: string) {
-  if (!/^https?:\/\//.test(url) || !x.seen.some(s => s.includes(url))) throw new Error('افتح فقط عناوين ذكرها المستخدم أو ظهرت في نتائج البحث. ابحث عنها أولاً.')
-  const r = await x.p.fetch(url.replace(/^http:/, 'https:'), { timeout: 30_000, max: 5_000_000, headers: { 'user-agent': 'Mozilla/5.0 (compatible; Wakeel/2.0)' } })
+  if (!/^https?:\/\//.test(url)) url = `https://${url}`
+  if (!wasSeen(url, x.seen)) throw new Error('افتح فقط عناوين ذكرها المستخدم أو ظهرت في نتائج البحث. ابحث عنها أولاً.')
+  const r = await x.p.fetch(url.replace(/^http:/, 'https:'), { timeout: 30_000, max: 12_000_000, headers: UA })
   if (r.status !== 200) throw new Error(`الصفحة ردت بخطأ ${r.status}`)
   const type = r.headers['content-type'] ?? ''
+  if (/^(video|audio)\//.test(type)) throw new Error('ده فيديو أو تسجيل. استخدم watch_video.')
   if (type.includes('pdf')) return x.p.pdfText(r.body)
   if (!/text|json|xml/.test(type)) throw new Error('نوع الصفحة غير مدعوم')
   return type.includes('html') ? pageText(text(r.body)) : text(r.body)
 }
 
 const builtin: Tool[] = [
-  { title: 'بحث الويب', web: true, def: def('web_search', 'Search the web. Returns titles, addresses and snippets.', { query: S('search words') }), run: (a, x) => webSearch(x, str(a, 'query', 400)) },
+  { title: 'بحث الويب', web: true, def: def('web_search', 'Search the live web and news. Returns titles, addresses and snippets. Then open the best results with read_page.', { query: S('search words') }), run: async (a, x) => searchWeb(x.p, str(a, 'query', 400), (await x.db.one<{ v: string }>("select v from setting where k = 'tavily'"))?.v, x.providers) },
   { title: 'قراءة صفحة', web: true, def: def('read_page', 'Read a web page or online PDF. The address must come from the user, a search result or a page already read.', { url: S('full address') }), run: (a, x) => readPage(x, str(a, 'url', 2000)) },
+  { title: 'مشاهدة فيديو', web: true, def: def('watch_video', "Watch a video or listen to a recording and get its summary, key points with times and what is on screen. Takes a public YouTube address, a direct address of a video file, or the exact name of one of the user's files. For a video over 40 minutes call it once per part.", { source: S('address or file name'), want: S('what the user wants from it, in their words'), from_minute: { type: 'number' }, to_minute: { type: 'number' } }, ['source', 'want']), run: (a, x) => watchVideo({ ...x, mediaMax: x.p.mediaMax }, str(a, 'source', 2000).trim(), str(a, 'want', 2000), Number(a.from_minute) || undefined, Number(a.to_minute) || undefined) },
   { title: 'حساب', def: def('calculate', 'Exact arithmetic with + - * / % ^ and parentheses.', { expression: S('e.g. (1200*14)/100') }), run: async a => String(calculate(str(a, 'expression', 1000))) },
   { title: 'عرض الملفات', def: def('list_files', "List the user's files.", {}), run: async (_, x) => (await x.db.all('select name, mime, size from file order by created_at desc limit 50')).map(f => `${f.name} (${f.mime}, ${f.size} bytes)`).join('\n') || 'لا توجد ملفات' },
   { title: 'قراءة ملف', def: def('read_file', 'Read the newest file with this exact name. For a zip, its name lists the contents and name.zip/path reads one file inside.', { name: S('file name') }), run: async (a, x) => {
@@ -88,6 +68,7 @@ const builtin: Tool[] = [
       return text(got[inZip[2]])
     }
     if (f.mime.startsWith('image/')) throw new Error('دي صورة. المستخدم لازم يرفقها مع المهمة علشان تشوفها.')
+    if (isMedia(f.mime)) throw new Error('ده فيديو أو تسجيل. استخدم watch_video بنفس الاسم.')
     return f.mime === 'application/pdf' ? x.p.pdfText(f.data) : f.mime.includes('openxmlformats') ? officeText(f.data) ?? '' : text(f.data)
   } },
   { title: 'إنشاء ملف', def: def('write_file', 'Create a file that is given to the user with the result. Text, code, csv, json and html.', { name: S('file name with extension'), content: S('full content') }),

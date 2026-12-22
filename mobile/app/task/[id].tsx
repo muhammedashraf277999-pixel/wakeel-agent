@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
-import { Alert, Platform, Pressable, Share, View } from 'react-native'
+import { Alert, Platform, Pressable, Share } from 'react-native'
 import { Badge, Button, Card, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
+import { Rich } from '../../components/rich'
 import { Speak } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { cronText, statusText, t, when } from '../../lib/i18n'
@@ -52,7 +53,7 @@ export default function TaskScreen() {
     </Card>)}
 
     {last?.result ? <Card>
-      <T size={16} selectable>{last.result}</T>
+      <Rich text={last.result} />
       <Row><Speak text={last.result} /><Button style={{ flex: 1 }} kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => Share.share({ message: last.result! }).catch(() => {})} /></Row>
     </Card> : last?.error ? <Note bad text={last.error} /> : null}
     {d.files.filter(f => f.run_id === last?.id).map(f => <Card key={f.id} onPress={() => act(f.id, () => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
@@ -73,6 +74,6 @@ export default function TaskScreen() {
         {open === s.id && s.output ? <T size={13} dim selectable>{s.output}</T> : null}
       </Pressable>)}</> : null}
     {rest.length ? <><T w={700}>{t('مرات سابقة', 'Earlier runs')}</T>{rest.map(r => <Card key={r.id} onPress={() => setOlder(older === r.id ? '' : r.id)}><Row><T size={14} style={{ flex: 1 }}>{when(r.started_at)}</T><Badge status={r.status} /></Row>
-      {older === r.id ? <View><T selectable>{r.result ?? r.error ?? ''}</T></View> : null}</Card>)}</> : null}
+      {older === r.id ? <Rich text={r.result ?? r.error ?? ''} /> : null}</Card>)}</> : null}
   </Screen>
 }

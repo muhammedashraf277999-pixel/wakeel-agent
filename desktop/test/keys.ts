@@ -1,0 +1,8 @@
+// The real sites, reached with the app's own code and a wrong key: proves the address, the format and the reason shown. No real key is used.
+import { chat, listModels } from '../../mobile/engine/net'
+import { guardedFetch } from '../platform'
+const p = { fetch: guardedFetch } as never
+for (const [name, base_url, api_key, model] of [['Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai', 'AIzaSyBADBADBADBADBADBADBADBADBADBADBAD', 'gemini-flash-latest'], ['Gemini AQ', 'https://generativelanguage.googleapis.com/v1beta/openai', 'AQ.Ab8RN6badbadbadbadbadbad', 'gemini-flash-latest'], ['Groq', 'https://api.groq.com/openai/v1', 'gsk_bad', 'openai/gpt-oss-120b'], ['OpenRouter', 'https://openrouter.ai/api/v1', 'sk-or-v1-bad', 'openrouter/free'], ['Cerebras', 'https://api.cerebras.ai/v1', 'csk-bad', 'gpt-oss-120b'], ['Mistral', 'https://api.mistral.ai/v1', 'bad', 'mistral-small-latest'], ['NVIDIA', 'https://integrate.api.nvidia.com/v1', 'nvapi-bad', 'openai/gpt-oss-120b'], ['OpenAI', 'https://api.openai.com/v1', 'sk-proj-bad', 'gpt-5-mini'], ['Claude', 'https://api.anthropic.com/v1', 'sk-ant-bad', 'claude-haiku-5-5'], ['DeepSeek', 'https://api.deepseek.com/v1', 'bad', 'deepseek-chat']]) {
+  const v = { name, base_url, api_key, model }, one = (x: Promise<unknown>) => x.then(r => (Array.isArray(r) ? `${r.length} models: ${r.slice(0, 6).join(', ')}` : JSON.stringify(r)), e => `${(e as { code?: number }).code} ${(e as Error).message}`)
+  console.log(`## ${name}\n  list: ${await one(listModels(p, base_url, api_key, name))}\n  chat: ${await one(chat(p, [v], [{ role: 'user', content: 'hi' }], [], 1))}`)
+}

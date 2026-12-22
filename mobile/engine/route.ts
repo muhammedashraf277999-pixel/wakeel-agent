@@ -1,4 +1,4 @@
-import { chat, type Message, type Provider, type ToolDef } from './net'
+import { chat, chats, type Message, type Provider, type ToolDef } from './net'
 import { NetworkError, type Platform } from './platform'
 
 export type Kind = 'fast' | 'deep' | 'code' | 'see'
@@ -9,17 +9,24 @@ export function kindOf(prompt: string): Kind {
   return 'fast'
 }
 const sees = /gemini|gpt-4o|gpt-4\.1|gpt-5|claude|llava|vision|-vl|pixtral|gemma-[3-9]|llama-4|scout|maverick|mistral-(small|medium)|omni/i
-const big = /\bpro\b|large|opus|120b|235b|405b|70b|deepseek|reason|thinking|glm-|kimi/i, small = /lite|mini|small|nano|instant|\b[1-9]b\b|haiku/i, coder = /code|coder|codestral|devstral/i
-/** Names are the only thing every provider tells us about a model. */
+const big = /\bpro\b|large|opus|sonnet|argon|ultra|super|\d{3}b|70b|deepseek|reason|thinking|glm-|kimi|gpt-[5-9]|grok/i, light = /lite|(?<!ge)mini(?!max|stral)|small|haiku|lightning/i, tiny = /nano|tiny|instant|\b[1-9](\.\d)?b\b/i, flash = /flash|turbo/i, coder = /code|coder|codestral|devstral/i
+/** Names are the only thing every provider tells us about a model. Small ones lose their way in a task with tools, so they come last. */
 export function fit(model: string, kind: Kind) {
-  if (model === 'auto') return 3 // FreeLLMAPI chooses by itself
-  if (kind === 'see') return sees.test(model) ? (small.test(model) ? 3 : 4) : 0
-  if (/preview|exp\b|beta/i.test(model)) return 0
-  if (kind === 'code') return coder.test(model) ? 4 : big.test(model) ? 3 : small.test(model) ? 1 : 2
-  if (coder.test(model)) return 0
-  if (kind === 'deep') return big.test(model) ? 4 : small.test(model) ? 1 : 3
-  return small.test(model) || /flash|turbo/i.test(model) ? 4 : big.test(model) ? 1 : 3
+  if (model === 'auto' || model === 'openrouter/free') return 3 // these choose by themselves
+  if (kind === 'see') return sees.test(model) ? (tiny.test(model) || light.test(model) ? 3 : 4) : 0
+  if (/preview|exp\b|beta/i.test(model)) return 0.5
+  if (tiny.test(model)) return 1
+  if (coder.test(model)) return kind === 'code' ? 4 : 1.5
+  if (light.test(model)) return 2
+  if (flash.test(model)) return kind === 'fast' ? 4 : 3.2
+  return big.test(model) ? (kind === 'fast' ? 3.5 : kind === 'deep' ? 4 : 3.8) : 2.8
 }
+const age = (m: string) => (m === 'gemini-flash-latest' ? 99 : Number(m.match(/^gemini-(\d+(\.\d+)?)/)?.[1]) || 0)
+export const best = (names: string[], kind: Kind) => names.filter(chats).sort((a, b) => fit(b, kind) - fit(a, kind) || age(b) - age(a))
+/** Free plans take only so much text in one request. Old tool output is cut first, then the tools that most tasks can do without. */
+const tooBig = (e: unknown) => { const { code, why = '' } = e as { code?: number; why?: string }; return code === 413 || ((code === 400 || code === 429) && /too large|context.?(length|window)|maximum context|reduce the length|too many tokens|input token count/i.test(why)) }
+const NEEDED = new Set(['web_search', 'read_page', 'watch_video', 'calculate', 'read_file', 'write_file', 'make_document', 'add_event', 'schedule_task', 'ask_user'])
+export const shrink = (messages: Message[], max: number): Message[] => messages.map(m => (m.role === 'tool' && typeof m.content === 'string' && m.content.length > max ? { ...m, content: `${m.content.slice(0, max)}\n…(الباقي اتقص علشان حد المزود)\n</tool_output>` } : m))
 /** Every key is used up for now. `wait` says for how long. */
 export class QuotaError extends Error { constructor(public wait: number) { super('كل الحصص المجانية خلصت مؤقتاً') } }
 export type Source = Provider & { id: string; models: string[]; auto: boolean }
@@ -33,7 +40,7 @@ export function createRouter(p: Platform, pause?: number) {
   let state: State = { rest: {}, use: {} }, turn = 0
   const used = new Map<string, number>(), today = () => new Date().toDateString()
   const picks = (all: Source[], kind: Kind): Pick[] => all.flatMap(s => {
-    const names = s.auto ? [...new Set([...[...s.models].sort((a, b) => fit(b, kind) - fit(a, kind)).slice(0, 4), s.model])] : [s.model]
+    const names = s.auto ? [...new Set([...best(s.models.filter(m => !s.base_url.includes('//openrouter.ai') || /:free$|^openrouter\/free$/.test(m)), kind).slice(0, 4), s.model])] : [s.model]
     return names.map(model => ({ v: { ...s, model }, key: `${s.id}|${model}`, fit: fit(model, kind), fixed: !s.auto }))
   })
   const resting = (k: string, now: number) => { const r = state.rest[k]; return !!r && (r.until === null || r.until > now) }
@@ -51,14 +58,16 @@ export function createRouter(p: Platform, pause?: number) {
         const id = x.key.split('|')[0]
         if (bad.has(id)) continue
         try {
-          const r = await chat(p, [x.v], messages, tools, pause)
+          let r: Awaited<ReturnType<typeof chat>> | undefined
+          for (const max of [Infinity, 5000, 2000, 700]) try { r = await chat(p, [x.v], shrink(messages, max), max < 5000 ? tools.filter(z => NEEDED.has(z.function.name)) : tools, pause); break } catch (e) { if (!tooBig(e) || max === 700) throw e }
+          if (!r) continue
           delete state.rest[x.key]; used.set(x.key, ++turn)
           const u = state.use[id]
           state.use[id] = { day: today(), calls: (u?.day === today() ? u.calls : 0) + 1, tokens: (u?.day === today() ? u.tokens : 0) + r.tokens, model: x.v.model, at: Date.now() }
           return { ...r, key: x.key }
         } catch (e) {
           if (e instanceof NetworkError) { bad.add(id); continue }
-          last = e
+          last = last && (e as { code?: number }).code === 404 ? last : e // a missing model says less than what came before it
           const { code = 0, after } = e as { code?: number; after?: number }, times = (state.rest[x.key]?.times ?? 0) + 1
           // Spent quotas and broken servers rest for a while; a server that keeps failing rests longer each time.
           if (code === 429 || code === 402 || code >= 500) { quota = true; state.rest[x.key] = { times, why: code, until: Date.now() + (after ?? Math.min(60_000 * 3 ** (times - 1), 3600_000)) } }

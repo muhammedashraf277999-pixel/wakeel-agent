@@ -17,7 +17,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 function show() {
   if (win) { win.show(); return win.focus() }
   win = new BrowserWindow({
-    width: 1100, height: 820, minWidth: 380, minHeight: 560, show: false, title: 'وكيلي', icon: join(web, 'icon.png'), autoHideMenuBar: true, backgroundColor: '#080C0B',
+    width: 1280, height: 860, minWidth: 380, minHeight: 560, show: false, title: 'وكيلي', icon: join(web, 'icon.png'), autoHideMenuBar: true, backgroundColor: '#080C0B',
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, devTools: !app.isPackaged },
   })
   win.once('ready-to-show', () => win?.show())

@@ -51,7 +51,7 @@ export const engine = createEngine({
     return { exec: s => d.execAsync(s), run: async (s, p) => (await d.runAsync(s, p)).changes, all: (s, p) => d.getAllAsync(s, p), close: () => d.closeAsync() }
   },
   deleteDb: name => SQLite.deleteDatabaseAsync(name),
-  argon2: Native.argon2, random: n => Crypto.getRandomBytes(n), pdfText: Native.pdfText, notify: Native.notify,
+  argon2: Native.argon2, random: n => Crypto.getRandomBytes(n), mediaMax: 60_000_000, pdfText: Native.pdfText, notify: Native.notify,
   getSecret: k => getSecret(k), setSecret, delSecret,
   runPage: (h, s) => net(Native.runPage(h, s)), pdf: h => net(Native.pdf(h)), health: Native.health, folder, glance: Native.widget,
   async tls(host, port) { const id = await net(Native.wireOpen(host, port)); return { write: b => net(Native.wireWrite(id, b)), read: () => net(Native.wireRead(id)), close: () => Native.wireClose(id) } },

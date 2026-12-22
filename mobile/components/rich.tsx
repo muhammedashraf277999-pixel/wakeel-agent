@@ -1,0 +1,39 @@
+import { Fragment, type ReactNode } from 'react'
+import { Linking, Platform, ScrollView, Text, View } from 'react-native'
+import { T, useColors } from './ui'
+
+const inline = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()،؛]+)/g
+/** An answer with headings, lists, tables, code and links. Nothing in it can run or load by itself. */
+export function Rich({ text }: { text: string }) {
+  const c = useColors(), mono = Platform.OS === 'web' ? 'Consolas, monospace' : 'monospace'
+  const link = (label: string, url: string, k: number) => <Text key={k} accessibilityRole="link" onPress={() => { Linking.openURL(url) }} style={{ color: c.accent, textDecorationLine: 'underline' }}>{label}</Text>
+  const say = (s: string): ReactNode => s.split(inline).map((p, i) => {
+    if (p.startsWith('**') && p.length > 4) return <Text key={i} style={{ fontFamily: 'Plex_700' }}>{p.slice(2, -2)}</Text>
+    if (p.startsWith('`') && p.length > 2) return <Text key={i} style={{ fontFamily: mono, backgroundColor: c.soft }}>{p.slice(1, -1)}</Text>
+    const l = p.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/)
+    if (l) return link(l[1], l[2], i)
+    if (/^https?:\/\//.test(p)) { const url = p.replace(/[.,:;!?]+$/, ''); return <Fragment key={i}>{link(url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 48), url, i)}{p.slice(url.length)}</Fragment> }
+    return p
+  })
+  const out: ReactNode[] = [], lines = text.replace(/\r/g, '').split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], k = out.length
+    if (l.trim().startsWith('```')) {
+      const from = ++i
+      while (i < lines.length && !lines[i].trim().startsWith('```')) i++
+      out.push(<ScrollView key={k} horizontal style={{ backgroundColor: c.bg, borderColor: c.line, borderWidth: 1, borderRadius: 14, direction: 'ltr' }} contentContainerStyle={{ padding: 14 }}><Text selectable style={{ fontFamily: mono, fontSize: 13, lineHeight: 21, color: c.text, writingDirection: 'ltr', textAlign: 'left' }}>{lines.slice(from, i).join('\n')}</Text></ScrollView>)
+    } else if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1] ?? '') && lines[i + 1].includes('-')) {
+      const cells = (s: string) => s.trim().replace(/^\||\|$/g, '').split('|').map(x => x.trim()), rows = [cells(l)]
+      for (i += 2; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) rows.push(cells(lines[i]))
+      i--
+      out.push(<ScrollView key={k} horizontal contentContainerStyle={{ flexGrow: 1 }} style={{ borderColor: c.line, borderWidth: 1, borderRadius: 14 }}><View style={{ flexGrow: 1 }}>{rows.map((r, n) => <View key={n} style={{ flexDirection: 'row', backgroundColor: n ? undefined : c.soft, borderTopWidth: n ? 1 : 0, borderColor: c.line }}>{rows[0].map((_, m) => <View key={m} style={{ flexGrow: 1, flexBasis: 130, width: 130, padding: 10 }}><T size={14} w={n ? 400 : 700} selectable>{say(r[m] ?? '')}</T></View>)}</View>)}</View></ScrollView>)
+    } else if (/^\s*([-*_])\1\1+\s*$/.test(l)) out.push(<View key={k} style={{ height: 1, backgroundColor: c.line, marginVertical: 4 }} />)
+    else if (/^#{1,6}\s/.test(l)) out.push(<T key={k} selectable size={/^#{1,2}\s/.test(l) ? 19 : 17} w={700} style={{ marginTop: k ? 8 : 0 }}>{say(l.replace(/^#+\s+/, '').replace(/\*\*/g, ''))}</T>)
+    else {
+      const b = l.match(/^(\s*)([-*•]|\d+[.)]|[٠-٩]+[.)-])\s+(.*)$/)
+      if (b) out.push(<View key={k} style={{ flexDirection: 'row', gap: 8, paddingStart: Math.min(b[1].length, 8) * 5 }}><T size={16} w={500} color={c.accent}>{/\d|[٠-٩]/.test(b[2]) ? b[2] : '•'}</T><T size={16} selectable style={{ flex: 1 }}>{say(b[3])}</T></View>)
+      else if (l.trim()) out.push(<T key={k} size={16} selectable>{say(l)}</T>)
+    }
+  }
+  return <View style={{ gap: 8 }}>{out}</View>
+}

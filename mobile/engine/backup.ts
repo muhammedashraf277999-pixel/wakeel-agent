@@ -12,7 +12,10 @@ export const lockWith = async (p: Platform, password: string): Promise<Lock> => 
 export async function exportAll(p: Platform, q: Q, lock: Lock) {
   const data: Record<string, Row[]> = {}, blobs: Uint8Array[] = []
   let size = 0, skipped = 0
-  for (const t of TABLES) data[t] = (await q.all(`select * from ${t}${t === 'file' ? ' order by created_at desc' : ''}`)).flatMap(r => {
+  // Videos and recordings stay out: they are large, and the person has the originals.
+  const media = "mime like 'video/%' or mime like 'audio/%'"
+  skipped += (await q.one<{ n: number }>(`select count(*) as n from file where ${media}`))!.n
+  for (const t of TABLES) data[t] = (await q.all(`select * from ${t}${t === 'file' ? ` where not (${media}) order by created_at desc` : ''}`)).flatMap(r => {
     if (t !== 'file') return [r]
     if (size + r.data.length > MAX) { skipped++; return [] }
     size += r.data.length; blobs.push(r.data)

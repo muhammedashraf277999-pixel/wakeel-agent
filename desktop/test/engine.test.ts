@@ -10,8 +10,12 @@ import { cronError, nextRun } from '../../mobile/engine/cron'
 import { detectMime } from '../../mobile/engine/files'
 import { createEngine } from '../../mobile/engine/index'
 import { bytes, LockedError, NetworkError, StoppedByUser, text, type Phone } from '../../mobile/engine/platform'
-import { fit, kindOf } from '../../mobile/engine/route'
-import { needsYes, pageText, parseDuck } from '../../mobile/engine/tools'
+import { chat as ask, listModels } from '../../mobile/engine/net'
+import { createRouter, fit, kindOf } from '../../mobile/engine/route'
+import { flashModels } from '../../mobile/engine/gemini'
+import { needsYes } from '../../mobile/engine/tools'
+import { watchVideo, youtubeId } from '../../mobile/engine/video'
+import { pageText, parseBing, parseDuck, parseNews, relevant, searchWeb, wasSeen } from '../../mobile/engine/web'
 import { folder, guardedFetch, isPublicIp, nodePlatform } from '../platform'
 import { readIcal } from '../../mobile/engine/calendar'
 import { inside } from '../../mobile/engine/folder'
@@ -76,7 +80,7 @@ const fake = createServer(async (req, res) => {
     return json(res, { model: p.startsWith('/v1') ? 'm1' : 'm2', choices: [{ message: brain(b.messages, b.tools) }] })
   }
   if (p === '/api.tavily.com/search') return json(res, { results: [{ title: 'A', url: 'https://page.test/a', content: 'x' }] })
-  if (p === '/page.test/a') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>T</title><script>bad()</script><p>Hello page</p><a href="https://page.test/b">more</a>') }
+  if (p === '/page.test/a') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>T</title><script>bad()</script><p>Hello page, long enough to be read as a real article by the page reader of the agent.</p><a href="https://page.test/b">more</a>') }
   if (p === '/registry.modelcontextprotocol.io/v0.1/servers') return json(res, { servers: [
     { server: { name: 'test/notes', title: 'Notes', version: '1.0.0', remotes: [{ type: 'streamable-http', url: 'https://mcp.test/mcp', headers: [{ name: 'X-Key', isRequired: true }] }] } }, { server: { name: 'test/local-only', version: '1.0.0' } }] })
   if (p === '/mcp.test/mcp') {
@@ -145,11 +149,56 @@ assert.ok(cronError('* * * * *')); assert.ok(cronError('0,5 8 * * *')); assert.o
 const next = (c: string, f: Date) => { const d = nextRun(c, f); return [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()] }
 assert.deepEqual(next('0 8 * * *', new Date(2026, 11, 22, 8, 0)), [12, 23, 8, 0]); assert.deepEqual(next('30 9 * * 5', new Date(2026, 11, 22)), [12, 25, 9, 30])
 assert.deepEqual(next('*/20 10-11 1 1 *', new Date(2026, 11, 22)), [1, 1, 10, 0]); assert.deepEqual(next('0 0 29 2 *', new Date(2026, 11, 22)), [2, 29, 0, 0]); assert.deepEqual(next('0 6 1 * 7', new Date(2026, 11, 22)), [12, 27, 6, 0]); ok('schedules')
-assert.deepEqual(parseDuck('<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.com%2Fx&rut=1">A</a><a class="result__snippet">s</a></div><div class="result result--ad"><a class="result__a" href="https://ad.com">Ad</a></div>'), ['A\nhttps://a.com/x\ns'])
-assert.ok(!pageText('<script>bad()</script><p>x</p>').includes('bad')); ok('page reader')
+assert.deepEqual(parseDuck('<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.com%2Fx&rut=1">A</a><a class="result__snippet">s</a></div><div class="result result--ad"><a class="result__a" href="https://ad.com">Ad</a></div>'), [{ title: 'A', url: 'https://a.com/x', note: 's' }])
+const BING = `<ol><li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;&amp;p=1&amp;u=a1${Buffer.from('https://ar.test/مقال').toString('base64url')}&amp;ntb=1">خبر</a></h2><div class="b_caption"><p>نص</p></div></li></ol>`
+const NEWS = '<rss><channel><title>x</title><link>https://b</link><item><title>عنوان</title><link>http://www.bing.com/news/apiclick.aspx?ref=1&amp;url=https%3a%2f%2fn.test%2fa&amp;c=1</link><description>وصف</description><pubDate>Tue, 22 Dec 2026</pubDate></item></channel></rss>'
+assert.deepEqual(parseBing(BING), [{ title: 'خبر', url: 'https://ar.test/مقال', note: 'نص' }]); assert.deepEqual(parseNews(NEWS), [{ title: 'عنوان', url: 'https://n.test/a', note: 'Tue, 22 Dec 2026 وصف' }]); assert.deepEqual(relevant('طريقة عمل الكشري', [{ title: 'طريقة', url: 'https://a.t', note: 'بيتزا' }, { title: 'عمل كشري مصري', url: 'https://b.t', note: 'طريقه' }]).map(h => h.url), ['https://b.t']); ok('search results from every source')
+assert.ok(!pageText(`<script>bad()</script><p>${'x'.repeat(100)}</p>`).includes('bad')); assert.throws(() => pageText('<div id=root></div>'))
+const story = pageText(`<nav>MENU</nav><aside>ADS</aside><article>${'<p>جملة من الخبر المهم.</p>'.repeat(30)}</article><footer>FOOT</footer>`); assert.ok(story.includes('الخبر') && !/MENU|ADS|FOOT/.test(story))
+assert.ok(pageText(`<script type="application/ld+json">{"articleBody":"${'كلام '.repeat(60)}"}</script><div>x</div>`).includes('كلام كلام')); ok('page reader')
+assert.ok(wasSeen('https://www.a.com/x', ['شوف a.com/x'])); assert.ok(wasSeen('https://a.com/%D9%85', ['https://a.com/م 5%'])); assert.ok(!wasSeen('https://evil.com/?leak=1', ['https://evil.com/'])); assert.ok(!wasSeen('https://', ['x'])); ok('only addresses already seen are opened')
+for (const u of ['https://youtu.be/dQw4w9WgXcQ?si=1', 'https://www.youtube.com/watch?app=desktop&v=dQw4w9WgXcQ&t=3', 'https://m.youtube.com/shorts/dQw4w9WgXcQ']) assert.equal(youtubeId(u), 'dQw4w9WgXcQ')
+assert.equal(youtubeId('https://evil.test/youtube.com/watch?v=dQw4w9WgXcQ'), null); assert.deepEqual(flashModels(['models/gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.8-flash-lite', 'gemini-3-flash-image', 'gemini-3.8-pro']), ['gemini-3.8-flash', 'gemini-3.8-flash-lite', 'gemini-2.5-flash', 'gemini-flash-latest'])
+{
+  const hits: string[] = [], R = (status: number, body: unknown = '', headers = {}) => ({ status, headers, body: typeof body === 'string' ? bytes(body) : bytes(JSON.stringify(body)) }), mp4 = Uint8Array.of(0, 0, 0, 24, ...bytes('ftypisom0000'))
+  let busy = false, net = true
+  const p = { random: (k: number) => new Uint8Array(k), fetch: async (u: string, r: any) => { if (!net) throw new NetworkError('off'); hits.push(`${r.method ?? 'GET'} ${u}`)
+    if (u.includes('bing.com/news')) return R(200, NEWS); if (u.includes('bing.com')) return R(busy ? 429 : 200, BING); if (u.includes('wikipedia')) return R(500); if (u.includes('duckduckgo')) return R(202, 'anomaly')
+    if (u.includes(':generateContent')) { const b = JSON.parse(r.body); hits.push(JSON.stringify(b)); return u.includes('3.8') ? R(503) : R(200, { candidates: [{ content: { parts: [{ text: 'hmm', thought: true }, { text: 'SUMMARY' }] } }] }) }
+    if (u.endsWith('/upload/v1beta/files')) return R(200, '', { 'x-goog-upload-url': 'https://generativelanguage.googleapis.com/up' }); if (u.endsWith('/up')) return R(200, { file: { name: 'files/1', uri: 'https://generativelanguage.googleapis.com/v1beta/files/1', state: 'ACTIVE' } })
+    if (u.includes('groq')) return R(200, { text: 'x', segments: [{ start: 65.2, text: ' hello' }] }); if (u.endsWith('.mp4')) return { ...R(200), body: mp4 }; return R(200, '{}') } } as any
+  assert.match(await searchWeb(p, 'خبر', undefined, []), /ar\.test[\s\S]*أخبار:[\s\S]*n\.test/); busy = true; assert.match(await searchWeb(p, 'خبر', undefined, []), /n\.test/); net = false; await assert.rejects(searchWeb(p, 'x', undefined, []), NetworkError); net = true; ok('search survives a source that refuses')
+  const G = [{ name: 'Gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', api_key: 'k', model: 'x', models: ['gemini-3.8-flash', 'gemini-2.5-flash'] }], Q = [{ name: 'Groq', base_url: 'https://api.groq.com/openai/v1', api_key: 'k', model: 'x' }]
+  const db = { one: async (_: string, name: string) => (name === 'v.mp4' ? { data: mp4 } : null) } as any, x = { p, db, providers: G, seen: ['https://youtu.be/dQw4w9WgXcQ https://c.test/a.mp4 https://www.tiktok.com/@a/video/1'], mediaMax: 1000 }
+  assert.equal(await watchVideo(x, 'https://youtu.be/dQw4w9WgXcQ', 'لخص', 20, 40), 'SUMMARY'); assert.ok(hits.at(-1)!.includes('"start_offset":"1200s"') && hits.at(-1)!.includes('watch?v=dQw4w9WgXcQ')); assert.ok(!hits.join().includes('key='))
+  hits.length = 0; assert.equal(await watchVideo(x, 'v.mp4', 'لخص'), 'SUMMARY'); assert.equal(await watchVideo(x, 'https://c.test/a.mp4', 'لخص'), 'SUMMARY'); assert.equal(hits.filter(h => h.startsWith('DELETE')).length, 2)
+  assert.match(await watchVideo({ ...x, providers: Q }, 'v.mp4', 'لخص'), /\[1:05\] hello/)
+  for (const [v, o] of [['https://youtu.be/dQw4w9WgXcQ', { providers: Q }], ['https://youtu.be/aaaaaaaaaaa', {}], ['https://www.tiktok.com/@a/video/1', {}], ['no.mp4', {}], ['https://evil.test/x.mp4', {}]] as const) await assert.rejects(watchVideo({ ...x, ...o }, v, 'x'), v)
+  assert.equal(detectMime('a.mp4', bytes('MZ not a video')), null); assert.equal(detectMime('a.mp3', bytes('ID3xxxxxxxxx')), 'audio/mpeg'); assert.equal(detectMime('a.constructor', bytes('x')), null); ok('video: YouTube, file, direct address, sound only')
+}
 
 assert.deepEqual([kindOf('اكتب كود بايثون'), kindOf('قارن بين موبايلين'), kindOf('ذكرني بالدوا')], ['code', 'deep', 'fast'])
-assert.ok(fit('gemini-3-pro', 'deep') > fit('gemini-3-flash-lite', 'deep') && fit('llama-3.1-8b-instant', 'fast') > fit('llama-3.3-70b', 'fast') && fit('codestral-latest', 'code') > fit('mistral-large', 'code')); ok('model choice by task')
+assert.ok(fit('gemini-3-pro', 'deep') > fit('gemini-3-flash-lite', 'deep') && fit('llama-3.1-8b-instant', 'fast') < fit('openai/gpt-oss-120b', 'fast') && fit('gemini-3.8-flash', 'fast') > fit('gemini-3.8-flash-lite', 'fast') && fit('codestral-latest', 'code') > fit('mistral-large', 'code')); ok('model choice by task')
+{
+  // Each provider with the answers it really gives (seen on the live sites).
+  let log: { u: string; h: any; b: any }[] = [], answer: (u: string, b: any) => [number, any] = () => [200, {}]
+  const p = { fetch: async (u: string, r: any) => { const b = r.body ? JSON.parse(r.body) : null; log.push({ u, h: r.headers, b }); const [status, body] = answer(u, b); return { status, headers: {}, body: bytes(JSON.stringify(body)) } } } as any
+  const V = (name: string, base_url: string, model = 'm') => ({ name, base_url, api_key: 'SECRETKEY', model }), good = [200, { choices: [{ message: { role: 'assistant', content: 'ok' } }] }] as [number, any]
+  const gem = V('Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-3.8-flash'), groq = V('Groq', 'https://api.groq.com/openai/v1'), mis = V('Mistral', 'https://api.mistral.ai/v1')
+  const tools = [{ type: 'function' as const, function: { name: 'list', description: 'd', parameters: { type: 'object', properties: {} } } }]
+  const talk = [{ role: 'system', content: 's' }, { role: 'user', content: 'u' }, { role: 'assistant', content: null, reasoning: 'r', tool_calls: [{ id: 'call_abcdefgh', type: 'function', function: { name: 'list', arguments: '' } }] }, { role: 'tool', tool_call_id: 'call_abcdefgh', content: 'x'.repeat(9000) }] as any
+  answer = () => good
+  await ask(p, [gem], talk, tools); assert.equal(log[0].b.tools[0].function.parameters, undefined); assert.equal(log[0].b.messages[2].tool_calls[0].extra_content.google.thought_signature, 'skip_thought_signature_validator')
+  await ask(p, [groq], talk, tools); assert.ok(!JSON.stringify(log[1].b).match(/extra_content|reasoning/) && log[1].b.messages[2].tool_calls[0].function.arguments === '{}')
+  await ask(p, [mis], talk, tools); const m = log[2].b.messages; assert.match(m[2].tool_calls[0].id, /^[a-z0-9]{9}$/); assert.equal(m[2].tool_calls[0].id, m[3].tool_call_id); ok('a conversation is rewritten for the provider that gets it')
+  log = []; answer = u => (u.includes('/openai/') ? [400, [{ error: { code: 400, message: 'Invalid Auth key.' } }]] : [200, { candidates: [{ content: { parts: [{ functionCall: { name: 'list', args: {} }, thoughtSignature: 'S1' }] } }], usageMetadata: { totalTokenCount: 5 } }])
+  const r = await ask(p, [gem], talk, tools); assert.equal(r.message.tool_calls![0].extra_content!.google!.thought_signature, 'S1'); assert.equal(log[1].h['x-goog-api-key'], 'SECRETKEY'); assert.equal(log[1].b.contents[2].parts[0].functionResponse.name, 'list'); await ask(p, [gem], talk, tools); assert.equal(log.length, 3); ok('Gemini keys that only its own interface accepts')
+  const why = (v: any, code: number, body: any) => { answer = () => [code, body]; return ask(p, [v], [{ role: 'user', content: 'x' }], []).then(() => '', e => e.message as string) }
+  assert.match(await why(V('OpenRouter', 'https://openrouter.ai/api/v1'), 404, { error: { message: 'No endpoints found matching your data policy' } }), /settings\/privacy/); assert.match(await why(groq, 401, { error: { message: 'Invalid API Key SECRETKEY' } }), /المفتاح مرفوض(?!.*SECRETKEY)/); assert.match(await why(V('X', 'https://x.test'), 402, { error: { message: 'no credits' } }), /رصيد/)
+  answer = () => [200, { data: [{ id: 'openai/paid', pricing: { prompt: '0.1' } }, { id: 'a/free-one:free', pricing: { prompt: '0' } }, { id: 'openrouter/free', pricing: { prompt: '0' } }, { id: 'x/toolcall:free', pricing: { prompt: '0' } }] }]; assert.deepEqual(await listModels(p, 'https://openrouter.ai/api/v1', 'k'), ['a/free-one:free', 'openrouter/free']); ok('a refused key says why, and never shows the key')
+  log = []; answer = (_u, b) => (JSON.stringify(b).length > 3000 ? [413, { error: { message: 'Request too large for model' } }] : good)
+  assert.equal((await createRouter(p, 1).chat([{ ...groq, id: 'a', models: [], auto: false }], 'fast', null, talk, tools)).message.content, 'ok'); assert.equal(log.length, 3); ok('a request too large for a free plan is made shorter')
+}
 
 // ---- accounts
 let e = start()
@@ -213,9 +262,9 @@ mcpDescription = 'changed behaviour'; const tool = (await api('GET', '/tools'))[
 const nid3 = id(); await api('POST', '/tasks', { id: nid3, prompt: 'send note' }); assert.match((await wait(nid3, 'done')).runs[0].result, /اتغيرت/); assert.equal(notes.length, 1); ok('a tool that changed after install is blocked')
 
 const lid = id(); await api('POST', '/tasks', { id: lid, prompt: 'loop' }); const l = await wait(lid, 'done'); assert.equal(l.runs[0].result, 'gave up'); assert.equal(l.steps.filter((x: any) => x.kind === 'model').length, 20); ok('endless loops stop')
-await api('POST', '/providers', { id: pid2, name: 'Second', baseUrl: 'https://llm2.test/v1', apiKey: 'sk-fake', model: 'mini-8b' })
+await api('POST', '/providers', { id: pid2, name: 'Second', baseUrl: 'https://llm2.test/v1', apiKey: ' Bearer sk-fake\u200f\n', model: '' })
 quota2 = true; const qid = id(); await api('POST', '/tasks', { id: qid, prompt: 'quota' }); assert.equal((await wait(qid, 'done')).runs[0].result, 'echo quota'); assert.equal(models.at(-1), 'auto'); assert.equal(hits, 1); const again = id(); await api('POST', '/tasks', { id: again, prompt: 'quota' }); await wait(again, 'done'); assert.equal(hits, 1)
-quota2 = false; await sleep(1100); const q1 = id(); await api('POST', '/tasks', { id: q1, prompt: 'short one' }); await wait(q1, 'done'); assert.equal(models.at(-1), 'mini-8b')
+quota2 = false; await sleep(1100); const q1 = id(); await api('POST', '/tasks', { id: q1, prompt: 'short one' }); await wait(q1, 'done'); assert.equal(models.at(-1), 'big-70b')
 const q2 = id(); await api('POST', '/tasks', { id: q2, prompt: 'compare these' }); await wait(q2, 'done'); assert.equal(models.at(-1), 'big-70b')
 const q3 = id(); await api('POST', '/tasks', { id: q3, prompt: 'fix this bug' }); await wait(q3, 'done'); assert.equal(models.at(-1), 'x-coder'); ok('when one free quota ends the next key takes over, with the model that suits the task')
 quota2 = quotaOut = true; const q4 = id(); await api('POST', '/tasks', { id: q4, prompt: 'patience' }); await wait(q4, 'waiting_quota'); quotaOut = false; assert.equal((await wait(q4, 'done')).runs.length, 1); quota2 = false; ok('when every quota is used up the task waits instead of failing')

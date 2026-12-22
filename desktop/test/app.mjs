@@ -8,13 +8,15 @@ import { execFileSync, spawn } from 'node:child_process'
 import { chromium } from 'playwright-core'
 
 let slept = 0
+const RICH = '## الخلاصة\n**أنسب اختيار** في حدود الميزانية هو الموديل الأول. المصدر: https://www.pcmag.com/picks/the-best-laptops\n\n| الموديل | الرام | السعر |\n|---|---|---|\n| ThinkPad E14 | 16 GB | 38,500 |\n| IdeaPad 5 | 16 GB | 34,900 |\n\n### ليه؟\n- **الشاشة** أوضح في الشمس\n- البطارية بتكمل 11 ساعة\n1. اشتري من موزع معتمد\n2. راجع الضمان\n\n```\nconsole.log("ok")\n```'
 createServer((req, res) => {
   let raw = ''; req.on('data', d => (raw += d)); req.on('end', () => {
     res.setHeader('content-type', 'application/json')
     if (req.url === '/v1/models') return res.end('{"data":[{"id":"auto"}]}')
     const m = JSON.parse(raw).messages; if (JSON.stringify(m).includes('hiddentask')) slept++
     const done = m.filter(x => x.role === 'tool'), list = String(m[1]?.content).startsWith('do:') ? JSON.parse(m[1].content.slice(3)) : []
-    if (done.length < list.length) return res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: `c${done.length}`, type: 'function', function: { name: list[done.length][0], arguments: JSON.stringify(list[done.length][1]) } }] } }] }))
+    if (done.length < list.length) return res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: `c${done.length}`, type: 'function', function: { name: list[done.length][0], arguments: JSON.stringify(list[done.length][1]).replace('$URL', String(done.at(-1)?.content).match(/https?:\/\/[^\s"]+/)?.[0] ?? 'none') } }] } }] }))
+    if (JSON.stringify(m[1]).includes('أفضل لابتوب')) return res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: RICH } }] }))
     if (list.length) return res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: done.map(x => x.content).join('\n') } }] }))
     res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: `ANSWER ${m.at(-1).content}` } }] }))
   })
@@ -38,11 +40,20 @@ w.on('console', m => { if (m.type() === 'error') console.log('console:', m.text(
 const press = n => w.getByRole('button', { name: n, exact: true }).click()
 try {
   await w.getByLabel('اسمك').fill('Test'); await w.getByLabel('كلمة المرور', { exact: true }).fill('test-pass-2026'); await w.getByLabel('اكتبها تاني').fill('test-pass-2026'); await press('اعمل الحساب')
-  await w.getByText('اربط النموذج الأول').click(); await w.getByText('FreeLLMAPI', { exact: true }).click(); await w.getByLabel('المفتاح').fill('k'); await press('التالي: اختيار النموذج'); await press('جرّب الاتصال واحفظ')
+  await w.getByText('اربط النموذج الأول').click(); await w.getByText('FreeLLMAPI', { exact: true }).click(); await w.getByLabel('المفتاح').fill('k'); await press('جرّب الاتصال واحفظ')
   console.log('ok  account and local model')
-  await w.getByLabel('اكتب مهمة سريعة').fill('firsttask'); await press('ابعت المهمة'); await w.getByRole('button', { name: 'firsttask' }).click(); await w.getByText('ANSWER firsttask').waitFor(); console.log('ok  task runs')
+  await w.getByLabel('اكتب مهمة سريعة').fill('firsttask'); await press('ابعت المهمة'); await w.getByRole('button', { name: 'firsttask', exact: true }).click(); await w.getByText('ANSWER firsttask').waitFor(); console.log('ok  task runs')
   assert.equal(await w.evaluate(() => typeof require + typeof globalThis.process?.versions?.node), 'undefinedundefined'); assert.ok(await w.evaluate(() => fetch('https://example.com').then(() => false, () => true))); console.log('ok  screens have no system or internet access')
   await w.screenshot({ path: 'shot-desktop.png' })
+  await w.getByRole('button', { name: 'رجوع' }).click(); await w.getByLabel('اكتب مهمة سريعة').fill('أفضل لابتوب للبرمجة'); await press('ابعت المهمة'); await w.getByRole('button', { name: 'أفضل لابتوب للبرمجة', exact: true }).click(); await w.getByText('ThinkPad E14').waitFor(); await w.getByText('الخلاصة', { exact: true }).waitFor()
+  await w.screenshot({ path: 'shot-result.png' }); await w.getByRole('button', { name: 'رجوع' }).click(); await w.getByLabel('اكتب مهمة سريعة').waitFor(); await w.waitForTimeout(600); await w.screenshot({ path: 'shot-home.png' })
+  await press('الإعدادات'); await w.getByText('مفاتيح النماذج').waitFor(); await w.waitForTimeout(500); await w.screenshot({ path: 'shot-settings.png' }); await press('إضافة مفتاح'); await w.getByLabel('المفتاح').fill('sk-or-v1-x'); await w.getByText('50 طلب مجاني').waitFor(); await w.waitForTimeout(500); await w.screenshot({ path: 'shot-provider.png' }); await w.getByRole('button', { name: 'رجوع' }).click(); await press('المهام'); console.log('ok  side menu, formatted result, key recognised')
+  if (process.env.LIVE) {
+    // The shipped app on the real internet, through its own tools.
+    const web = await w.evaluate(async work => { const id = '00000000-0000-7000-8000-000000000007', call = async (...a) => (await window.wakeel.call(...a)).value; await call('POST', '/tasks', { id, prompt: `do:${work}` }); for (let i = 0; i < 300; i++) { const d = await call('GET', `/tasks/${id}`); if (['done', 'failed'].includes(d.status)) return d.steps.filter(s => s.kind === 'tool').map(s => ({ name: s.name, status: s.status, out: s.output })); await new Promise(r => setTimeout(r, 300)) } }, JSON.stringify([['web_search', { query: 'سعر الدولار في مصر اليوم' }], ['read_page', { url: '$URL' }]]))
+    for (const s of web) console.log(`live ${s.name} ${s.status}: ${s.out.slice(0, 700).replace(/\s+/g, ' ')}`)
+    assert.equal(web[0].status, 'done'); console.log('ok  real web search from the installed app')
+  }
   const work = JSON.stringify([['run_code', { code: 'console.log(6*7); return [1,2].map(x=>x*2)' }], ['run_code', { code: "return await fetch('https://example.com').then(()=>'NET','x').catch(()=>'no net') + ' ' + typeof require + ' ' + typeof document + ' ' + (()=>{try{importScripts('https://example.com/a.js');return 'NET'}catch{return 'no scripts'}})()" }], ['run_code', { code: 'for(;;);' }], ['make_document', { name: 'r.pdf', content: '# تقرير\n\nنص **مهم**\n\n| أ | ب |\n|---|---|\n| 1 | 2 |\n' + 'سطر طويل للتجربة. '.repeat(900) }], ['read_file', { name: 'r.pdf' }], ['device_health', {}]])
   const made = await w.evaluate(async work => {
     const id = '00000000-0000-7000-8000-000000000008', call = async (...a) => (await window.wakeel.call(...a)).value; await call('POST', '/tasks', { id, prompt: `do:${work}` })
@@ -55,7 +66,7 @@ try {
   if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(app.pid)]); else await w.evaluate(() => { setTimeout(() => window.close()) })
   for (let i = 0; i < 100 && !slept; i++) await new Promise(r => setTimeout(r, 200))
   assert.equal(slept, 1); if (process.platform === 'win32') assert.equal(execFileSync('powershell', ['-Command', `(Get-Process -Id ${app.pid}).MainWindowHandle`]).toString().trim(), '0'); console.log('ok  keeps working after the window is closed')
-  await quit(); w = await open(); await w.getByRole('button', { name: 'firsttask' }).waitFor(); console.log('ok  still signed in after a restart')
+  await quit(); w = await open(); await w.getByRole('button', { name: 'firsttask', exact: true }).waitFor(); console.log('ok  still signed in after a restart')
   await quit()
   const files = readdirSync(join(dir, 'data')); assert.ok(files.some(f => /^user-.*\.db$/.test(f)))
   for (const f of files) for (const s of ['SQLite format', 'firsttask', 'test-pass-2026']) assert.ok(!readFileSync(join(dir, 'data', f)).includes(s), `${s} in ${f}`)

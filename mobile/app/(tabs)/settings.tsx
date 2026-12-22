@@ -35,7 +35,7 @@ export default function Settings() {
     {providers.data?.map(p => line(`${p.refused ? '🔴' : p.resting ? '🟠' : '🟢'} ${p.name}`, keyText(p), () => router.push({ pathname: '/provider', params: { id: p.id } }), p.id))}
     <Button kind="soft" icon="add" title={t('إضافة مفتاح', 'Add key')} onPress={() => router.push('/provider')} />
     <T w={700}>{t('بحث الويب', 'Web search')}</T>
-    <Card style={{ gap: 12 }}><T dim>{me.data?.search ? t('شغال بمفتاح Tavily.', 'Using your Tavily key.') : t('شغال ببحث مجاني ممكن يقف أحياناً. مفتاح Tavily المجاني أثبت.', 'Using a free search that can stop at times. A free Tavily key is steadier.')}</T>
+    <Card style={{ gap: 12 }}><T dim>{me.data?.search ? t('شغال بمفتاح Tavily.', 'Using your Tavily key.') : t('شغال من غير مفتاح من كذا مصدر. لو بتبحث كتير، مفتاح Tavily المجاني أدق وأثبت.', 'Works without a key, from several sources. If you search a lot, a free Tavily key is steadier.')}</T>
       {me.data?.search ? <Button kind="bad" busy={busy === 'key'} title={t('امسح المفتاح', 'Remove key')} onPress={() => act('key', async () => { await api('POST', '/search-key', { key: '' }); await me.refetch() })} />
         : <><Field ltr secureTextEntry autoCapitalize="none" label={t('مفتاح Tavily (اختياري)', 'Tavily key (optional)')} value={key} onChangeText={setKey} />
           <Row><Button style={{ flex: 1 }} kind="soft" title={t('هات مفتاح', 'Get a key')} onPress={() => { Linking.openURL('https://app.tavily.com') }} /><Button style={{ flex: 1 }} busy={busy === 'key'} disabled={!key.trim()} title={t('حفظ', 'Save')} onPress={() => act('key', async () => { await api('POST', '/search-key', { key: key.trim() }); setKey(''); await me.refetch() })} /></Row></>}</Card>

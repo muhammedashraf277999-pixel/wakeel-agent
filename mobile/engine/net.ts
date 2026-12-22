@@ -1,4 +1,5 @@
-import { ApiError, bytes, hex, NetworkError, text, type Platform, type Req } from './platform'
+import { isGemini, nativeChat, SKIP } from './gemini'
+import { ApiError, bytes, hex, NetworkError, text, type Platform, type Req, type Row } from './platform'
 
 const LOOP = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/
 export const isLoopback = (u: string) => LOOP.test(u)
@@ -18,7 +19,7 @@ export async function getJsonless(p: Platform, url: string) {
 }
 
 // ---- models
-export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } }
+export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string }; extra_content?: { google?: { thought_signature?: string } } }
 export type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
 export type Message = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | null | Part[]; tool_calls?: ToolCall[]; tool_call_id?: string }
 export type ToolDef = { type: 'function'; function: { name: string; description: string; parameters: object } }
@@ -26,7 +27,7 @@ export type Provider = { name: string; base_url: string; api_key: string; model:
 const base = (u: string) => u.replace(/\/+$/, '')
 
 // Some free models refuse tools. They get the tools described in words and answer with one JSON object.
-const wordy = new Set<string>()
+const wordy = new Set<string>(), nativeOnly = new Set<string>()
 const inWords = (messages: Message[], tools: ToolDef[]): Message[] => messages.map((m, i): Message => i === 0 && tools.length
   ? { role: 'system', content: `${m.content}\n\nTools you can use:\n${tools.map(t => `${t.function.name}: ${t.function.description}\n  args: ${JSON.stringify((t.function.parameters as { properties?: object }).properties ?? {})}`).join('\n')}\n\nTo use a tool, reply with only {"tool": "name", "args": {...}} and nothing else. You will get its output, then continue. When finished, reply with the final answer as normal text.` }
   : m.tool_calls?.length ? { role: 'assistant', content: m.tool_calls.map(c => `{"tool": ${JSON.stringify(c.function.name)}, "args": ${c.function.arguments || '{}'}}`).join('\n') } : m.role === 'tool' ? { role: 'user', content: m.content } : m)
@@ -39,19 +40,54 @@ export function calledInWords(content: string, tools: ToolDef[]): ToolCall[] {
     return tools.some(t => t.function.name === name) ? [{ id: `w${Math.random().toString(36).slice(2, 11)}`, type: 'function', function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) } }] : []
   } catch { return [] }
 }
+export const auth = (v: { base_url: string; api_key: string }): Record<string, string> => ({ authorization: `Bearer ${v.api_key}`, ...(v.base_url.includes('//api.anthropic.com') ? { 'x-api-key': v.api_key, 'anthropic-version': '2023-06-01' } : {}) })
+/** Each provider refuses fields it does not know, so a conversation that moves between keys is written again for the one that gets it. */
+function forHost(v: Provider, messages: Message[]): Message[] {
+  const google = isGemini(v.base_url), short = v.base_url.includes('mistral.ai')
+  // Mistral takes only ids of nine letters and digits.
+  const name = (id = '') => { if (!short || /^[a-zA-Z0-9]{9}$/.test(id)) return id; let h = 7; for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 101559956668415; return h.toString(36).padStart(9, '0').slice(-9) }
+  return messages.map(m => {
+    const x = m as Message & { reasoning_content?: string; reasoning_details?: unknown }
+    if (m.role === 'tool') return { role: 'tool', tool_call_id: name(m.tool_call_id), content: m.content }
+    if (m.role !== 'assistant') return { role: m.role, content: m.content }
+    const calls = m.tool_calls?.map(c => ({ id: name(c.id), type: 'function' as const, function: { name: c.function.name, arguments: c.function.arguments || '{}' }, ...(google && c.extra_content ? { extra_content: c.extra_content } : {}) }))
+    // Gemini wants its own mark on the first call; a call made by another model says so.
+    if (google && calls?.length && !calls.some(c => c.extra_content)) calls[0].extra_content = { google: { thought_signature: SKIP } }
+    return { role: 'assistant', content: m.content, ...(calls?.length ? { tool_calls: calls } : {}), ...(v.base_url.includes('deepseek.com') && x.reasoning_content ? { reasoning_content: x.reasoning_content } : {}), ...(v.base_url.includes('openrouter.ai') && x.reasoning_details ? { reasoning_details: x.reasoning_details } : {}) } as Message
+  })
+}
+/** What the provider said was wrong, in words the person can act on. The key never appears in it. */
+export function explain(v: { name: string; base_url: string; api_key: string }, status: number, raw: string) {
+  let said = raw
+  try { const j = [JSON.parse(raw)].flat()[0]; said = String(j.error?.message ?? j.message ?? j.detail ?? j.error ?? raw) } catch { said = /<html|<!doctype/i.test(raw) ? '' : raw }
+  said = said.replace(/\s+/g, ' ').split(v.api_key || '\0').join('•••').slice(0, 300)
+  if (status === 401 || (status === 400 && /api key|auth key/i.test(said))) return { code: 401, message: `${v.name}: المفتاح مرفوض. انسخه كامل من صفحة المفاتيح، ولو قديم اعمل واحد جديد. (${said})` }
+  if (/data policy|privacy|guardrail/i.test(said)) return { code: status, message: `${v.name}: لازم تسمح بالنماذج المجانية من openrouter.ai/settings/privacy وبعدها جرّب تاني. (${said})` }
+  if (/location is not supported|country|region/i.test(said)) return { code: status, message: `${v.name} مش متاح من بلدك أو من الـ VPN اللي شغال. (${said})` }
+  if (status === 402) return { code: 402, message: `${v.name}: النموذج ده محتاج رصيد مدفوع. (${said})` }
+  if (status === 429) return { code: 429, message: `${v.name}: المفتاح سليم بس الحصة خلصت دلوقتي. (${said})` }
+  return { code: status, message: `${v.name} رد بخطأ ${status}${said ? `: ${said}` : ''}` }
+}
 async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDef[]): Promise<{ message: Message; model: string; tokens: number }> {
   const lane = `${v.base_url}|${v.model}`, plain = wordy.has(lane) && messages.length > 1
+  if (isGemini(v.base_url) && nativeOnly.has(v.api_key)) return nativeChat(p, v, messages, tools)
+  // Gemini refuses an empty list of parameters.
+  const listed = isGemini(v.base_url) ? tools.map(t => (Object.keys((t.function.parameters as { properties?: object }).properties ?? {}).length ? t : { type: t.type, function: { name: t.function.name, description: t.function.description } })) : tools
   const res = await p.fetch(`${base(v.base_url)}/chat/completions`, {
-    method: 'POST', timeout: 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', authorization: `Bearer ${v.api_key}` },
-    body: JSON.stringify({ model: v.model, messages: plain ? inWords(messages, tools) : messages, ...(tools.length && !plain ? { tools, tool_choice: 'auto' } : {}) }),
+    method: 'POST', timeout: 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', ...auth(v) },
+    body: JSON.stringify({ model: v.model, messages: forHost(v, plain ? inWords(messages, tools) : messages), ...(tools.length && !plain ? { tools: listed, tool_choice: 'auto' } : {}) }),
   }, isLoopback(v.base_url))
   if (res.status !== 200) {
-    const why = text(res.body).slice(0, 4000)
+    const why = text(res.body).slice(0, 4000), told = explain(v, res.status, why)
+    // Google's newer keys may be taken only by its own interface.
+    if (told.code === 401 && isGemini(v.base_url)) { const r = await nativeChat(p, v, messages, tools).catch(() => null); if (r) { nativeOnly.add(v.api_key); return r } }
     if (!plain && tools.length && messages.length > 1 && [400, 404, 422].includes(res.status) && /tool|function/i.test(why)) { wordy.add(lane); return once(p, v, messages, tools) }
     const after = Number(res.headers['retry-after']) * 1000 || undefined
-    throw Object.assign(new Error(`${v.name} رد بخطأ ${res.status}`), { retry: res.status >= 500, code: res.status, after: res.status === 429 && /per[ _-]?day|daily/i.test(why) ? Math.max(after ?? 0, 3600_000) : after })
+    throw Object.assign(new Error(told.message), { retry: res.status >= 500, code: told.code, why, after: res.status === 429 && /per[ _-]?day|daily/i.test(why) ? Math.max(after ?? 0, 3600_000) : after })
   }
   const b = JSON.parse(text(res.body)), m = b.choices?.[0]?.message
+  if (Array.isArray(m?.content)) m.content = (m.content as { type: string; text?: string }[]).map(c => (c.type === 'text' ? c.text ?? '' : '')).join('') // some reasoning models answer in parts
+  if (b.error && !m) { const told = explain(v, Number(b.error.code) || 502, JSON.stringify(b)); throw Object.assign(new Error(told.message), { retry: told.code >= 500, code: told.code, why: told.message }) }
   if (!m || (!m.content && !m.tool_calls?.length)) throw Object.assign(new Error(`${v.name} رجّع رداً فارغاً`), { retry: true })
   const calls: ToolCall[] = m.tool_calls?.length ? m.tool_calls : calledInWords(m.content ?? '', tools)
   return { tokens: Number(b.usage?.total_tokens) || 0, message: { ...m, role: 'assistant', content: m.tool_calls?.length || !calls.length ? m.content ?? null : null, ...(calls.length ? { tool_calls: calls } : {}) } as Message, model: `${v.name} · ${res.headers['x-routed-via'] ?? b.model ?? v.model}` }
@@ -69,13 +105,17 @@ export async function chat(p: Platform, providers: Provider[], messages: Message
   }
   throw reached ? last : new NetworkError('لا يوجد اتصال')
 }
-export async function listModels(p: Platform, url: string, key: string): Promise<string[]> {
-  const r = await getJson(p, `${base(url)}/models`, { headers: { authorization: `Bearer ${key}` } }, isLoopback(url)).catch(e => {
-    throw new ApiError(502, [401, 403].includes((e as { code?: number }).code ?? 0) ? 'المفتاح غير صحيح' : `تعذر الاتصال بالمزود: ${(e as Error).message}`) })
-  const all = ((r.data ?? []) as { id: string }[]).map(m => String(m.id).replace(/^models\//, ''))
-  const usable = all.filter(m => !/embed|whisper|tts|image|imagen|veo|guard|moderation|audio|live|aqa|ocr|transcri|rerank/i.test(m))
-  // Free models first where the provider marks them.
-  return usable.sort((a, b) => Number(b.endsWith(':free')) - Number(a.endsWith(':free'))).slice(0, 200)
+/** Models that only draw, listen, rank or call one tool cannot run a task. */
+export const chats = (m: string) => !/embed|whisper|tts|image|imagen|veo|guard|moderation|audio|live|aqa|ocr|transcri|rerank|robotics|computer-use|lyria|banana|decider|toolcall|safety|reward|translate|parakeet|starcoder|gliner|raven-/i.test(m)
+export async function listModels(p: Platform, url: string, key: string, name = 'المزود'): Promise<string[]> {
+  const router = url.includes('//openrouter.ai'), v = { name, base_url: url, api_key: key }
+  let res = await p.fetch(`${base(url)}/models${router ? '?supported_parameters=tools' : ''}`, { timeout: 40_000, max: 12_000_000, headers: auth(v) }, isLoopback(url))
+  if (res.status >= 400 && isGemini(url)) res = await p.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { timeout: 40_000, headers: { 'x-goog-api-key': key } })
+  if (res.status >= 400) { const told = explain(v, res.status, text(res.body)); throw Object.assign(new ApiError(502, told.message), { code: told.code }) }
+  let r: { data?: Row[]; models?: Row[] }
+  try { r = JSON.parse(text(res.body)) } catch { throw Object.assign(new ApiError(502, 'العنوان ده مش بيرجّع قائمة نماذج'), { code: 404 }) }
+  const all = (r.data ?? r.models ?? []).filter(m => !router || Number(m.pricing?.prompt) === 0).map(m => String(m.id ?? m.name).replace(/^models\//, '')).filter(chats)
+  return all.sort((a, b) => Number(b.endsWith(':free')) - Number(a.endsWith(':free'))).slice(0, 200)
 }
 
 // ---- MCP over streamable HTTP
@@ -131,16 +171,20 @@ export function form(boundary: string, fields: Record<string, string>, file: { f
   raw.set(head); raw.set(file.data, head.length); raw.set(tail, head.length + file.data.length)
   return { raw, type: `multipart/form-data; boundary=${boundary}` }
 }
-export async function transcribe(p: Platform, all: Provider[], name: string, data: Uint8Array) {
+export const canHear = (all: Provider[]) => all.some(v => KNOWN.some(([r]) => r.test(v.base_url)))
+/** `times` writes the minute before each part, where the provider gives it. */
+export async function transcribe(p: Platform, all: Provider[], name: string, data: Uint8Array, times = false) {
   let last: unknown
   for (const v of all) {
     const model = KNOWN.find(([r]) => r.test(v.base_url))?.[1]
     if (!model) continue
-    const f = form(`w${hex(p.random(12))}`, { model, response_format: 'json' }, { field: 'file', name, data })
+    const f = form(`w${hex(p.random(12))}`, { model, response_format: times && !v.base_url.includes('mistral') ? 'verbose_json' : 'json' }, { field: 'file', name, data })
     try {
-      const r = await p.fetch(`${base(v.base_url)}/audio/transcriptions`, { method: 'POST', timeout: 60_000, headers: { 'content-type': f.type, authorization: `Bearer ${v.api_key}` }, body: f.raw })
-      if (r.status !== 200) throw new Error(`${v.name} رد بخطأ ${r.status}`)
-      return String(JSON.parse(text(r.body)).text ?? '').trim()
+      const r = await p.fetch(`${base(v.base_url)}/audio/transcriptions`, { method: 'POST', timeout: times ? 300_000 : 60_000, headers: { 'content-type': f.type, ...auth(v) }, body: f.raw })
+      if (r.status !== 200) throw new Error(explain(v, r.status, text(r.body)).message)
+      const b = JSON.parse(text(r.body)) as { text?: string; segments?: { start: number; text: string }[] }
+      if (times && b.segments?.length) return b.segments.map(z => `[${Math.floor(z.start / 60)}:${String(Math.floor(z.start % 60)).padStart(2, '0')}] ${z.text.trim()}`).join('\n')
+      return String(b.text ?? '').trim()
     } catch (e) { last = e }
   }
   throw last ?? new ApiError(409, 'علشان أفهم الصوت أضف مفتاح Groq مجاني من الإعدادات')

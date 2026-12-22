@@ -18,6 +18,7 @@ export const openFile = async (id: string) => saveBytes(await api('GET', `/files
 /** Null when the person closed the picker. */
 export async function pickBytes(): Promise<{ name: string; data: Uint8Array } | null> {
   const r = await File.pickFileAsync()
+  if (!r.canceled && (r.result.size ?? 0) > 60_000_000) throw new Error('الملف أكبر من 60 ميجا. لو فيديو، قصّره أو قلل جودته، أو ابعت رابطه على يوتيوب.')
   return r.canceled ? null : { name: r.result.name, data: await r.result.bytes() }
 }
 export async function pickAndUpload(): Promise<string | null> { const f = await pickBytes(); return f && (await api('POST', '/files', f)).name }

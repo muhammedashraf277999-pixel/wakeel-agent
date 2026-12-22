@@ -16,6 +16,8 @@ export interface Platform {
   delSecret(k: string): Promise<void>
   /** Refuses private network addresses at the socket, redirects included. Only http://127.0.0.1 is allowed when `loopback` is set. */
   fetch(url: string, r: Req, loopback?: boolean): Promise<Res>
+  /** The largest video or recording kept here, in bytes. */
+  mediaMax: number
   pdfText(data: Uint8Array): Promise<string>
   notify(title: string, text: string): void
   /** Loads `html` in a hidden page with no network and no files, and gives the text that the promise in `script` ends with. */

@@ -109,7 +109,7 @@ export function nodePlatform(dir: string, vault: Vault, notify: Platform['notify
   const secrets: Record<string, string> = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
   const flush = () => { writeFileSync(`${file}.new`, JSON.stringify(secrets), { mode: 0o600, flush: true }); renameSync(`${file}.new`, file) }
   return {
-    fetch, notify, tls, health,
+    fetch, notify, tls, health, mediaMax: 200_000_000,
     async openDb(name, key) {
       const d = new Database(join(dir, name))
       d.pragma("cipher = 'sqlcipher'"); d.pragma(`key = "x'${key}'"`)

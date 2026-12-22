@@ -16,6 +16,8 @@ let kept: 'all' | 'open' | 'scheduled' | 'done' = 'all' // keeps the filter when
 const icons: Record<string, IconName> = { queued: 'hourglass-outline', running: 'flash', waiting_approval: 'hand-left', waiting_network: 'cloud-offline-outline', waiting_quota: 'battery-charging-outline', waiting_phone: 'lock-closed-outline', scheduled: 'calendar', done: 'checkmark', failed: 'alert', cancelled: 'stop' }
 const ideas = (): { icon: IconName; label: string; prompt: string; mode: 'now' | 'daily' }[] => [
   { icon: 'newspaper-outline', label: t('ملخص أخبار كل يوم', 'Daily news brief'), prompt: t('لخصلي أهم 5 أخبار في التكنولوجيا النهارده، ومع كل خبر رابطه', 'Summarize today\u2019s top 5 tech stories, each with its link'), mode: 'daily' },
+  { icon: 'logo-youtube', label: t('تلخيص فيديو', 'Summarize a video'), prompt: t('لخصلي الفيديو ده في نقاط بتوقيتها، وقولي أهم اللي اتقال: ', 'Summarize this video in timed points and give me the key takeaways: '), mode: 'now' },
+  { icon: 'search-outline', label: t('بحث معمق', 'Deep research'), prompt: t('اعمل بحث كامل بمصادره وجدول مقارنة عن: ', 'Research this fully, with sources and a comparison table: '), mode: 'now' },
   { icon: 'pricetags-outline', label: t('مقارنة أسعار', 'Compare prices'), prompt: t('قارن أسعار ومواصفات: ', 'Compare prices and specs of: '), mode: 'now' },
   { icon: 'document-text-outline', label: t('تلخيص ملف', 'Summarize a file'), prompt: t('لخص الملف ده في نقاط واستخرج أهم الأرقام', 'Summarize this file in points and pull out the key numbers'), mode: 'now' },
   { icon: 'document-attach-outline', label: t('عرض أو تقرير جاهز', 'Ready report or slides'), prompt: t('اعمل لي ملف PowerPoint من 6 شرائح عن: ', 'Make a 6-slide PowerPoint about: '), mode: 'now' },
