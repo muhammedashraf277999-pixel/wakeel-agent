@@ -3,7 +3,7 @@ import { IBMPlexSansArabic_500Medium } from '@expo-google-fonts/ibm-plex-sans-ar
 import { IBMPlexSansArabic_700Bold } from '@expo-google-fonts/ibm-plex-sans-arabic/700Bold'
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useFonts } from 'expo-font'
-import { Stack } from 'expo-router'
+import { router, Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { createContext, useContext, useEffect, useState } from 'react'
@@ -12,11 +12,14 @@ import { Lock } from '../components/lock'
 import { useColors, useDark } from '../components/ui'
 import { restore, setSignedOutHandler } from '../lib/api'
 import { loadLang, useLang } from '../lib/i18n'
+import { onShared } from '../lib/incoming'
 import { clearShared } from '../lib/transfer'
 
 SplashScreen.preventAutoHideAsync()
 const client = new QueryClient({ defaultOptions: { mutations: { networkMode: 'always' }, queries: { staleTime: 5_000, gcTime: 3600_000, retry: false, networkMode: 'always' } } })
 const Session = createContext<{ setSignedIn: (v: boolean) => void }>({ setSignedIn: () => {} })
+/** Waits for the screens to be ready, so something shared while signed out opens right after signing in. */
+function Shared() { useEffect(() => onShared(() => router.push('/incoming')), []); return null }
 export const useSession = () => useContext(Session)
 
 export default function Layout() {
@@ -42,7 +45,7 @@ export default function Layout() {
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}><Stack.Screen name="login" /></Stack.Protected>
       </Stack>
-      {signedIn ? <Lock /> : null}
+      {signedIn ? <><Shared /><Lock /></> : null}
     </View>
   </Session.Provider></QueryClientProvider>
 }

@@ -6,6 +6,7 @@ export default requireNativeModule<{
   /** POST that also sends the answer as `said` events, line by line, while it arrives. */
   fetchLive(id: number, url: string, headers: Record<string, string>, body: Uint8Array, timeout: number, max: number, loopback: boolean): Promise<{ status: number; headers: Record<string, string>; body: Uint8Array }>
   addListener(name: 'said', on: (e: { id: number; text: string }) => void): void
+  addListener(name: 'shared', on: () => void): { remove(): void }
   pdfText(data: Uint8Array): Promise<string>
   runPage(html: string, script: string): Promise<string>
   pdf(html: string): Promise<Uint8Array>
@@ -23,7 +24,9 @@ export default requireNativeModule<{
   calendarRead(from: number, to: number): Promise<{ title: string; at: number; end: number; allDay: boolean; place: string }[]>
   calendarAdd(title: string, note: string, at: number, end: number): Promise<void>
   health(): Promise<string>
-  speak(text: string): Promise<boolean>
+  speak(text: string, other: string): Promise<boolean>
+  speaking(): boolean
+  takeShared(): Promise<{ text: string; name: string | null; mime: string | null; data: Uint8Array | null; error: 'refused' | 'big' | 'read' | null } | null>
   stopSpeaking(): void
   widget(title: string, lines: string): void
   takePhoto(): Promise<Uint8Array | null>

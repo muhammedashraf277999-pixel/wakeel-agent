@@ -34,6 +34,7 @@ import java.util.concurrent.Executors
 
 private const val LISTEN = 7431
 private const val SHOOT = 7432
+private const val TAKEN = "wakeel_taken"
 
 class WakeelModule : Module() {
   private val context: Context get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -43,6 +44,7 @@ class WakeelModule : Module() {
     try { p.resolve(fn()) } catch (e: ControlError) { p.reject(CodedException(e.code, e.message, null)) } catch (e: Refused) { p.reject(CodedException("ERR_REFUSED", e.message, null)) } catch (e: IOException) { p.reject(CodedException("ERR_NETWORK", "offline", null)) }
     catch (e: Throwable) { p.reject(CodedException("ERR_WAKEEL", e.javaClass.simpleName, null)) }
   }
+  @Volatile private var gift: Intent? = null
   private var listening: Promise? = null
   private var shooting: Promise? = null
   private val shot get() = File(File(context.cacheDir, "shots").apply { mkdirs() }, "photo.jpg")
@@ -51,7 +53,14 @@ class WakeelModule : Module() {
   @SuppressLint("BatteryLife")
   override fun definition() = ModuleDefinition {
     Name("WakeelNative")
-    Events("said")
+    Events("said", "shared")
+    // Something shared from another app. It waits here until the person is signed in and the screens ask for it.
+    OnNewIntent { i -> if (i.action == Intent.ACTION_SEND) { gift = i; sendEvent("shared", mapOf()) } }
+    AsyncFunction("takeShared") { promise: Promise -> job(promise) {
+      val first = appContext.currentActivity?.intent?.takeIf { it.action == Intent.ACTION_SEND && it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 && !it.hasExtra(TAKEN) }
+      val i = gift ?: first; gift = null; first?.putExtra(TAKEN, true)
+      i?.let { Gift.read(context, it) }
+    } }
     AsyncFunction("argon2") { password: String, salt: ByteArray, promise: Promise -> job(promise) {
       val out = ByteArray(32)
       Argon2BytesGenerator().apply { init(Argon2Parameters.Builder(Argon2Parameters.ARGON2_id).withVersion(Argon2Parameters.ARGON2_VERSION_13).withMemoryAsKB(65536).withIterations(3).withParallelism(1).withSalt(salt).build()) }
@@ -85,7 +94,8 @@ class WakeelModule : Module() {
     AsyncFunction("calendarRead") { from: Double, to: Double, promise: Promise -> job(promise) { Cal.read(context, from.toLong(), to.toLong()) } }
     AsyncFunction("calendarAdd") { title: String, note: String, at: Double, end: Double, promise: Promise -> job(promise) { Cal.add(context, title, note, at.toLong(), end.toLong()); null } }
     AsyncFunction("health") { promise: Promise -> job(promise) { Health.text(context) } }
-    AsyncFunction("speak") { text: String, promise: Promise -> Voice.speak(context, text) { promise.resolve(it) } }
+    AsyncFunction("speak") { text: String, other: String, promise: Promise -> Voice.speak(context, text, other) { promise.resolve(it) } }
+    Function("speaking") { Voice.speaking() }
     Function("stopSpeaking") { Voice.stop() }
     Function("widget") { title: String, lines: String -> Widget.show(context, title, lines) }
     // The system's own speech screen records, so this app never needs the microphone.
@@ -93,7 +103,7 @@ class WakeelModule : Module() {
       listening?.resolve(null); listening = promise
       try {
         appContext.throwingActivity.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-          .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language).putExtra(RecognizerIntent.EXTRA_PROMPT, "قول المهمة"), LISTEN)
+          .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language).putExtra(RecognizerIntent.EXTRA_PROMPT, "اتكلم"), LISTEN)
       } catch (e: ActivityNotFoundException) { listening = null; promise.reject(CodedException("ERR_VOICE", "التعرف على الصوت مش موجود على الموبايل. ثبّت تطبيق Google.", null)) }
     }
     // The camera app takes the picture, so this app never needs the camera.

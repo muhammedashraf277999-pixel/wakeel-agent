@@ -7,7 +7,7 @@ import { Picture } from '../../components/picture'
 import { Trouble } from '../../components/trouble'
 import { Rich } from '../../components/rich'
 import { Button, Card, Chips, Icon, Note, Press, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
-import { Mic, Speak } from '../../components/voice'
+import { Call, Mic, Speak } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, statusText, t } from '../../lib/i18n'
 import { openFile, pickAndUpload, pickPhoto } from '../../lib/transfer'
@@ -24,9 +24,10 @@ function Saying({ chat, id, onEnd, children }: { chat: string; id: string; onEnd
 }
 
 export default function Chat() {
-  const { id } = useLocalSearchParams<{ id: string }>(), c = useColors(), client = useQueryClient(), ar = getLang() === 'ar'
+  const { id, call: calling, voice } = useLocalSearchParams<{ id: string; call?: string; voice?: string }>(), c = useColors(), client = useQueryClient(), ar = getLang() === 'ar'
   const q = useApi<{ title: string; agent?: string | null; course?: number; messages: Message[] }>(`/chats/${id}`, d => (d?.messages.some(m => !ended.includes(m.status)) ? 1000 : 3000)), list = q.data?.messages ?? [], live = list.find(m => !ended.includes(m.status)), newest = list.at(-1)
   const [text, setText] = useState(''), [next, setNext] = useState(uuidv7), [images, setImages] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(''), agents = useApi<{ id: string; name: string }[]>('/agents').data ?? [], [agent, setAgent] = useState('')
+  const [call, setCall] = useState(calling === '1')
   const act = async (fn: () => Promise<unknown>) => { if (busy) return; setBusy(true); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy(false) }
   const fresh = () => client.invalidateQueries()
   const can = !busy && !live && !!(text.trim() || images.length)
@@ -34,6 +35,7 @@ export default function Chat() {
     await api('POST', `/chats/${id}`, { id: next, text: text.trim() || t('اشرح اللي في الصورة', 'Explain this picture'), ...(images.length ? { images } : {}), ...(agent && !list.length ? { agentId: agent } : {}) })
     setText(''); setImages([]); setNext(uuidv7()); await fresh()
   })
+  const say = async (s: string) => { setError(''); try { await api('POST', `/chats/${id}`, { id: uuidv7(), text: s.slice(0, 20_000), ...(agent && !list.length ? { agentId: agent } : {}) }); await fresh() } catch (e) { setError((e as Error).message); setCall(false) } }
   const remove = () => {
     const go = () => act(async () => { await api('DELETE', `/chats/${id}`); router.back(); fresh() })
     if (Platform.OS === 'web') return void go()
@@ -45,6 +47,7 @@ export default function Chat() {
     action={list.length ? <Row style={{ gap: 18 }}>{q.data?.course ? <Pressable accessibilityRole="button" accessibilityLabel={t('صفحة الكورس', 'Course page')} hitSlop={12} onPress={() => router.push(`/course/${id}`)}><Icon name="school" color={c.accent} /></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel={t('حذف المحادثة', 'Delete chat')} hitSlop={12} onPress={remove}><Icon name="trash-outline" color={c.dim} /></Pressable></Row> : null}
     footer={<View style={{ gap: 8 }}>
       {error ? <Note bad text={error} /> : null}
+      {call ? <Call voice={voice} last={!q.data || live ? null : { id: newest?.id ?? 'new', text: newest?.result ?? newest?.error ?? null }} onSay={say} onEnd={() => setCall(false)} onError={setError} /> : null}
       {images.length ? <Row style={{ flexWrap: 'wrap' }}>{images.map((x, n) => <Button key={x} kind="soft" icon="close" title={t(`صورة ${n + 1}`, `Picture ${n + 1}`)} onPress={() => setImages(a => a.filter(y => y !== x))} />)}</Row> : null}
       <View style={{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: 24, padding: 8, boxShadow: '0 10px 30px rgba(3, 30, 20, 0.10)' }}>
         <TextInput accessibilityLabel={t('اكتب رسالتك', 'Write your message')} multiline maxLength={20000} value={text} onChangeText={setText} placeholder={t('اكتب رسالتك...', 'Write your message...')} placeholderTextColor={c.dim}
@@ -55,6 +58,7 @@ export default function Chat() {
           {tool('image-outline', t('أرفق صورة', 'Attach a picture'), () => photo(false))}
           {Platform.OS === 'web' ? null : tool('camera-outline', t('صوّر', 'Camera'), () => photo(true))}
           <View style={{ flex: 1 }} />
+          {call ? null : tool('headset', t('محادثة صوتية', 'Voice conversation'), () => setCall(true))}
           <Mic onError={setError} onText={s => setText(v => `${v}${v ? ' ' : ''}${s}`)} />
           {live ? <Press accessibilityRole="button" accessibilityLabel={t('وقّف الرد', 'Stop the answer')} disabled={busy} onPress={() => act(async () => { await api('PATCH', `/tasks/${live.id}`, { action: 'cancel' }); await fresh() })} style={{ width: 46, height: 46, marginStart: 8, borderRadius: 23, backgroundColor: c.badSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="stop" color={c.bad} /></Press>
             : <Press accessibilityRole="button" accessibilityLabel={t('ابعت الرسالة', 'Send message')} accessibilityState={{ disabled: !can }} disabled={!can} onPress={send} style={{ width: 46, height: 46, marginStart: 8, borderRadius: 23, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', opacity: can ? 1 : 0.45 }}><Icon name="arrow-up" size={24} color={c.onAccent} /></Press>}

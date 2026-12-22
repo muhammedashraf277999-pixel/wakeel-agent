@@ -66,9 +66,11 @@ create table study (id text primary key, kind text not null, ref text not null, 
 create index study_at on study (at);
 pragma user_version = 5;`
 
+// A chat can have standing instructions (`brief`), such as those of the language tutor.
 // A task runs on the device it was made on (`home`, empty for this one). sync_row remembers what the other device has.
 const V6 = `
 alter table task add column home text;
+alter table chat add column brief text;
 create table sync_row (t text not null, id text not null, v integer not null, s integer, gone integer not null, h text not null, primary key (t, id)) without rowid;
 pragma user_version = 6;`
 

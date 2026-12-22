@@ -42,7 +42,7 @@ jobs:
       - run: npx electron-builder --win --publish never
       # Installs it the way a person would, then drives the installed copy.
       - env: { LIVE: '1' }
-        run: ./release/Wakeel-Setup.exe //S && sleep 15 && npm run test:app -- "$LOCALAPPDATA/Programs/wakeel-desktop/Wakeel.exe" || { ls "$LOCALAPPDATA/Programs"/*; exit 1; }
+        run: ./release/Wakeel-Setup.exe //S && sleep 15 && npm run peer && npm run test:app -- "$LOCALAPPDATA/Programs/wakeel-desktop/Wakeel.exe" || { ls "$LOCALAPPDATA/Programs"/*; exit 1; }
       - if: always()
         run: bash ../.github/keep.sh shots-windows shot-*.png
         env: { GH_TOKEN: "${{ github.token }}" }

@@ -109,16 +109,21 @@ object Health {
 
 object Voice {
   private var tts: TextToSpeech? = null
-  private fun say(t: TextToSpeech, text: String): Boolean {
-    val want = if (Regex("[\\u0600-\\u06FF]").containsMatchIn(text)) Locale("ar") else Locale.ENGLISH
-    if (t.setLanguage(want) < TextToSpeech.LANG_AVAILABLE) return false
-    t.stop(); text.chunked(minOf(TextToSpeech.getMaxSpeechInputLength() - 1, 3000)).forEachIndexed { i, s -> t.speak(s, TextToSpeech.QUEUE_ADD, null, "w$i") }
-    return true
+  /** Each line in its own language, so a language lesson sounds right in both. False when no voice is installed for any of it. */
+  private fun say(t: TextToSpeech, text: String, other: String): Boolean {
+    t.stop(); var said = false
+    text.lines().filter { it.isNotBlank() }.forEachIndexed { n, line ->
+      if (t.setLanguage(if (Regex("[\\u0600-\\u06FF]").containsMatchIn(line)) Locale("ar") else Locale.forLanguageTag(other)) >= TextToSpeech.LANG_AVAILABLE) {
+        said = true; line.chunked(minOf(TextToSpeech.getMaxSpeechInputLength() - 1, 3000)).forEachIndexed { i, s -> t.speak(s, TextToSpeech.QUEUE_ADD, null, "w$n-$i") }
+      }
+    }
+    return said
   }
-  fun speak(c: Context, text: String, done: (Boolean) -> Unit) {
-    tts?.let { return done(say(it, text)) }
+  fun speaking() = tts?.isSpeaking == true
+  fun speak(c: Context, text: String, other: String, done: (Boolean) -> Unit) {
+    tts?.let { return done(say(it, text, other)) }
     var t: TextToSpeech? = null
-    t = TextToSpeech(c.applicationContext) { s -> if (s == TextToSpeech.SUCCESS && t != null) { tts = t; done(say(t!!, text)) } else done(false) }
+    t = TextToSpeech(c.applicationContext) { s -> if (s == TextToSpeech.SUCCESS && t != null) { tts = t; done(say(t!!, text, other)) } else done(false) }
   }
   fun stop() { tts?.stop() }
 }

@@ -14,7 +14,7 @@ import { openFile } from '../../lib/transfer'
 
 type Run = { id: string; status: string; result: string | null; error: string | null; started_at: number; finished_at: number | null }
 type Step = { id: string; name: string | null; kind: 'model' | 'tool'; status: string; title: string | null; args: string | null; output: string | null }
-type Task = { id: string; title: string; prompt: string; status: string; cron: string | null; next_run_at: number | null; agent: string; runs: Run[]; steps: Step[]; files: { id: string; run_id: string; name: string }[] }
+type Task = { id: string; title: string; prompt: string; status: string; cron: string | null; home: string | null; next_run_at: number | null; agent: string; runs: Run[]; steps: Step[]; files: { id: string; run_id: string; name: string }[] }
 
 export default function TaskScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -39,6 +39,7 @@ export default function TaskScreen() {
     action={<Pressable accessibilityRole="button" accessibilityLabel={t('حذف المهمة', 'Delete task')} hitSlop={12} onPress={remove}><Icon name="trash-outline" color={c.bad} /></Pressable>}>
     <Row><Badge status={d.status} /><T size={13} dim style={{ flex: 1 }}>{d.status === 'scheduled' ? `${d.cron ? `${cronText(d.cron)} · ` : ''}${when(d.next_run_at)}` : d.agent}</T></Row>
     {error ? <Note bad text={error} /> : null}
+    {d.home ? <Note text={t('المهمة دي بتشتغل على جهازك التاني، ونتيجتها بتوصل هنا مع المزامنة. لو شغلتها من هنا هتتنقل للجهاز ده.', 'This task runs on your other device and its result arrives here with sync. Run it here and it moves to this device.')} /> : null}
 
     <Asks steps={d.steps} onDone={() => client.invalidateQueries()} />
 

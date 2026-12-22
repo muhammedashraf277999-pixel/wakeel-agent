@@ -25,6 +25,11 @@ jobs:
       - if: steps.apk.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with: { path: mobile/app.apk, key: "${{ steps.apk.outputs.cache-primary-key }}" }
+      # The other device for the sync test. Bundled before the packages are removed.
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --prefix mobile && npm ci --prefix desktop && npm run peer --prefix desktop
+        working-directory: .
       # The runner's disk is nearly full after the build, and the emulator image is large.
       - run: |
           rm -rf android node_modules

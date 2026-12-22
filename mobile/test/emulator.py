@@ -132,6 +132,20 @@ for name, size in (('tablet-tall', '1600x2560'), ('tablet-wide', '2560x1600')):
     adb('shell', 'wm', 'size', size); adb('shell', 'wm', 'density', '320'); time.sleep(6); find('مهمة جديدة'); shot(name)
 adb('shell', 'wm', 'size', 'reset'); adb('shell', 'wm', 'density', 'reset'); time.sleep(6); launch(); find('مهمة جديدة'); print('ok  tablet sizes')
 
+# Shared from another app: nothing starts until the person picks.
+SEND = ('shell', 'am', 'start', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.TEXT', 'https://example.com/article', '-n', f'{APP}/.MainActivity')
+adb(*SEND); find('أعمل إيه بده؟'); shot('incoming')
+if any('example.com/article' in t for _, t in asked): fail('something shared was sent before a choice')
+tap('لخصه'); model_gets('example.com/article', 60); find('ANSWER'); print('ok  a link shared from another app is opened by choice'); adb('shell', 'input', 'keyevent', '4'); time.sleep(2)
+# In step with a computer: the phone shows a code, the computer dials the phone.
+launch(); tap('الإعدادات'); tap('مزامنة الموبايل والكمبيوتر', scroll=True, wait=60); tap('اعرض كود الربط'); time.sleep(4); shot('sync')
+code = next((n[0] for n in nodes() if re.fullmatch(r'[A-Z2-9]{5}-[A-Z2-9]{5}', n[0])), None) or fail('no link code')
+adb('forward', 'tcp:47831', 'tcp:47831'); peer = subprocess.run(['node', '../desktop/out/peer.mjs', code, 'firsttask'], capture_output=True, text=True, timeout=180); print(peer.stdout, peer.stderr[-1500:])
+if peer.returncode: fail('sync with a computer failed')
+time.sleep(4); shot('synced'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المواعيد'); find('frompc', scroll=True); print('ok  syncs with a computer, both ways'); tap('المهام')
+# The screens behind the hub.
+tap('اتعلم حاجة جديدة', scroll=True); tap('مدرس لغات', scroll=True); find('الموقف', scroll=True); shot('tutor'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('hub'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); find('مهمة جديدة'); print('ok  language tutor')
+
 schedule('sleeptask', 2); due = time.time()
 adb('shell', 'input', 'keyevent', '3'); adb('shell', 'am', 'kill', APP); adb('shell', 'dumpsys', 'battery', 'unplug'); adb('shell', 'input', 'keyevent', '223'); time.sleep(2)
 print('idle:', adb('shell', 'dumpsys', 'deviceidle', 'force-idle').strip())
@@ -176,3 +190,4 @@ found = adb('shell', f'find /data/data/{APP} -name "user-*.db*"').split()
 raw = b''.join(adb('exec-out', f'cat {p}', raw=True) for p in found)
 assert found and len(raw) > 1000 and not raw.startswith(b'SQLite format 3') and b'firsttask' not in raw and b'boottask' not in raw, found; print('ok  data on the phone is encrypted')
 launch(); find('boottask', wait=60); shot('end')
+adb('shell', 'am', 'force-stop', APP); time.sleep(2); adb(*SEND); find('أعمل إيه بده؟', wait=90); print('ok  sharing also opens the app when it is closed')
