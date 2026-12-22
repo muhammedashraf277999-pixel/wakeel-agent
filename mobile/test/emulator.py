@@ -79,7 +79,7 @@ def schedule(text, minutes):
     at = time.localtime(int(adb('shell', 'date', '+%s').strip()) + minutes * 60)
     zone = adb('shell', 'date', '-d', f'@{int(time.mktime(at))}', '+%H:%M').strip()
     tap('مهمة جديدة'); type_in('عايز الوكيل يعمل إيه؟', text); tap('مرة واحدة'); tap('النهارده'); adb('shell', 'input', 'swipe', '540', '1500', '540', '500', '400'); time.sleep(1.5); f = find('الساعة (24 ساعة)', edit=True)
-    adb('shell', 'input', 'tap', *map(str, f)); [adb('shell', 'input', 'keyevent', '123', *['67'] * 6)]; adb('shell', 'input', 'text', zone); hide_keyboard()
+    adb('shell', 'input', 'tap', *map(str, f)); time.sleep(3); shot('time'); [adb('shell', 'input', 'keyevent', '123', *['67'] * 6)]; time.sleep(1); adb('shell', 'input', 'text', zone); hide_keyboard()
     if not any(zone == n[0] for n in nodes()): fail(f'the time field did not take {zone}')
     tap('احفظ الموعد'); time.sleep(2)
     if any(n[0] == 'احفظ الموعد' for n in nodes()): fail('the schedule was not saved')
