@@ -149,6 +149,11 @@ if peer.returncode: fail('sync with a computer failed')
 time.sleep(4); shot('synced'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المواعيد'); find('frompc', scroll=True); print('ok  syncs with a computer, both ways'); tap('المهام')
 # The screens behind the hub.
 tap('الشات'); tap('اتعلم حاجة جديدة', scroll=True); tap('مدرس لغات', scroll=True); find('الموقف', scroll=True); shot('tutor'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('hub'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام'); find('مهمة جديدة'); print('ok  language tutor')
+def back(): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
+tap('الشات'); time.sleep(1); shot('home'); tap('بحث عميق', scroll=True); type_in('الموضوع', 'coffee'); shot('research'); tap('ابدأ البحث'); find('ANSWER', wait=60); back(); print('ok  deep research starts')
+tap('الشات'); tap('وكيل الشغل', scroll=True); type_in('الوظيفة اللي عايزها', 'accountant'); find('اعمل سيرة ذاتية', scroll=True); shot('job'); back()
+tap('الشات'); tap('وكيل المحتوى', scroll=True); type_in('الموضوع', 'offer'); shot('content'); back()
+tap('الشات'); tap('مهام متسلسلة', scroll=True); tap('مقال كامل'); find('الخطوة 1'); shot('flow'); back(); tap('المهام'); print('ok  job, content and chain screens')
 
 schedule('sleeptask', 2); due = time.time()
 adb('shell', 'input', 'keyevent', '3'); adb('shell', 'am', 'kill', APP); adb('shell', 'dumpsys', 'battery', 'unplug'); adb('shell', 'input', 'keyevent', '223'); time.sleep(2)
