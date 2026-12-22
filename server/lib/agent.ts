@@ -29,6 +29,8 @@ export async function executeTask({ tenant_id: tenantId, task_id: taskId, schedu
     const task = (await c.query('select t.*, exists (select from task_channels tc where tc.task_id = t.id) as telegram from tasks t where id = $1', [taskId])).rows[0]
     const v = await openVault(c, tenantId)
     const agent = (await c.query('select * from agents where id = $1', [task.agent_id])).rows[0]
+    task.title = v.open(task.title_enc, 'task.title'); task.prompt = v.open(task.prompt_enc, 'task.prompt')
+    agent.instructions = v.open(agent.instructions_enc, 'agent.instructions')
     const ids = [agent.provider_id, agent.fallback_provider_id].filter(Boolean)
     const rows = (await c.query('select * from model_providers where id = any($1) and is_enabled', [ids])).rows
     const providers: Provider[] = ids.flatMap(id => rows.filter(r => r.id === id)).map(r => ({
@@ -47,9 +49,9 @@ export async function executeTask({ tenant_id: tenantId, task_id: taskId, schedu
     const memories = (await c.query('select body_enc from agent_memories where agent_id = $1 and user_id = $2 order by id', [agent.id, task.created_by])).rows
       .map(m => `- ${v.open(m.body_enc, 'memory')}`)
     const recent = task.cron ? [] : (await c.query(
-      `select t.title, r.result_enc from task_runs r join tasks t on t.id = r.task_id
+      `select t.title_enc, r.result_enc from task_runs r join tasks t on t.id = r.task_id
        where r.status = 'done' and t.agent_id = $1 and t.created_by = $2 and r.finished_at > now() - interval '1 day' order by r.finished_at desc limit 3`, [agent.id, task.created_by])).rows
-      .map(r => `- ${r.title}: ${v.open(r.result_enc, 'run.result').slice(0, 1200)}`).reverse()
+      .map(r => `- ${v.open(r.title_enc, 'task.title')}: ${v.open(r.result_enc, 'run.result').slice(0, 1200)}`).reverse()
     return { task, agent, providers, run, installs, memories, recent, v, steps: await loadSteps(c, v, run.id) }
   })
   const { task, agent, run, v } = start

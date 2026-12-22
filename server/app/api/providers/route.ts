@@ -30,8 +30,8 @@ export const POST = route({ can: ['settings', 'update'], body }, async x => {
        on conflict (id) do update set name = excluded.name, base_url = excluded.base_url, api_key_enc = excluded.api_key_enc, default_model = excluded.default_model, is_enabled = true`,
       [b.id, x.tenantId, b.name, b.baseUrl, v.seal(apiKey, 'provider.key'), b.model])
     if (!(await c.query('select 1 from agents limit 1')).rowCount) await c.query(
-      'insert into agents (id, tenant_id, created_by, name, instructions, provider_id) values ($1,$2,$3,$4,$5,$6)',
-      [v7(), x.tenantId, x.userId, 'وكيلي', 'نفّذ المطلوب بدقة، ورتّب النتيجة في نقاط قصيرة وواضحة.', b.id])
+      'insert into agents (id, tenant_id, created_by, name, instructions_enc, provider_id) values ($1,$2,$3,$4,$5,$6)',
+      [v7(), x.tenantId, x.userId, 'وكيلي', v.seal('نفّذ المطلوب بدقة، ورتّب النتيجة في نقاط قصيرة وواضحة.', 'agent.instructions'), b.id])
     await x.audit(c, 'provider_saved', 'model_providers', b.id)
     return { model: r.model }
   })

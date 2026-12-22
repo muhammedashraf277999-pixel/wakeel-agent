@@ -18,8 +18,8 @@ insert into users(id,email,name,password_hash) values (pg_temp.u(11),'a@x.co','A
 insert into roles(id,tenant_id,name) values (pg_temp.u(21),pg_temp.u(1),'o'),(pg_temp.u(22),pg_temp.u(2),'o');
 insert into memberships(id,tenant_id,user_id,role_id,status) select pg_temp.u(30+i),pg_temp.u(i),pg_temp.u(10+i),pg_temp.u(20+i),'ACTIVE' from generate_series(1,2) i;
 insert into model_providers(id,tenant_id,name,base_url,api_key_enc,default_model) select pg_temp.u(40+i),pg_temp.u(i),'free','https://llm.example/v1','\x00','auto' from generate_series(1,2) i;
-insert into agents(id,tenant_id,name,instructions,provider_id) select pg_temp.u(50+i),pg_temp.u(i),'ag','x',pg_temp.u(40+i) from generate_series(1,2) i;
-insert into tasks(id,tenant_id,agent_id,title,prompt,next_run_at) select pg_temp.u(60+i),pg_temp.u(i),pg_temp.u(50+i),'t','p',now() from generate_series(1,2) i;
+insert into agents(id,tenant_id,name,instructions_enc,provider_id) select pg_temp.u(50+i),pg_temp.u(i),'ag','x',pg_temp.u(40+i) from generate_series(1,2) i;
+insert into tasks(id,tenant_id,agent_id,title_enc,prompt_enc,next_run_at) select pg_temp.u(60+i),pg_temp.u(i),pg_temp.u(50+i),'t','p',now() from generate_series(1,2) i;
 insert into devices(id,tenant_id,user_id,kind,fingerprint_hash,approved_at) values (pg_temp.u(71),pg_temp.u(1),pg_temp.u(11),'master','\x01',now());
 
 set local role app_user;
@@ -27,10 +27,10 @@ select pg_temp.chk((select count(*)=0 from tasks),'no tenant context sees zero r
 select set_config('app.tenant_id',pg_temp.u(1)::text,true);
 select pg_temp.chk((select count(*)=1 and min(tenant_id::text)=pg_temp.u(1)::text from tasks),'A sees only A tasks');
 select pg_temp.chk((select count(*)=1 from users),'A sees only A users');
-with x as (update tasks set title='hacked' where id=pg_temp.u(62) returning 1) select pg_temp.chk(count(*)=0,'A cannot update B task') from x;
+with x as (update tasks set title_enc='hacked' where id=pg_temp.u(62) returning 1) select pg_temp.chk(count(*)=0,'A cannot update B task') from x;
 with x as (delete from tasks where id=pg_temp.u(62) returning 1) select pg_temp.chk(count(*)=0,'A cannot delete B task') from x;
-select pg_temp.must_fail(format('insert into tasks(id,tenant_id,agent_id,title,prompt) values(%L,%L,%L,1,1)',pg_temp.u(99),pg_temp.u(2),pg_temp.u(52)),'A cannot insert into B');
-select pg_temp.must_fail(format('insert into tasks(id,tenant_id,agent_id,title,prompt) values(%L,%L,%L,1,1)',pg_temp.u(99),pg_temp.u(1),pg_temp.u(52)),'A task cannot use B agent');
+select pg_temp.must_fail(format('insert into tasks(id,tenant_id,agent_id,title_enc,prompt_enc) values(%L,%L,%L,''1'',''1'')',pg_temp.u(99),pg_temp.u(2),pg_temp.u(52)),'A cannot insert into B');
+select pg_temp.must_fail(format('insert into tasks(id,tenant_id,agent_id,title_enc,prompt_enc) values(%L,%L,%L,''1'',''1'')',pg_temp.u(99),pg_temp.u(1),pg_temp.u(52)),'A task cannot use B agent');
 select pg_temp.must_fail('select password_hash from users','password hash hidden from app_user');
 select pg_temp.must_fail('update tenants set status=''active''','tenant cannot activate itself');
 select pg_temp.must_fail('update subscriptions set price=0','tenant cannot edit its subscription');

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { vault } from '@/lib/crypto'
 import { found, HttpError, route } from '@/lib/http'
 
 const body = z.object({
@@ -7,8 +8,8 @@ const body = z.object({
 }).strict()
 export const PATCH = route({ can: ['agents', 'update'], body }, x => x.tx(async c => {
   const b = x.body
-  found((await c.query('update agents set name = $2, instructions = $3, provider_id = $4, fallback_provider_id = $5, model = $6 where id = $1 returning id',
-    [x.params.id, b.name, b.instructions, b.providerId, b.fallbackProviderId ?? null, b.model || null])).rows[0])
+  found((await c.query('update agents set name = $2, instructions_enc = $3, provider_id = $4, fallback_provider_id = $5, model = $6 where id = $1 returning id',
+    [x.params.id, b.name, (await vault(c, x.tenantId)).seal(b.instructions, 'agent.instructions'), b.providerId, b.fallbackProviderId ?? null, b.model || null])).rows[0])
   await x.audit(c, 'agent_updated', 'agents', x.params.id)
 }))
 export const DELETE = route({ can: ['agents', 'delete'] }, x => x.tx(async c => {

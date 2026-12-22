@@ -14,9 +14,10 @@ export async function deliverDue() {
     const job = await withTenant(d.tenant_id, async c => {
       const v = await vault(c, d.tenant_id)
       const r = (await c.query(
-        `select d.attempts, r.id as run_id, r.status, r.result_enc, r.error, t.title, ch.address_enc from deliveries d
+        `select d.attempts, r.id as run_id, r.status, r.result_enc, r.error, t.title_enc, ch.address_enc from deliveries d
          join task_runs r on r.id = d.run_id join tasks t on t.id = r.task_id join channels ch on ch.id = d.channel_id where d.id = $1`, [d.delivery_id])).rows[0]
       const files = (await c.query('select storage_key, original_name from files where run_id = $1 order by id', [r.run_id])).rows
+      r.title = v.open(r.title_enc, 'task.title')
       return { v, files, attempts: r.attempts, chat: v.open(r.address_enc, 'channel.address'),
         text: r.status === 'done' ? `✅ ${r.title}\n\n${v.open(r.result_enc, 'run.result')}` : `⚠️ ${r.title}\n\nتعذر التنفيذ: ${r.error ?? ''}` }
     })
@@ -75,8 +76,9 @@ async function handle(u: Update) {
     if (!text) return () => say('ابعتلي المهمة مكتوبة.')
     if (text === '/start' || text === '/help') return () => say('اكتب المهمة عادي وهنفذها، مثلاً: "كل يوم الساعة 8 الصبح ابعتلي ملخص أخبار التكنولوجيا".\n/tasks يعرض مهامك المفتوحة.')
     if (text === '/tasks') {
-      const { rows } = await c.query("select title, status, next_run_at, timezone from tasks where deleted_at is null and status in ('queued','scheduled','running','waiting_approval') order by next_run_at limit 30")
-      return () => say(rows.map(t => `• ${t.title}${t.status === 'scheduled' ? ` (${new Date(t.next_run_at).toLocaleString('ar-EG', { timeZone: t.timezone, dateStyle: 'medium', timeStyle: 'short' })})` : ''}`).join('\n') || 'مفيش مهام مفتوحة.')
+      const { rows } = await c.query("select title_enc, status, next_run_at, timezone from tasks where deleted_at is null and status in ('queued','scheduled','running','waiting_approval') order by next_run_at limit 30")
+      const v = await vault(c, who.tenantId)
+      return () => say(rows.map(t => `• ${v.open(t.title_enc, 'task.title')}${t.status === 'scheduled' ? ` (${new Date(t.next_run_at).toLocaleString('ar-EG', { timeZone: t.timezone, dateStyle: 'medium', timeStyle: 'short' })})` : ''}`).join('\n') || 'مفيش مهام مفتوحة.')
     }
     // Same update delivered twice gives the same id, so the task is created once.
     const h = createHash('sha256').update(`tg:${chatId}:${u.update_id}`).digest('hex')

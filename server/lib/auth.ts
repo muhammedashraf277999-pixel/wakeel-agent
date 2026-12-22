@@ -3,15 +3,16 @@ import { hash, verify } from '@node-rs/argon2'
 import { SignJWT, jwtVerify } from 'jose'
 import { Secret, TOTP } from 'otpauth'
 import { v7 } from 'uuid'
-import { openMaster, sha256 } from './crypto'
-import { withAuth, type Db } from './db'
+import { openMaster, sha256, vault } from './crypto'
+import { withAuth, withTenant, type Db } from './db'
 import { env } from './env'
 import { HttpError } from './http'
 import { allow, redis } from './redis'
+import { sendText, telegramOn } from './telegram'
 
 const ACCESS = 15 * 60
 const REFRESH_DAYS = 30
-const argon = { memoryCost: 19456, timeCost: 2, parallelism: 1 } // Argon2id is the library default
+const argon = { memoryCost: 65536, timeCost: 3, parallelism: 1 } // Argon2id is the library default
 export const hashPassword = (p: string) => hash(p, argon)
 export const makeTotp = (secret: string, label: string) =>
   new TOTP({ issuer: 'Wakeel', label, secret: Secret.fromBase32(secret) })
@@ -65,8 +66,27 @@ export async function login(i: { email: string; password: string; code: string }
     return issue(c, { userId: user.id, tenantId: user.tenant_id, family: randomUUID(), ip, ua })
   })
   if (!out) throw badLogin()
+  void loginAlert(user.tenant_id, user.id, ip, ua).catch(() => {})
   return out.tokens
 }
+
+/** Tells the owner on Telegram about every sign-in, so a stolen password is noticed at once. */
+async function loginAlert(tenantId: string, userId: string, ip: string, ua: string) {
+  if (!telegramOn()) return
+  const chat = await withTenant(tenantId, async c => {
+    const r = (await c.query("select address_enc from channels where user_id = $1 and kind = 'telegram' and verified_at is not null", [userId])).rows[0]
+    return r && (await vault(c, tenantId)).open(r.address_enc, 'channel.address')
+  })
+  if (chat) await sendText(chat, `🔐 تسجيل دخول جديد لحسابك\nالجهاز: ${ua.slice(0, 120) || 'غير معروف'}\nالعنوان: ${ip}\n\nلو مش أنت: افتح التطبيق، الإعدادات ثم الأمان، واقفل الجلسة دي.`)
+}
+
+export const revokeSession = (family: string, tenantId: string, userId: string, ip: string) => withAuth(async c => {
+  // Only the person's own session in this company.
+  const own = await c.query('select 1 from sessions where family_id = $1 and tenant_id = $2 and user_id = $3', [family, tenantId, userId])
+  if (!own.rowCount) throw new HttpError(404, 'غير موجود')
+  await revokeFamily(c, family)
+  await audit(c, { tenantId, userId, action: 'session_revoked', ip })
+})
 
 async function revokeFamily(c: Db, family: string) {
   await c.query('update sessions set revoked_at = now() where family_id = $1 and revoked_at is null', [family])

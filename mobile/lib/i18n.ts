@@ -7,8 +7,15 @@ const subs = new Set<() => void>()
 export const t = (ar: string, en: string) => (lang === 'ar' ? ar : en)
 export const getLang = () => lang
 export const useLang = () => useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f) }, getLang)
+export type Theme = 'auto' | 'light' | 'dark'
+let theme: Theme = 'auto'
+export const useTheme = () => useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f) }, () => theme)
+export async function setTheme(v: Theme) { theme = v; subs.forEach(f => f()); await setSecret('theme', v) }
 export async function setLang(l: Lang) { lang = l; subs.forEach(f => f()); await setSecret('lang', l) }
-export async function loadLang() { if ((await getSecret('lang')) === 'en') { lang = 'en'; subs.forEach(f => f()) } }
+export async function loadLang() {
+  const v = await getSecret('theme')
+  if (v === 'light' || v === 'dark') { theme = v; subs.forEach(f => f()) }
+  if ((await getSecret('lang')) === 'en') { lang = 'en'; subs.forEach(f => f()) } }
 
 export const when = (iso: string | null) => iso
   ? new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)) : ''

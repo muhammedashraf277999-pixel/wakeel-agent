@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import Redis from 'ioredis'
 import pg from 'pg'
 import { v7 } from 'uuid'
 import { z } from 'zod'
@@ -107,6 +108,7 @@ const db = new pg.Client(process.env.DATABASE_URL_OWNER); await db.connect()
 const fresh = async () => { t = await good('POST', '/auth/login', { email, password, code: totp.generate({ timestamp: Date.now() + 30_000 }) }); access = t.access }
 await fresh()
 
+const redisFlush = async () => { const r = new Redis(process.env.REDIS_URL!); for (const k of [...await r.keys('totp:*'), ...await r.keys('rl:login*')]) await r.del(k); r.disconnect() } // lets the test reuse a code
 const pid = v7(), base = `http://127.0.0.1:${process.env.FAKE_PORT}/v1`
 assert.equal((await api('POST', '/providers', { id: pid, name: 'x', baseUrl: 'http://127.0.0.1:5498', apiKey: 'k', model: 'auto' })).status, 400)
 assert.equal((await api('POST', '/providers', { id: pid, name: 'x', baseUrl: base, apiKey: 'bad', model: 'auto' })).status, 502)
@@ -166,16 +168,25 @@ const lid = v7(); await good('POST', '/tasks', { id: lid, prompt: 'loop' }); ass
 const cid = v7(); await good('POST', '/tasks', { id: cid, prompt: 'later', runAt: new Date(Date.now() + 3600_000).toISOString() })
 let c = await good('GET', `/tasks/${cid}`); await good('PATCH', `/tasks/${cid}`, { prompt: 'new', version: c.version }); assert.equal((await api('PATCH', `/tasks/${cid}`, { prompt: 'old', version: c.version })).status, 409); ok('conflicting edits detected')
 await good('PATCH', `/tasks/${cid}`, { action: 'cancel' }); await good('DELETE', `/tasks/${cid}`); assert.equal((await api('GET', `/tasks/${cid}`)).status, 404); ok('cancel and delete')
+const echo = v7(); await good('POST', '/tasks', { id: echo, prompt: 'copy me' }); await wait(echo, 'done')
 // A worker that died mid-task: lease expired, tool step half finished.
-const x = (await db.query("select tenant_id, agent_id, created_by from tasks limit 1")).rows[0], dead = v7()
-await db.query("insert into tasks (id, tenant_id, created_by, agent_id, title, prompt, status, next_run_at, lease_until) values ($1,$2,$3,$4,'d','crashed','running',now() - interval '1 hour', now() - interval '1 minute')", [dead, x.tenant_id, x.created_by, x.agent_id])
-assert.equal((await wait(dead, 'done')).runs[0].result, 'echo crashed'); ok('task from a crashed worker is recovered')
+const x = (await db.query("select * from tasks where id = $1", [echo])).rows[0], dead = v7()
+await db.query("insert into tasks (id, tenant_id, created_by, agent_id, title_enc, prompt_enc, status, next_run_at, lease_until) values ($1,$2,$3,$4,$5,$6,'running',now() - interval '1 hour', now() - interval '1 minute')", [dead, x.tenant_id, x.created_by, x.agent_id, x.title_enc, x.prompt_enc])
+assert.equal((await wait(dead, 'done')).runs[0].result, 'echo copy me'); ok('task from a crashed worker is recovered')
 llmDown = true; const fid = v7(); await good('POST', '/tasks', { id: fid, prompt: 'fails' }); assert.match((await wait(fid, 'failed')).runs[0].error, /500/); llmDown = false; ok('model outage is reported as a failure')
 
 const plain = (await db.query('select result_enc, address_enc, api_key_enc from task_runs, channels, model_providers where result_enc is not null limit 1')).rows[0]
 assert.ok(!plain.result_enc.toString().includes('RESULT') && !plain.address_enc.toString().includes('777') && !plain.api_key_enc.toString().includes('sk-fake')); ok('secrets and results are encrypted in the database')
 assert.ok((await db.query("select 1 from audit_log where action in ('login','login_failed','refresh_reuse','tool_installed','tool_approved','file_downloaded')")).rowCount! >= 6); ok('audit log written')
+for (const row of (await db.query('select title_enc, prompt_enc from tasks')).rows) assert.ok(!/research|note|loop/.test(row.title_enc.toString() + row.prompt_enc.toString())); ok('task text is encrypted in the database')
+await db.query('update users set failed_logins = 0'); await redisFlush(); await fresh(); await until('login alert', () => sent.find(s => s.body.text?.includes('تسجيل دخول جديد'))); ok('sign-in alert reaches Telegram')
+const mine = access, other = await good('POST', '/auth/login', { email, password, code: totp.generate({ timestamp: Date.now() - 30_000 }) })
+const list = await good('GET', '/sessions'); assert.equal(list.filter((s: any) => s.current).length, 1); const others = list.filter((s: any) => !s.current); assert.ok(others.length >= 1)
+for (const s of others) await good('DELETE', `/sessions/${s.id}`)
+assert.equal((await api('GET', '/me', undefined, other.access)).status, 401); assert.equal((await api('GET', '/me', undefined, mine)).status, 200); assert.equal((await api('DELETE', `/sessions/${v7()}`)).status, 404); ok('another device can be signed out remotely')
+assert.ok((await good('GET', '/activity')).some((a: any) => a.action === 'session_revoked')); ok('activity log is visible to the owner')
 await good('DELETE', '/telegram'); assert.equal((await good('GET', '/me')).telegram.linked, false)
+await redisFlush()
 for (let i = 0; i < 6; i++) await api('POST', '/auth/login', { email, password: 'bad', code: '111111' })
 assert.ok((await db.query('select locked_until > now() as l from users')).rows[0].l); ok('account locks after repeated failures')
 await good('POST', '/auth/logout'); assert.equal((await api('GET', '/me')).status, 401); ok('logout is immediate')

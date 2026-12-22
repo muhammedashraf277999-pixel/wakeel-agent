@@ -1,13 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
+import * as Haptics from 'expo-haptics'
+import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ActivityIndicator, Animated, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
+import { ActivityIndicator, Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { getLang, statusText, t } from '../lib/i18n'
+import { getLang, statusText, t, useTheme } from '../lib/i18n'
 
-const light = { bg: '#F4F6F2', card: '#FFFFFF', line: '#DFE5DD', text: '#14201B', dim: '#5B6A62', accent: '#0F7A5A', onAccent: '#FFFFFF', soft: '#E2F0E9', warn: '#9A5B00', warnSoft: '#FBEFD9', bad: '#B3261E', badSoft: '#FBE9E7' }
-const dark: typeof light = { bg: '#0D1311', card: '#161E1B', line: '#27322D', text: '#E9F0EC', dim: '#9AAAA2', accent: '#4CC79C', onAccent: '#06231A', soft: '#17332A', warn: '#F0B65A', warnSoft: '#33270F', bad: '#FF9A90', badSoft: '#3A1B18' }
-export const useColors = () => (useColorScheme() === 'dark' ? dark : light)
+const light = { bg: '#F3F6F3', card: '#FFFFFF', line: '#DCE4DE', text: '#0E1B16', dim: '#586860', accent: '#0B6E50', accent2: '#12936B', onAccent: '#FFFFFF', soft: '#DFF1E8', glow: '#CDEBDD', heroA: '#0A3B2D', heroB: '#0F7A5A', warn: '#9A5B00', warnSoft: '#FBEFD9', bad: '#B3261E', badSoft: '#FBE9E7' }
+const dark: typeof light = { bg: '#080C0B', card: '#111816', line: '#1F2A26', text: '#EDF4F0', dim: '#93A49C', accent: '#55D6A8', accent2: '#2FB388', onAccent: '#04201A', soft: '#12291F', glow: '#0E2A20', heroA: '#0B2A21', heroB: '#0E5A43', warn: '#F0B65A', warnSoft: '#33270F', bad: '#FF9A90', badSoft: '#3A1B18' }
+export const useDark = () => { const sys = useColorScheme(), t = useTheme(); return t === 'auto' ? sys === 'dark' : t === 'dark' }
+export const useColors = () => (useDark() ? dark : light)
 export type IconName = keyof typeof Ionicons.glyphMap
 const font = { 400: 'Plex_400', 500: 'Plex_500', 700: 'Plex_700' } as const
 
@@ -19,20 +22,36 @@ export function T({ children, size = 15, w = 400, dim, color, style, lines, sele
 export const Icon = ({ name, size = 20, color }: { name: IconName; size?: number; color?: string }) => <Ionicons name={name} size={size} color={color ?? useColors().text} />
 export const Row = ({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) => <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 10 }, style]}>{children}</View>
 
+const tick = () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}) }
+/** Press feedback used by every touchable: a small spring and a light tick. */
+export function Press({ onPress, style, children, ...p }: Omit<React.ComponentProps<typeof Pressable>, 'style' | 'children'> & { style?: StyleProp<ViewStyle>; children: ReactNode }) {
+  const s = useRef(new Animated.Value(1)).current
+  const to = (v: number) => Animated.spring(s, { toValue: v, useNativeDriver: true, speed: 40, bounciness: 4 }).start()
+  const flat = StyleSheet.flatten(style) ?? {}
+  return <Animated.View style={{ transform: [{ scale: s }], flex: flat.flex }}><Pressable {...p} onPressIn={() => to(0.97)} onPressOut={() => to(1)} onPress={e => { tick(); onPress?.(e) }} style={[style, flat.flex ? { flex: undefined } : null]}>{children}</Pressable></Animated.View>
+}
+/** Content rises in once, in order. */
+export function Rise({ i = 0, children }: { i?: number; children: ReactNode }) {
+  const a = useRef(new Animated.Value(0)).current
+  useEffect(() => { Animated.timing(a, { toValue: 1, duration: 320, delay: Math.min(i, 8) * 45, useNativeDriver: true }).start() }, [a, i])
+  return <Animated.View style={{ opacity: a, transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] }}>{children}</Animated.View>
+}
+
 export function Card({ children, onPress, style, label }: { children: ReactNode; onPress?: () => void; style?: StyleProp<ViewStyle>; label?: string }) {
   const c = useColors()
-  const s = [{ backgroundColor: c.card, borderColor: c.line, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 16, gap: 8 }, style]
-  return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [s, pressed && { opacity: 0.7 }]}>{children}</Pressable> : <View style={s}>{children}</View>
+  const s = [{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: 20, padding: 16, gap: 8, boxShadow: '0 6px 20px rgba(6, 40, 28, 0.05)' }, style]
+  return onPress ? <Press accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={s}>{children}</Press> : <View style={s}>{children}</View>
 }
 export function Button({ title, onPress, kind = 'main', busy, disabled, icon, style }: { title: string; onPress: () => void; kind?: 'main' | 'soft' | 'bad'; busy?: boolean; disabled?: boolean; icon?: IconName; style?: StyleProp<ViewStyle> }) {
   const c = useColors()
   const [bg, fg] = { main: [c.accent, c.onAccent], soft: [c.soft, c.accent], bad: [c.badSoft, c.bad] }[kind]
   const off = busy || disabled
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!off, busy: !!busy }} disabled={off} onPress={onPress}
-    style={({ pressed }) => [{ backgroundColor: bg, borderRadius: 14, minHeight: 50, paddingHorizontal: 18, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', opacity: off ? 0.5 : pressed ? 0.8 : 1 }, style]}>
+  return <Press accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!off, busy: !!busy }} disabled={off} onPress={onPress}
+    style={[{ backgroundColor: bg, borderRadius: 16, minHeight: 52, paddingHorizontal: 18, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', opacity: off ? 0.5 : 1 }, style]}>
+    {kind === 'main' ? <LinearGradient colors={[c.accent2, c.accent]} style={StyleSheet.absoluteFill} /> : null}
     {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} color={fg} /> : null}
     <T w={500} color={fg}>{title}</T>
-  </Pressable>
+  </Press>
 }
 export function Field({ label, hint, ltr, style, ...p }: TextInputProps & { label: string; hint?: string; ltr?: boolean }) {
   const c = useColors()
@@ -47,7 +66,7 @@ export function Field({ label, hint, ltr, style, ...p }: TextInputProps & { labe
 export function Chips<V extends string | number>({ items, value, onChange }: { items: { v: V; label: string }[]; value: V; onChange: (v: V) => void }) {
   const c = useColors()
   return <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-    {items.map(i => <Pressable key={i.v} accessibilityRole="radio" accessibilityState={{ checked: i.v === value }} onPress={() => onChange(i.v)}
+    {items.map(i => <Pressable key={i.v} accessibilityRole="radio" accessibilityState={{ checked: i.v === value }} onPress={() => { tick(); onChange(i.v) }}
       style={{ minHeight: 42, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 21, borderWidth: 1, borderColor: i.v === value ? c.accent : c.line, backgroundColor: i.v === value ? c.soft : c.card }}>
       <T size={14} w={i.v === value ? 500 : 400} color={i.v === value ? c.accent : c.text}>{i.label}</T>
     </Pressable>)}
@@ -80,6 +99,7 @@ export const Empty = ({ icon, title, text, children }: { icon: IconName; title: 
 export function Screen({ title, back, action, children, onRefresh, refreshing, footer }: { title: string; back?: boolean; action?: ReactNode; children: ReactNode; onRefresh?: () => void; refreshing?: boolean; footer?: ReactNode }) {
   const c = useColors(), inset = useSafeAreaInsets()
   return <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: inset.top }}>
+    <LinearGradient pointerEvents="none" colors={[c.glow, c.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 260 }} />
     <Row style={{ paddingHorizontal: 16, minHeight: 56 }}>
       {back ? <Pressable accessibilityRole="button" accessibilityLabel={t('رجوع', 'Back')} hitSlop={12} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}><Icon name={getLang() === 'ar' ? 'chevron-forward' : 'chevron-back'} size={26} /></Pressable> : null}
       <T size={back ? 18 : 24} w={700} lines={1} style={{ flex: 1 }}>{title}</T>{action}

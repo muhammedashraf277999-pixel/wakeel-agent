@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Button, Card, Chips, Field, Note, Row, Screen, T } from '../components/ui'
 import { sendTask, useApi, uuidv7 } from '../lib/api'
@@ -10,7 +10,8 @@ export default function New() {
   const client = useQueryClient()
   const agents = useApi<{ id: string; name: string }[]>('/agents')
   const [id] = useState(uuidv7) // one id for this form, so pressing send twice creates one task
-  const [prompt, setPrompt] = useState(''), [mode, setMode] = useState<'now' | 'once' | 'daily' | 'weekly'>('now')
+  const from = useLocalSearchParams<{ prompt?: string; mode?: 'now' | 'daily' }>()
+  const [prompt, setPrompt] = useState(from.prompt ?? ''), [mode, setMode] = useState<'now' | 'once' | 'daily' | 'weekly'>(from.mode ?? 'now')
   const [time, setTime] = useState('08:00'), [offset, setOffset] = useState(1), [day, setDay] = useState(new Date().getDay())
   const [agent, setAgent] = useState(''), [telegram, setTelegram] = useState(1)
   const [busy, setBusy] = useState<'send' | 'file' | null>(null), [error, setError] = useState('')

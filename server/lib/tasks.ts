@@ -1,5 +1,6 @@
 import { v7 } from 'uuid'
 import { z } from 'zod'
+import { vault } from './crypto'
 import type { Db } from './db'
 import { HttpError } from './http'
 import { cronError, nextRun, validZone } from './schedule'
@@ -28,11 +29,12 @@ export async function createTask(c: Db, who: { tenantId: string; userId: string 
   const agent = (await c.query('select id from agents where is_enabled and ($1::uuid is null or id = $1) order by id limit 1', [t.agentId ?? null])).rows[0]
   if (!agent) throw new HttpError(409, 'أنشئ وكيلاً واربطه بنموذج الأول')
   const at = t.cron ? nextRun(t.cron, tz) : t.runAt ? new Date(t.runAt) : new Date()
+  const v = await vault(c, who.tenantId)
   // The id comes from the device (UUIDv7), so sending the same task twice creates it once.
   const made = await c.query(
-    `insert into tasks (id, tenant_id, created_by, agent_id, title, prompt, priority, status, cron, timezone, next_run_at, created_by_run)
+    `insert into tasks (id, tenant_id, created_by, agent_id, title_enc, prompt_enc, priority, status, cron, timezone, next_run_at, created_by_run)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (id) do nothing`,
-    [id, who.tenantId, who.userId, agent.id, titleOf(t), t.prompt, t.priority, t.cron || t.runAt ? 'scheduled' : 'queued', t.cron ?? null, tz, at, opts.byRun ?? null])
+    [id, who.tenantId, who.userId, agent.id, v.seal(titleOf(t), 'task.title'), v.seal(t.prompt, 'task.prompt'), t.priority, t.cron || t.runAt ? 'scheduled' : 'queued', t.cron ?? null, tz, at, opts.byRun ?? null])
   if (made.rowCount && t.telegram) await linkTelegram(c, who, id)
   return { id, created: !!made.rowCount }
 }

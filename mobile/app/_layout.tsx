@@ -8,7 +8,8 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { AppState, View } from 'react-native'
-import { useColors } from '../components/ui'
+import { Lock } from '../components/lock'
+import { useColors, useDark } from '../components/ui'
 import { flushOutbox, isOffline, restore, setSignedOutHandler } from '../lib/api'
 import { loadLang, useLang } from '../lib/i18n'
 
@@ -20,7 +21,7 @@ export const useSession = () => useContext(Session)
 export default function Layout() {
   const [fonts] = useFonts({ Plex_400: IBMPlexSansArabic_400Regular, Plex_500: IBMPlexSansArabic_500Medium, Plex_700: IBMPlexSansArabic_700Bold })
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
-  const lang = useLang(), c = useColors()
+  const lang = useLang(), c = useColors(), isDark = useDark()
   useEffect(() => {
     setSignedOutHandler(() => { client.clear(); setSignedIn(false) })
     loadLang().then(restore).then(setSignedIn, () => setSignedIn(false))
@@ -38,14 +39,15 @@ export default function Layout() {
   useEffect(() => { if (ready) SplashScreen.hideAsync() }, [ready])
   if (!ready) return null
   return <QueryClientProvider client={client}><Session.Provider value={{ setSignedIn }}>
-    <StatusBar style="auto" />
+    <StatusBar style={isDark ? 'light' : 'dark'} />
     <View key={lang} style={{ flex: 1, backgroundColor: c.bg, direction: lang === 'ar' ? 'rtl' : 'ltr' }}>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg, direction: lang === 'ar' ? 'rtl' : 'ltr' }, animation: 'fade_from_bottom' }}>
         <Stack.Protected guard={signedIn!}>
-          <Stack.Screen name="(tabs)" /><Stack.Screen name="new" /><Stack.Screen name="task/[id]" /><Stack.Screen name="provider" /><Stack.Screen name="agent" /><Stack.Screen name="install" />
+          <Stack.Screen name="(tabs)" /><Stack.Screen name="new" /><Stack.Screen name="task/[id]" /><Stack.Screen name="provider" /><Stack.Screen name="agent" /><Stack.Screen name="install" /><Stack.Screen name="security" />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}><Stack.Screen name="login" /></Stack.Protected>
       </Stack>
+      {signedIn ? <Lock /> : null}
     </View>
   </Session.Provider></QueryClientProvider>
 }

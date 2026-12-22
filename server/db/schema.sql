@@ -147,7 +147,7 @@ create table model_providers (                 -- FreeLLMAPI أو أي API مت�
 
 create table agents (
   id uuid primary key, tenant_id uuid not null references tenants on delete cascade,
-  created_by uuid references users on delete set null, name text not null, instructions text not null,
+  created_by uuid references users on delete set null, name text not null, instructions_enc bytea not null,
   provider_id uuid not null, fallback_provider_id uuid, model text,
   max_steps int not null default 20 check (max_steps between 1 and 100),
   is_enabled boolean not null default true,
@@ -182,7 +182,7 @@ create table channels (                        -- وجهات النتائج
 create table tasks (
   id uuid primary key, tenant_id uuid not null references tenants on delete cascade,
   created_by uuid references users on delete set null, agent_id uuid not null,
-  title text not null, prompt text not null, priority smallint not null default 2 check (priority between 1 and 4),
+  title_enc bytea not null, prompt_enc bytea not null, priority smallint not null default 2 check (priority between 1 and 4),
   status text not null default 'queued'
     check (status in ('draft','queued','running','waiting_approval','done','failed','cancelled','scheduled')),
   due_at timestamptz, cron text, timezone text not null default 'Africa/Cairo', next_run_at timestamptz,

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import * as Crypto from 'expo-crypto'
+import { Platform } from 'react-native'
 import { readLocal, wipeLocal, writeLocal } from './local'
 import { delSecret, getSecret, setSecret } from './secure'
 import { t } from './i18n'
@@ -16,6 +17,9 @@ export function uuidv7() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
+// Names this phone in the list of signed-in devices.
+const os = Platform.constants as { Brand?: string; Model?: string }
+const agent: Record<string, string> = Platform.OS === 'android' ? { 'user-agent': `Wakeel Android (${os.Brand} ${os.Model})`.replace(/[^\x20-\x7e]/g, '') } : {}
 let server = '', access = '', refreshing: Promise<boolean> | null = null
 let onSignedOut = () => {}
 export const setSignedOutHandler = (f: () => void) => { onSignedOut = f }
@@ -25,7 +29,7 @@ async function raw(method: string, path: string, body?: unknown, auth = true): P
   try {
     return await fetch(`${server}/api${path}`, {
       method, signal: ctl.signal,
-      headers: { ...(auth ? { authorization: `Bearer ${access}` } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { ...agent, ...(auth ? { authorization: `Bearer ${access}` } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch { throw new ApiError(0, t('لا يوجد اتصال بالسيرفر', 'Cannot reach the server')) } finally { clearTimeout(timer) }

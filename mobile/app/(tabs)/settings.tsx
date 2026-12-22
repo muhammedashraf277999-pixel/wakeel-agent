@@ -3,10 +3,10 @@ import { useState } from 'react'
 import { Linking } from 'react-native'
 import { Button, Card, Chips, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, serverName, signOut, useApi } from '../../lib/api'
-import { t, setLang, useLang } from '../../lib/i18n'
+import { t, setLang, setTheme, useLang, useTheme } from '../../lib/i18n'
 
 export default function Settings() {
-  const c = useColors(), lang = useLang()
+  const c = useColors(), lang = useLang(), theme = useTheme()
   const me = useApi<{ name: string; email: string; telegram: { available: boolean; linked: boolean } }>('/me', 10_000)
   const providers = useApi<{ id: string; name: string; default_model: string }[]>('/providers')
   const agents = useApi<{ id: string; name: string; instructions: string }[]>('/agents')
@@ -29,6 +29,10 @@ export default function Settings() {
     {agents.data?.map(a => line(a.name, a.instructions, () => router.push({ pathname: '/agent', params: { id: a.id } }), a.id))}
     {providers.data?.length ? <Button kind="soft" icon="add" title={t('وكيل جديد', 'New agent')} onPress={() => router.push('/agent')} /> : null}
     {memories.data?.length ? <><T w={700}>{t('ما يتذكره عنك', 'What it remembers')}</T>{memories.data.map(m => <Card key={m.id}><Row><T style={{ flex: 1 }}>{m.text}</T><Button kind="bad" title={t('انسى', 'Forget')} onPress={() => act(m.id, async () => { await api('DELETE', `/memories/${m.id}`); await memories.refetch() })} /></Row></Card>)}</> : null}
+    <T w={700}>{t('الأمان', 'Security')}</T>
+    {line(t('القفل والأجهزة وسجل النشاط', 'App lock, devices and activity'), t('بصمة، جلسات مفتوحة، وكل عملية حصلت', 'Fingerprint, open sessions and every action'), () => router.push('/security'))}
+    <T w={700}>{t('المظهر', 'Appearance')}</T>
+    <Chips value={theme} onChange={setTheme} items={[{ v: 'auto', label: t('حسب الموبايل', 'System') }, { v: 'light', label: t('نهاري', 'Light') }, { v: 'dark', label: t('ليلي', 'Dark') }]} />
     <T w={700}>{t('اللغة', 'Language')}</T>
     <Chips value={lang} onChange={setLang} items={[{ v: 'ar', label: 'العربية' }, { v: 'en', label: 'English' }]} />
     <Button kind="bad" icon="log-out-outline" busy={busy === 'out'} title={t('تسجيل الخروج ومسح بيانات الموبايل', 'Sign out and clear this phone')} onPress={() => act('out', signOut)} />

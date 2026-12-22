@@ -1,33 +1,79 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { useState } from 'react'
-import { Badge, Button, Card, Chips, Empty, Note, Row, Screen, Skeleton, T } from '../../components/ui'
-import { dropQueued, isOffline, readOutbox, useApi } from '../../lib/api'
-import { cronText, t, when } from '../../lib/i18n'
+import { Keyboard, StyleSheet, TextInput, View } from 'react-native'
+import { Badge, Button, Card, Chips, Icon, Note, Press, Rise, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
+import { dropQueued, isOffline, readOutbox, sendTask, useApi, uuidv7 } from '../../lib/api'
+import { cronText, getLang, t, when } from '../../lib/i18n'
 
 type Task = { id: string; title: string; status: string; cron: string | null; next_run_at: string | null; last_run_at: string | null; agent: string }
-const open = ['queued', 'running', 'waiting_approval']
+const open = ['queued', 'running', 'waiting_approval'], ended = ['done', 'failed', 'cancelled']
 let kept: 'all' | 'open' | 'scheduled' | 'done' = 'all' // keeps the filter when the screen is opened again
+const icons: Record<string, IconName> = { queued: 'hourglass-outline', running: 'flash', waiting_approval: 'hand-left', scheduled: 'calendar', done: 'checkmark', failed: 'alert', cancelled: 'stop' }
+const ideas = (): { icon: IconName; label: string; prompt: string; mode: 'now' | 'daily' }[] => [
+  { icon: 'newspaper-outline', label: t('ملخص أخبار كل يوم', 'Daily news brief'), prompt: t('لخصلي أهم 5 أخبار في التكنولوجيا النهارده، ومع كل خبر رابطه', 'Summarize today\u2019s top 5 tech stories, each with its link'), mode: 'daily' },
+  { icon: 'pricetags-outline', label: t('مقارنة أسعار', 'Compare prices'), prompt: t('قارن أسعار ومواصفات: ', 'Compare prices and specs of: '), mode: 'now' },
+  { icon: 'document-text-outline', label: t('تلخيص ملف', 'Summarize a file'), prompt: t('لخص الملف ده في نقاط واستخرج أهم الأرقام', 'Summarize this file in points and pull out the key numbers'), mode: 'now' },
+  { icon: 'eye-outline', label: t('متابعة موضوع', 'Follow a topic'), prompt: t('تابع الجديد عن الموضوع ده وابعتلي اللي اتغير بس: ', 'Follow this topic and send only what changed: '), mode: 'daily' },
+]
+
+/** The first thing on screen: say what you want and send. */
+function Composer({ name, onSent }: { name?: string; onSent: () => void }) {
+  const c = useColors(), ar = getLang() === 'ar'
+  const [text, setText] = useState(''), [id, setId] = useState(uuidv7), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const hour = new Date().getHours()
+  const send = async () => {
+    setBusy(true); setError('')
+    try {
+      await sendTask({ id, prompt: text.trim(), telegram: true, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Cairo' })
+      setText(''); setId(uuidv7()); Keyboard.dismiss(); onSent()
+    } catch (e) { setError((e as Error).message) }
+    setBusy(false)
+  }
+  return <View style={{ borderRadius: 28, overflow: 'hidden', padding: 20, gap: 14, boxShadow: '0 18px 40px rgba(6, 60, 42, 0.28)' }}>
+    <LinearGradient colors={[c.heroB, c.heroA]} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
+    <View style={{ position: 'absolute', top: -70, left: -50, width: 200, height: 200, borderRadius: 100, backgroundColor: 'rgba(255,255,255,0.06)' }} />
+    <View><T size={14} color="rgba(255,255,255,0.8)">{hour < 12 ? t('صباح الخير', 'Good morning') : t('مساء الخير', 'Good evening')}{name ? (ar ? ` يا ${name}` : `, ${name}`) : ''}</T>
+      <T size={24} w={700} color="#FFFFFF">{t('أعمل لك إيه النهارده؟', 'What can I do for you?')}</T></View>
+    <View style={{ backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.22)', borderWidth: 1, borderRadius: 20, padding: 8 }}>
+      <TextInput accessibilityLabel={t('اكتب مهمة سريعة', 'Write a quick task')} multiline maxLength={20000} value={text} onChangeText={setText} placeholder={t('اكتب المهمة هنا...', 'Write the task here...')} placeholderTextColor="rgba(255,255,255,0.65)"
+        style={{ color: '#FFFFFF', fontFamily: 'Plex_400', fontSize: 16, lineHeight: 26, minHeight: 60, maxHeight: 160, paddingHorizontal: 8, paddingVertical: 4, textAlignVertical: 'top', textAlign: ar ? 'right' : 'left', writingDirection: ar ? 'rtl' : 'ltr' }} />
+      <Row style={{ justifyContent: 'space-between' }}>
+        <Press accessibilityRole="button" accessibilityLabel={t('مهمة جديدة', 'New task')} onPress={() => { router.push({ pathname: '/new', params: { prompt: text } }); setText('') }} style={{ minHeight: 44, paddingHorizontal: 8, flexDirection: 'row', gap: 6, alignItems: 'center' }}><Icon name="options-outline" color="#FFFFFF" /><T size={14} color="#FFFFFF">{t('موعد أو ملف', 'Time or file')}</T></Press>
+        <Press accessibilityRole="button" accessibilityLabel={t('ابعت المهمة', 'Send task')} disabled={!text.trim() || busy} onPress={send} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', opacity: text.trim() && !busy ? 1 : 0.5 }}><Icon name="arrow-up" size={24} color="#0A3B2D" /></Press>
+      </Row>
+    </View>
+    {error ? <Note bad text={error} /> : null}
+  </View>
+}
 
 export default function Tasks() {
+  const c = useColors(), client = useQueryClient()
   const [filter, setFilter] = useState(kept)
   const q = useApi<Task[]>('/tasks', d => (d?.some(x => open.includes(x.status)) ? 3000 : 20_000))
-  const me = useApi<{ ready: boolean }>('/me')
+  const me = useApi<{ ready: boolean; name: string }>('/me')
   const waiting = useQuery({ queryKey: ['outbox'], queryFn: readOutbox, refetchInterval: 5000 })
-  const list = (q.data ?? []).filter(x => filter === 'all' || (filter === 'open' ? open.includes(x.status) : filter === 'scheduled' ? x.status === 'scheduled' : ['done', 'failed', 'cancelled'].includes(x.status)))
-  const needs = (q.data ?? []).filter(x => x.status === 'waiting_approval').length
-  return <Screen title={t('مهامك', 'Your tasks')} onRefresh={() => { q.refetch(); me.refetch() }} refreshing={q.isRefetching && !q.isLoading}
-    footer={<Button icon="add" title={t('مهمة جديدة', 'New task')} onPress={() => router.push('/new')} />}>
-    {me.data && !me.data.ready ? <Card onPress={() => router.push('/provider')}><T w={700}>{t('اربط النموذج الأول', 'Connect a model first')}</T><T dim>{t('الوكيل محتاج FreeLLMAPI أو أي مزود متوافق علشان يشتغل.', 'The agent needs FreeLLMAPI or any compatible provider.')}</T></Card> : null}
-    {needs ? <Note text={t(`عندك ${needs} مهمة مستنية موافقتك`, `${needs} waiting for your OK`)} /> : null}
-    <Chips value={filter} onChange={v => { kept = v; setFilter(v) }} items={[{ v: 'all', label: t('الكل', 'All') }, { v: 'open', label: t('شغالة', 'Active') }, { v: 'scheduled', label: t('مجدولة', 'Scheduled') }, { v: 'done', label: t('منتهية', 'Finished') }]} />
+  const all = q.data ?? []
+  const groups = { all, open: all.filter(x => open.includes(x.status)), scheduled: all.filter(x => x.status === 'scheduled'), done: all.filter(x => ended.includes(x.status)) }
+  const list = groups[filter], needs = all.filter(x => x.status === 'waiting_approval')
+  return <Screen title={t('وكيلي', 'Wakeel')} onRefresh={() => { q.refetch(); me.refetch() }} refreshing={q.isRefetching && !q.isLoading && !groups.open.length}
+    action={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: isOffline(q.failureReason) ? c.bad : c.accent2 }} /><T size={13} dim>{isOffline(q.failureReason) ? t('غير متصل', 'Offline') : t('متصل', 'Online')}</T></View>}>
+    <Composer name={me.data?.name?.split(' ')[0]} onSent={() => { client.invalidateQueries() }} />
+    {me.data && !me.data.ready ? <Card onPress={() => router.push('/provider')} style={{ borderColor: c.accent }}><Row><Icon name="link" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('اربط النموذج الأول', 'Connect a model first')}</T></Row><T dim>{t('الوكيل محتاج FreeLLMAPI أو أي مزود متوافق علشان يشتغل.', 'The agent needs FreeLLMAPI or any compatible provider.')}</T></Card> : null}
+    {needs.length ? <Card onPress={() => router.push(`/task/${needs[0].id}`)} style={{ backgroundColor: c.warnSoft, borderColor: c.warn }}><Row><Icon name="hand-left" color={c.warn} /><T w={500} color={c.warn} style={{ flex: 1 }}>{needs.length === 1 ? t('مهمة مستنية موافقتك', 'One task needs your OK') : t(`${needs.length} مهام مستنية موافقتك`, `${needs.length} tasks need your OK`)}</T></Row></Card> : null}
+    {!q.isLoading && !all.length && !waiting.data?.length ? <><T w={700}>{t('ابدأ بفكرة', 'Start with an idea')}</T>
+      {ideas().map((x, i) => <Rise key={x.label} i={i}><Card label={x.label} onPress={() => router.push({ pathname: '/new', params: { prompt: x.prompt, mode: x.mode } })}><Row><View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={x.icon} color={c.accent} /></View><View style={{ flex: 1 }}><T w={500}>{x.label}</T><T size={13} dim lines={1}>{x.prompt}</T></View></Row></Card></Rise>)}</>
+      : <Chips value={filter} onChange={v => { kept = v; setFilter(v) }} items={[{ v: 'all', label: t('الكل', 'All') }, { v: 'open', label: `${t('شغالة', 'Active')} ${groups.open.length || ''}`.trim() }, { v: 'scheduled', label: `${t('مجدولة', 'Scheduled')} ${groups.scheduled.length || ''}`.trim() }, { v: 'done', label: t('منتهية', 'Finished') }]} />}
     {(waiting.data ?? []).map(x => <Card key={x.id}><Row><T w={500} lines={2} style={{ flex: 1 }}>{x.prompt}</T><Badge status="offline" /></Row>
       <Button kind="bad" title={t('حذف', 'Delete')} onPress={() => dropQueued(x.id).then(() => waiting.refetch())} /></Card>)}
     {q.isLoading ? <Skeleton /> : q.error ? <Note bad text={isOffline(q.error) ? t('لا يوجد اتصال، ولسه مفيش بيانات محفوظة على الموبايل.', 'No connection, and nothing is saved on this phone yet.') : q.error.message} />
-      : list.length ? list.map(x => <Card key={x.id} label={x.title} onPress={() => router.push(`/task/${x.id}`)}>
-        <Row style={{ alignItems: 'flex-start' }}><T w={500} lines={2} style={{ flex: 1 }}>{x.title}</T><Badge status={x.status} /></Row>
-        <T size={13} dim>{x.status === 'scheduled' ? `${x.cron ? `${cronText(x.cron)} · ` : ''}${t('القادم', 'Next')}: ${when(x.next_run_at)}` : x.last_run_at ? when(x.last_run_at) : x.agent}</T>
-      </Card>)
-      : !waiting.data?.length ? <Empty icon="flash-outline" title={t('مفيش مهام هنا', 'Nothing here')} text={t('اكتب أول مهمة، مثلاً: "كل يوم الساعة 8 لخصلي أخبار التكنولوجيا".', 'Try: "Every day at 8, summarize tech news for me".')} /> : null}
+      : list.map((x, i) => { const bad = x.status === 'failed', warn = x.status === 'waiting_approval'; return <Rise key={x.id} i={i}><Card label={x.title} onPress={() => router.push(`/task/${x.id}`)}>
+        <Row style={{ alignItems: 'flex-start', gap: 12 }}>
+          <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: bad ? c.badSoft : warn ? c.warnSoft : c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icons[x.status] ?? 'flash'} color={bad ? c.bad : warn ? c.warn : c.accent} /></View>
+          <View style={{ flex: 1, gap: 4 }}><T w={500} lines={2}>{x.title}</T>
+            <Row style={{ flexWrap: 'wrap', gap: 8 }}><Badge status={x.status} /><T size={13} dim>{x.status === 'scheduled' ? x.cron ? cronText(x.cron) : when(x.next_run_at) : x.last_run_at ? when(x.last_run_at) : x.agent}</T></Row></View>
+        </Row></Card></Rise> })}
+    {!q.isLoading && !q.error && all.length && !list.length ? <T dim style={{ textAlign: 'center', paddingVertical: 24 }}>{t('مفيش مهام هنا دلوقتي', 'Nothing here right now')}</T> : null}
   </Screen>
 }
