@@ -50,6 +50,7 @@ class WakeelModule : Module() {
   @SuppressLint("BatteryLife")
   override fun definition() = ModuleDefinition {
     Name("WakeelNative")
+    Events("said")
     AsyncFunction("argon2") { password: String, salt: ByteArray, promise: Promise -> job(promise) {
       val out = ByteArray(32)
       Argon2BytesGenerator().apply { init(Argon2Parameters.Builder(Argon2Parameters.ARGON2_id).withVersion(Argon2Parameters.ARGON2_VERSION_13).withMemoryAsKB(65536).withIterations(3).withParallelism(1).withSalt(salt).build()) }
@@ -58,6 +59,9 @@ class WakeelModule : Module() {
     } }
     AsyncFunction("fetch") { url: String, method: String, headers: Map<String, String>, body: ByteArray?, timeout: Double, max: Int, loopback: Boolean, promise: Promise ->
       job(promise) { Net.fetch(url, method, headers, body, timeout.toLong(), max, loopback) }
+    }
+    AsyncFunction("fetchLive") { id: Int, url: String, headers: Map<String, String>, body: ByteArray, timeout: Double, max: Int, loopback: Boolean, promise: Promise ->
+      job(promise) { Net.fetch(url, "POST", headers, body, timeout.toLong(), max, loopback) { sendEvent("said", mapOf("id" to id, "text" to it)) } }
     }
     AsyncFunction("pdfText") { data: ByteArray, promise: Promise -> job(promise) {
       PDFBoxResourceLoader.init(context)

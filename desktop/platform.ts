@@ -8,6 +8,7 @@ import { cpus, freemem, homedir, hostname, loadavg, totalmem, uptime } from 'nod
 import { connect } from 'node:tls'
 import http from 'node:http'
 import https from 'node:https'
+import { StringDecoder } from 'node:string_decoder'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { dirname, join, sep } from 'node:path'
 import { extractText, getDocumentProxy } from 'unpdf'
@@ -32,9 +33,9 @@ function once(u: URL, r: Req, loop: boolean, signal: AbortSignal) {
   return new Promise<Res>((ok, no) => {
     const fail = (e: Error) => no(e instanceof ApiError ? e : new NetworkError('لا يوجد اتصال'))
     const q = (loop ? http : https).request(u, { method: r.method ?? 'GET', headers: { 'accept-encoding': 'identity', ...r.headers, ...(r.body !== undefined ? { 'content-length': Buffer.byteLength(r.body as string) } : {}) }, signal, lookup: loop ? undefined : publicLookup }, res => {
-      const parts: Buffer[] = []
+      const parts: Buffer[] = [], letters = new StringDecoder('utf8')
       let size = 0
-      res.on('data', (d: Buffer) => { size += d.length; if (size > (r.max ?? 5_000_000)) { res.destroy(); no(new ApiError(502, 'الرد أكبر من المسموح')) } else parts.push(d) })
+      res.on('data', (d: Buffer) => { size += d.length; r.onText?.(letters.write(d)); if (size > (r.max ?? 5_000_000)) { res.destroy(); no(new ApiError(502, 'الرد أكبر من المسموح')) } else parts.push(d) })
       res.on('end', () => ok({ status: res.statusCode ?? 0, headers: Object.fromEntries(Object.entries(res.headers).map(([k, v]) => [k, String(v)])), body: new Uint8Array(Buffer.concat(parts)) }))
       res.on('error', fail)
     })

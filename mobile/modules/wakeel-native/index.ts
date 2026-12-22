@@ -3,6 +3,9 @@ import { requireNativeModule } from 'expo-modules-core'
 export default requireNativeModule<{
   argon2(password: string, salt: Uint8Array): Promise<Uint8Array>
   fetch(url: string, method: string, headers: Record<string, string>, body: Uint8Array | null, timeout: number, max: number, loopback: boolean): Promise<{ status: number; headers: Record<string, string>; body: Uint8Array }>
+  /** POST that also sends the answer as `said` events, line by line, while it arrives. */
+  fetchLive(id: number, url: string, headers: Record<string, string>, body: Uint8Array, timeout: number, max: number, loopback: boolean): Promise<{ status: number; headers: Record<string, string>; body: Uint8Array }>
+  addListener(name: 'said', on: (e: { id: number; text: string }) => void): void
   pdfText(data: Uint8Array): Promise<string>
   runPage(html: string, script: string): Promise<string>
   pdf(html: string): Promise<Uint8Array>

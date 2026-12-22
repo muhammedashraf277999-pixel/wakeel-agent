@@ -25,6 +25,7 @@ def control(req):
         hit = re.search(r'\[(\d+)\] button [^\n]*Stopwatch', done[0])
         if hit: return call('app_tap', item=int(hit[1]))
     return {'role': 'assistant', 'content': 'CONTROLLED'}
+rest = threading.Event()
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def reply(self):
@@ -33,6 +34,12 @@ class H(BaseHTTPRequestHandler):
         else:
             req = json.loads(body); text = req['messages'][-1]['content']; asked.append((time.time(), text))
             out = {'model': 'auto', 'choices': [{'message': control(req) or {'role': 'assistant', 'content': 'ANSWER ' + text}}]}
+            if req.get('stream') and out['choices'][0]['message'].get('content'):
+                said = out['choices'][0]['message']['content']; self.send_response(200); self.send_header('content-type', 'text/event-stream'); self.end_headers()
+                def piece(x): self.wfile.write(f'data: {json.dumps({"model": "auto", "choices": [{"delta": {"content": x}}]}, ensure_ascii=False)}\n\n'.encode()); self.wfile.flush()
+                piece(said)
+                if 'liveturn' in said: rest.wait(90); piece(' كملت')
+                self.wfile.write(b'data: [DONE]\n\n'); return
         data = json.dumps(out).encode()
         self.send_response(200); self.send_header('content-type', 'application/json'); self.send_header('content-length', str(len(data))); self.end_headers(); self.wfile.write(data)
     do_GET = do_POST = reply
@@ -106,7 +113,7 @@ adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
 if not service(): fail('the background service is not running')
 adb('shell', 'dumpsys', 'deviceidle', 'whitelist', f'+{APP}'); adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS')
 
-tap('الشات'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'hellochat'); tap('ابعت الرسالة'); find('ANSWER hellochat'); type_in('اكتب رسالتك', 'secondturn'); tap('ابعت الرسالة'); find('ANSWER secondturn'); shot('chat'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('chats')
+tap('الشات'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'hellochat'); tap('ابعت الرسالة'); find('ANSWER hellochat'); type_in('اكتب رسالتك', 'secondturn'); tap('ابعت الرسالة'); find('ANSWER secondturn'); type_in('اكتب رسالتك', 'liveturn'); tap('ابعت الرسالة'); find('ANSWER liveturn', wait=60); shot('writing'); assert not rest.is_set(); rest.set(); find('كملت'); print('ok  the answer shows while it is written'); shot('chat'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('chats')
 tap('اتعلم حاجة جديدة'); find('مستواك'); shot('learn'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام'); print('ok  chat keeps a conversation')
 type_in('اكتب مهمة سريعة', 'toolstask'); tap('ابعت المهمة'); tap('toolstask', wait=60); find('TOOLSDONE', wait=90); print('\n'.join(native)[:1500])
 if '42 shut undefined' not in native[1]: fail('agent code did not run sealed')

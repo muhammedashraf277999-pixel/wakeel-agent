@@ -41,7 +41,7 @@ object Net {
 
   private fun isLoop(u: HttpUrl) = u.scheme == "http" && (u.host == "127.0.0.1" || u.host == "localhost")
 
-  fun fetch(url: String, method: String, headers: Map<String, String>, body: ByteArray?, timeout: Long, max: Int, loopback: Boolean): Map<String, Any?> {
+  fun fetch(url: String, method: String, headers: Map<String, String>, body: ByteArray?, timeout: Long, max: Int, loopback: Boolean, onLines: ((String) -> Unit)? = null): Map<String, Any?> {
     var u = url.toHttpUrlOrNull() ?: throw Refused("رابط غير صالح")
     var h = headers
     val end = System.nanoTime() + timeout * 1_000_000
@@ -55,8 +55,17 @@ object Net {
       call.execute().use { r ->
         val next = if (method == "GET" && r.code in intArrayOf(301, 302, 303, 307, 308)) r.header("location")?.let { l -> u.resolve(l) } else null
         if (next == null) {
-          val out = ByteArrayOutputStream(); val buf = ByteArray(16384); val stream = r.body!!.byteStream()
-          while (true) { val n = stream.read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > max) throw Refused("الرد أكبر من المسموح") }
+          val out = ByteArrayOutputStream(); val buf = ByteArray(16384); val stream = r.body!!.byteStream(); val line = ByteArrayOutputStream()
+          while (true) {
+            val n = stream.read(buf); if (n < 0) break
+            out.write(buf, 0, n); if (out.size() > max) throw Refused("الرد أكبر من المسموح")
+            if (onLines == null) continue
+            // Whole lines only, so a letter is never cut in the middle.
+            line.write(buf, 0, n)
+            val last = (n - 1 downTo 0).firstOrNull { buf[it] == '\n'.code.toByte() } ?: continue
+            val all = line.toByteArray(); val cut = all.size - (n - 1 - last)
+            line.reset(); line.write(all, cut, all.size - cut); onLines(String(all, 0, cut, Charsets.UTF_8))
+          }
           return mapOf("status" to r.code, "headers" to r.headers.names().associate { n -> n.lowercase() to r.headers.values(n).joinToString(", ") }, "body" to out.toByteArray())
         }
         val to = if (next.scheme == "http" && !local) next.newBuilder().scheme("https").port(if (next.port == 80) 443 else next.port).build() else next

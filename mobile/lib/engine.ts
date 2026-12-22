@@ -43,6 +43,9 @@ const folder: NonNullable<Platform['folder']> = {
   },
   async remove(root, path) { const f = find(root, path); if (!(f instanceof File)) throw new Error('الملف غير موجود'); f.delete() },
 }
+const saying = new Map<number, (piece: string) => void>()
+let calls = 0
+Native.addListener('said', e => saying.get(e.id)?.(e.text))
 /** The engine on Android. One copy serves the screens and the background service. */
 export const engine = createEngine({
   async openDb(name, key) {
@@ -58,10 +61,12 @@ export const engine = createEngine({
   calendar: { ready: Native.calendarReady, read: (a, b) => net(Native.calendarRead(a, b)), add: (t, n, a, b) => net(Native.calendarAdd(t, n, a, b)) },
   phone: !Native.hasControl() ? undefined : { allow: Native.allowApps, ready: Native.canControl, installed: () => Native.installedApps(), open: a => phone(Native.openApp(a)), screen: () => phone(Native.readScreen()), about: i => phone(Native.aboutItem(i)), act: (k, i, x) => phone(Native.act(k, i, x)) },
   async fetch(url, r, loopback = false) {
-    try { return await Native.fetch(url, r.method ?? 'GET', r.headers ?? {}, r.body === undefined ? null : typeof r.body === 'string' ? bytes(r.body) : r.body, r.timeout ?? 25_000, r.max ?? 5_000_000, loopback) } catch (e) {
+    const body = typeof r.body === 'string' ? bytes(r.body) : r.body, id = r.onText && body ? ++calls : 0
+    if (id) saying.set(id, r.onText!)
+    try { return id ? await Native.fetchLive(id, url, r.headers ?? {}, body!, r.timeout ?? 25_000, r.max ?? 5_000_000, loopback) : await Native.fetch(url, r.method ?? 'GET', r.headers ?? {}, body ?? null, r.timeout ?? 25_000, r.max ?? 5_000_000, loopback) } catch (e) {
       const { code, message } = e as { code?: string; message: string }
       if (code === 'ERR_NETWORK') throw new NetworkError('لا يوجد اتصال')
       throw new ApiError(502, message)
-    }
+    } finally { saying.delete(id) }
   },
 })

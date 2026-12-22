@@ -2,7 +2,7 @@ export type Val = string | number | null | Uint8Array
 export type Row = Record<string, any>
 /** One SQLite connection. The file is encrypted with `key` (hex, 32 bytes) by SQLCipher. */
 export interface RawDb { exec(sql: string): Promise<void>; run(sql: string, p: Val[]): Promise<number>; all(sql: string, p: Val[]): Promise<Row[]>; close(): Promise<void> }
-export type Req = { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; timeout?: number; max?: number }
+export type Req = { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; timeout?: number; max?: number; /** Gets the answer in pieces while it arrives. The whole of it is still returned at the end. */ onText?: (piece: string) => void }
 export type Res = { status: number; headers: Record<string, string>; body: Uint8Array }
 export interface Platform {
   openDb(name: string, key: string): Promise<RawDb>

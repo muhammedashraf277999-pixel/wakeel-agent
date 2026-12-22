@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, Share, TextInput, View } from 'react-native'
 import { Asks } from '../../components/asks'
 import { Picture } from '../../components/picture'
@@ -14,6 +14,13 @@ import { openFile, pickAndUpload, pickPhoto } from '../../lib/transfer'
 type Message = { id: string; prompt: string; status: string; images: number; result: string | null; error: string | null; files: { id: string; name: string }[]; steps: { id: string; name: string; title: string; status: string; args: string | null }[] }
 const ended = ['done', 'failed', 'cancelled']
 const starts = (): [IconName, string][] => [['bulb-outline', t('اشرحلي ببساطة: ', 'Explain simply: ')], ['search-outline', t('ابحثلي عن آخر أخبار ', 'Find the latest news about ')], ['logo-youtube', t('لخصلي الفيديو ده بأهم نقاطه: ', 'Summarize this video with its key points: ')], ['document-text-outline', t('اعمل لي ملف Word عن ', 'Make me a Word file about ')], ['image-outline', t('ارسم لي صورة: ', 'Draw me a picture: ')]]
+
+/** The answer while it is being written. */
+function Saying({ chat, id, onEnd, children }: { chat: string; id: string; onEnd: () => void; children: ReactNode }) {
+  const now = useApi<{ id: string | null; text: string }>(`/chats/${chat}/live`, 150).data, over = !!now && now.id !== id
+  useEffect(() => { if (over) onEnd() }, [over])
+  return now?.id === id && now.text ? <Rich text={now.text} /> : children
+}
 
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>(), c = useColors(), client = useQueryClient(), ar = getLang() === 'ar'
@@ -67,7 +74,7 @@ export default function Chat() {
         {m.files.filter(f => /\.(png|jpe?g|webp)$/i.test(f.name)).map(f => <Picture key={`p${f.id}`} id={f.id} name={f.name} />)}
         {m.files.map(f => <Card key={f.id} label={f.name} onPress={() => act(() => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
         {m === newest && m.result ? <Row><Speak text={m.result} /><Button style={{ flex: 1 }} kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => { Share.share({ message: m.result! }).catch(() => {}) }} /></Row> : null}
-      </> : m.status === 'waiting_approval' ? null : <Row><ActivityIndicator color={c.accent} /><T size={14} dim style={{ flex: 1 }}>{m.status.startsWith('waiting') ? statusText(m.status) : step && step.status !== 'done' ? step.title : step ? t(`خلّص: ${step.title}، وبيكمّل`, `Finished: ${step.title}, continuing`) : t('بيفكر', 'Thinking')}</T></Row>}
+      </> : m.status === 'waiting_approval' ? null : <Saying chat={id} id={m.id} onEnd={fresh}><Row><ActivityIndicator color={c.accent} /><T size={14} dim style={{ flex: 1 }}>{m.status.startsWith('waiting') ? statusText(m.status) : step && step.status !== 'done' ? step.title : step ? t(`خلّص: ${step.title}، وبيكمّل`, `Finished: ${step.title}, continuing`) : t('بيفكر', 'Thinking')}</T></Row></Saying>}
     </View> })}
   </Screen>
 }

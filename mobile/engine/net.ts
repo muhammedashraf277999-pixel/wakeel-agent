@@ -24,6 +24,51 @@ export type Part = { type: 'text'; text: string } | { type: 'image_url'; image_u
 export type Message = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | null | Part[]; tool_calls?: ToolCall[]; tool_call_id?: string }
 export type ToolDef = { type: 'function'; function: { name: string; description: string; parameters: object } }
 export type Provider = { name: string; base_url: string; api_key: string; model: string }
+/** An answer shown while it is written. `patience`: how long a model may stay silent before the next key gets the question. `first` is filled in with how long it took. */
+export type Live = { show: (soFar: string) => void; quick?: boolean; patience?: number; first?: number }
+const event = (line: string) => { if (!line.startsWith('data:')) return null; try { return JSON.parse(line.slice(5)) } catch { return null } }
+export const events = (raw: string) => raw.split('\n').map(event).filter(Boolean)
+/** Some free models write their thoughts before the answer. */
+const answer = (s: string) => s.replace(/^\s*<think>[\s\S]*?(<\/think>\s*|$)/, '')
+/** `said` gives the words in one event, or null when the model has not begun. */
+export async function post(p: Platform, url: string, r: Req, live: Live | undefined, said: (e: any) => string | null, loopback = false) {
+  if (!live) return p.fetch(url, r, loopback)
+  const start = Date.now()
+  let all = '', rest = '', gone = false, timer: ReturnType<typeof setTimeout> | undefined
+  const onText = (piece: string) => {
+    if (gone) return
+    const lines = (rest + piece).split('\n'); rest = lines.pop()!
+    let more = false
+    for (const l of lines) { const e = event(l), s = e && said(e); if (s === null) continue; clearTimeout(timer); live.first ??= Date.now() - start; all += s; more ||= !!s }
+    if (more) live.show(/^\s*(```(json)?\s*)?\{/.test(all) ? '' : answer(all)) // a tool call written as text is not for reading
+  }
+  const going = p.fetch(url, { ...r, headers: { ...r.headers, 'accept-encoding': 'identity' }, onText }, loopback)
+  try { return await (live.patience ? Promise.race([going, new Promise<never>((_, no) => { timer = setTimeout(() => { gone = true; no(Object.assign(new Error('النموذج اتأخر في الرد'), { code: 504 })) }, live.patience) })]) : going) } finally { clearTimeout(timer) }
+}
+const words = (c: unknown): string => typeof c === 'string' ? c : Array.isArray(c) ? (c as { type: string; text?: string }[]).map(x => (x.type === 'text' ? x.text ?? '' : '')).join('') : '' // some reasoning models answer in parts
+/** Puts a streamed answer back in the form of a whole one. */
+export function joined(all: any[]) {
+  const calls: any[] = [], m: any = { role: 'assistant', content: '' }, out: any = { choices: [{ message: m }] }
+  for (const e of all) {
+    if (e.error) return { error: e.error }
+    out.model = e.model ?? out.model; out.usage = e.usage ?? e.x_groq?.usage ?? out.usage
+    const d = e.choices?.[0]?.delta
+    if (!d) continue
+    m.content += words(d.content)
+    if (d.reasoning_content) m.reasoning_content = (m.reasoning_content ?? '') + d.reasoning_content
+    if (d.reasoning_details) m.reasoning_details = [...(m.reasoning_details ?? []), ...d.reasoning_details]
+    for (const c of d.tool_calls ?? []) {
+      let at = calls.findLast(x => x.index === c.index)
+      if (!at || (c.id && at.id && c.id !== at.id)) calls.push(at = { index: c.index, id: '', type: 'function', function: { name: '', arguments: '' } }) // Gemini gives several calls the same number
+      at.id ||= c.id ?? ''; at.function.name ||= c.function?.name ?? ''; at.function.arguments += c.function?.arguments ?? ''
+      if (c.extra_content) at.extra_content = c.extra_content
+    }
+  }
+  if (calls.length) m.tool_calls = calls.map(({ index: _, ...c }) => c)
+  return out
+}
+/** What a model turned down, so it is not sent again. */
+export const refuses = new Set<string>()
 const base = (u: string) => u.replace(/\/+$/, '')
 
 // Some free models refuse tools. They get the tools described in words and answer with one JSON object.
@@ -68,39 +113,44 @@ export function explain(v: { name: string; base_url: string; api_key: string }, 
   if (status === 429) return { code: 429, message: `${v.name}: المفتاح سليم بس الحصة خلصت دلوقتي. (${said})` }
   return { code: status, message: `${v.name} رد بخطأ ${status}${said ? `: ${said}` : ''}` }
 }
-async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDef[]): Promise<{ message: Message; model: string; tokens: number }> {
+async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDef[], live?: Live): Promise<{ message: Message; model: string; tokens: number }> {
   const lane = `${v.base_url}|${v.model}`, plain = wordy.has(lane) && messages.length > 1
-  if (isGemini(v.base_url) && nativeOnly.has(v.api_key)) return nativeChat(p, v, messages, tools)
+  if (isGemini(v.base_url) && nativeOnly.has(v.api_key)) return nativeChat(p, v, messages, tools, live)
   // Gemini refuses an empty list of parameters.
   const listed = isGemini(v.base_url) ? tools.map(t => (Object.keys((t.function.parameters as { properties?: object }).properties ?? {}).length ? t : { type: t.type, function: { name: t.function.name, description: t.function.description } })) : tools
-  const res = await p.fetch(`${base(v.base_url)}/chat/completions`, {
-    method: 'POST', timeout: 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', ...auth(v) },
-    body: JSON.stringify({ model: v.model, messages: forHost(v, plain ? inWords(messages, tools) : messages), ...(tools.length && !plain ? { tools: listed, tool_choice: 'auto' } : {}) }),
-  }, isLoopback(v.base_url))
+  const flow = live && !refuses.has(`${lane}|stream`) ? live : undefined
+  // Small talk needs no long thinking.
+  const think = live?.quick && !refuses.has(`${lane}|think`) && (isGemini(v.base_url) || /gpt-oss/.test(v.model)) ? { reasoning_effort: /2\.5-flash/.test(v.model) ? 'none' : 'low' } : {}
+  const body = JSON.stringify({ model: v.model, messages: forHost(v, plain ? inWords(messages, tools) : messages), ...(tools.length && !plain ? { tools: listed, tool_choice: 'auto' } : {}), ...think, ...(flow ? { stream: true } : {}) })
+  const res = await post(p, `${base(v.base_url)}/chat/completions`, {
+    method: 'POST', timeout: 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', ...auth(v) }, body,
+  }, flow, e => { const d = e.choices?.[0]?.delta ?? {}; return d.content ? words(d.content) : d.tool_calls?.length || d.reasoning || d.reasoning_content ? '' : null }, isLoopback(v.base_url))
   if (res.status !== 200) {
     const why = text(res.body).slice(0, 4000), told = explain(v, res.status, why)
     // Google's newer keys may be taken only by its own interface.
-    if (told.code === 401 && isGemini(v.base_url)) { const r = await nativeChat(p, v, messages, tools).catch(() => null); if (r) { nativeOnly.add(v.api_key); return r } }
-    if (!plain && tools.length && messages.length > 1 && [400, 404, 422].includes(res.status) && /tool|function/i.test(why)) { wordy.add(lane); return once(p, v, messages, tools) }
+    if (told.code === 401 && isGemini(v.base_url)) { const r = await nativeChat(p, v, messages, tools, live).catch(() => null); if (r) { nativeOnly.add(v.api_key); return r } }
+    if ([400, 422].includes(res.status)) for (const [k, sent, word] of [['think', 'reasoning_effort' in think, /reason|think|effort/i], ['stream', !!flow, /stream/i]] as const) if (sent && word.test(why)) { refuses.add(`${lane}|${k}`); return once(p, v, messages, tools, live) }
+    if (!plain && tools.length && messages.length > 1 && [400, 404, 422].includes(res.status) && /tool|function/i.test(why)) { wordy.add(lane); return once(p, v, messages, tools, live) }
     const after = Number(res.headers['retry-after']) * 1000 || undefined
     throw Object.assign(new Error(told.message), { retry: res.status >= 500, code: told.code, why, after: res.status === 429 && /per[ _-]?day|daily/i.test(why) ? Math.max(after ?? 0, 3600_000) : after })
   }
-  const b = JSON.parse(text(res.body)), m = b.choices?.[0]?.message
-  if (Array.isArray(m?.content)) m.content = (m.content as { type: string; text?: string }[]).map(c => (c.type === 'text' ? c.text ?? '' : '')).join('') // some reasoning models answer in parts
+  const raw = text(res.body), b = /^\s*[{[]/.test(raw) ? JSON.parse(raw) : joined(events(raw)), m = b.choices?.[0]?.message // some servers ignore `stream`
+  if (m?.content) m.content = answer(words(m.content))
   if (b.error && !m) { const told = explain(v, Number(b.error.code) || 502, JSON.stringify(b)); throw Object.assign(new Error(told.message), { retry: told.code >= 500, code: told.code, why: told.message }) }
   if (!m || (!m.content && !m.tool_calls?.length)) throw Object.assign(new Error(`${v.name} رجّع رداً فارغاً`), { retry: true })
   const calls: ToolCall[] = m.tool_calls?.length ? m.tool_calls : calledInWords(m.content ?? '', tools)
-  return { tokens: Number(b.usage?.total_tokens) || 0, message: { ...m, role: 'assistant', content: m.tool_calls?.length || !calls.length ? m.content ?? null : null, ...(calls.length ? { tool_calls: calls } : {}) } as Message, model: `${v.name} · ${res.headers['x-routed-via'] ?? b.model ?? v.model}` }
+  return { tokens: Number(b.usage?.total_tokens) || (flow ? Math.ceil((body.length + (m.content?.length ?? 0)) / 4) : 0), // most leave the count out of a streamed answer
+    message: { ...m, role: 'assistant', content: m.tool_calls?.length || !calls.length ? m.content ?? null : null, ...(calls.length ? { tool_calls: calls } : {}) } as Message, model: `${v.name} · ${res.headers['x-routed-via'] ?? b.model ?? v.model}` }
 }
-/** Tries each provider in turn, twice when it is down. */
-export async function chat(p: Platform, providers: Provider[], messages: Message[], tools: ToolDef[], pause = 1500) {
+/** Tries each provider in turn, twice when it is down and nobody else is waiting to answer. */
+export async function chat(p: Platform, providers: Provider[], messages: Message[], tools: ToolDef[], pause = 1500, live?: Live) {
   let last: unknown, reached = false
-  for (const v of providers) for (let i = 0; i < 2; i++) {
-    try { return await once(p, v, messages, tools) } catch (e) {
+  for (const v of providers) for (let i = 0, tries = live?.patience ? 1 : 2; i < tries; i++) {
+    try { return await once(p, v, messages, tools, live) } catch (e) {
       // An offline phone still "reaches" nothing; keep that apart from a provider that answered with an error.
       if (!(e instanceof NetworkError)) { last = e; reached = true } else last ??= e
       if (!(e instanceof NetworkError) && !(e as { retry?: boolean }).retry) break
-      if (i === 0) await new Promise(r => setTimeout(r, pause))
+      if (i < tries - 1) await new Promise(r => setTimeout(r, pause))
     }
   }
   throw reached ? last : new NetworkError('لا يوجد اتصال')

@@ -1,4 +1,4 @@
-import { explain, getJson, type Message, type Provider, type ToolCall, type ToolDef } from './net'
+import { events, explain, getJson, post, refuses, type Live, type Message, type Provider, type ToolCall, type ToolDef } from './net'
 import { ApiError, text, type Platform } from './platform'
 
 const ROOT = 'https://generativelanguage.googleapis.com'
@@ -44,7 +44,7 @@ export async function lend(p: Platform, all: Provider[], mime: string, data: Uin
 }
 
 /** The same conversation in Google's own form, for keys that its shared interface refuses. */
-export async function nativeChat(p: Platform, v: Provider, messages: Message[], tools: ToolDef[]): Promise<{ message: Message; model: string; tokens: number }> {
+export async function nativeChat(p: Platform, v: Provider, messages: Message[], tools: ToolDef[], live?: Live): Promise<{ message: Message; model: string; tokens: number }> {
   type Part = Record<string, unknown>
   const contents: { role: string; parts: Part[] }[] = [], names = new Map<string, string>()
   const add = (role: string, parts: Part[]) => { const last = contents.at(-1); if (last?.role === role) last.parts.push(...parts); else contents.push({ role, parts }) }
@@ -54,10 +54,13 @@ export async function nativeChat(p: Platform, v: Provider, messages: Message[], 
     if (m.role === 'tool') add('user', [{ functionResponse: { name: names.get(m.tool_call_id!) ?? 'tool', response: { result: m.content } } }])
   }
   const system = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n')
-  const r = await p.fetch(`${ROOT}/v1beta/models/${v.model}:generateContent`, { method: 'POST', timeout: 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', 'x-goog-api-key': v.api_key },
-    body: JSON.stringify({ contents, ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}), ...(tools.length ? { tools: [{ functionDeclarations: tools.map(t => ({ name: t.function.name, description: t.function.description, ...(Object.keys((t.function.parameters as { properties?: object }).properties ?? {}).length ? { parametersJsonSchema: t.function.parameters } : {}) })) }] } : {}) }) })
-  if (r.status !== 200) { const why = text(r.body).slice(0, 4000), told = explain(v, r.status, why); throw Object.assign(new Error(told.message), { retry: r.status >= 500, code: told.code, why, after: r.status === 429 && /per ?day/i.test(why) ? 3600_000 : undefined }) }
-  const b = JSON.parse(text(r.body)), parts = (b.candidates?.[0]?.content?.parts ?? []) as { text?: string; thought?: boolean; thoughtSignature?: string; functionCall?: { name: string; args?: object } }[]
+  const still = `${v.model}|still`, think = live?.quick && !refuses.has(still) ? { generationConfig: { thinkingConfig: /2\.5/.test(v.model) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' } } } : {}
+  type Said = { text?: string; thought?: boolean; thoughtSignature?: string; functionCall?: { name: string; args?: object } }
+  const partsOf = (e: any) => (e.candidates?.[0]?.content?.parts ?? []) as Said[]
+  const r = await post(p, `${ROOT}/v1beta/models/${v.model}:${live ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, { method: 'POST', timeout: 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', 'x-goog-api-key': v.api_key },
+    body: JSON.stringify({ contents, ...think, ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}), ...(tools.length ? { tools: [{ functionDeclarations: tools.map(t => ({ name: t.function.name, description: t.function.description, ...(Object.keys((t.function.parameters as { properties?: object }).properties ?? {}).length ? { parametersJsonSchema: t.function.parameters } : {}) })) }] } : {}) }) }, live, e => (partsOf(e).length ? partsOf(e).filter(x => x.text && !x.thought).map(x => x.text).join('') : null))
+  if (r.status !== 200) { const why = text(r.body).slice(0, 4000), told = explain(v, r.status, why); if (r.status === 400 && 'generationConfig' in think && /think/i.test(why)) { refuses.add(still); return nativeChat(p, v, messages, tools, live) } throw Object.assign(new Error(told.message), { retry: r.status >= 500, code: told.code, why, after: r.status === 429 && /per ?day/i.test(why) ? 3600_000 : undefined }) }
+  const all = live ? events(text(r.body)) : [JSON.parse(text(r.body))], b = all.at(-1) ?? {}, parts = all.flatMap(partsOf)
   const calls: ToolCall[] = parts.filter(x => x.functionCall).map(x => ({ id: `g${Math.random().toString(36).slice(2, 10)}`, type: 'function', function: { name: x.functionCall!.name, arguments: JSON.stringify(x.functionCall!.args ?? {}) }, ...(x.thoughtSignature ? { extra_content: { google: { thought_signature: x.thoughtSignature } } } : {}) }))
   const content = parts.filter(x => x.text && !x.thought).map(x => x.text).join('') || null
   if (!content && !calls.length) throw Object.assign(new Error(`${v.name} رجّع رداً فارغاً`), { retry: true })

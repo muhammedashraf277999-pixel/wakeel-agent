@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import { chromium } from 'playwright-core'
 
-let slept = 0
+let slept = 0, finish
 const RICH = '## الخلاصة\n**أنسب اختيار** في حدود الميزانية هو الموديل الأول. المصدر: https://www.pcmag.com/picks/the-best-laptops\n\n| الموديل | الرام | السعر |\n|---|---|---|\n| ThinkPad E14 | 16 GB | 38,500 |\n| IdeaPad 5 | 16 GB | 34,900 |\n\n### ليه؟\n- **الشاشة** أوضح في الشمس\n- البطارية بتكمل 11 ساعة\n1. اشتري من موزع معتمد\n2. راجع الضمان\n\n```\nconsole.log("ok")\n```'
 createServer((req, res) => {
   let raw = ''; req.on('data', d => (raw += d)); req.on('end', () => {
@@ -18,6 +18,10 @@ createServer((req, res) => {
     if (done.length < list.length) return res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: `c${done.length}`, type: 'function', function: { name: list[done.length][0], arguments: JSON.stringify(list[done.length][1]).replace('$URL', String(done.at(-1)?.content).match(/https?:\/\/[^\s"]+/)?.[0] ?? 'none') } }] } }] }))
     if (String(m.at(-1).content).includes('أفضل لابتوب')) return res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: RICH } }] }))
     if (list.length) return res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: done.map(x => x.content).join('\n') } }] }))
+    if (JSON.parse(raw).stream && m.at(-1).content === 'liveturn') {
+      const piece = content => res.write(`data: ${JSON.stringify({ model: 'auto', choices: [{ delta: { content } }] })}\n\n`)
+      res.setHeader('content-type', 'text/event-stream'); piece('أول الكلام'); finish = () => { piece(' وآخره'); res.end('data: [DONE]\n\n') }; return
+    }
     res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: `ANSWER ${m.at(-1).content}` } }] }))
   })
 }).listen(31415, '127.0.0.1')
@@ -49,6 +53,7 @@ try {
   await w.screenshot({ path: 'shot-result.png' }); await w.getByRole('button', { name: 'رجوع' }).click(); await w.getByLabel('اكتب مهمة سريعة').waitFor(); await w.waitForTimeout(600); await w.screenshot({ path: 'shot-home.png' })
   await press('الإعدادات'); await w.getByText('مفاتيح النماذج').waitFor(); await w.waitForTimeout(500); await w.screenshot({ path: 'shot-settings.png' }); await press('إضافة مفتاح'); await w.getByLabel('المفتاح').fill('sk-or-v1-x'); await w.getByText('50 طلب مجاني').waitFor(); await w.waitForTimeout(500); await w.screenshot({ path: 'shot-provider.png' }); await w.getByRole('button', { name: 'رجوع' }).click(); await press('المهام'); console.log('ok  side menu, formatted result, key recognised')
   await press('الشات'); await press('محادثة جديدة'); await w.getByLabel('اكتب رسالتك').fill('hello chat'); await w.getByLabel('اكتب رسالتك').press('Enter'); await w.getByText('ANSWER hello chat').waitFor()
+  await w.getByLabel('اكتب رسالتك').fill('liveturn'); await press('ابعت الرسالة'); await w.getByText('أول الكلام', { exact: true }).waitFor(); finish(); await w.getByText('أول الكلام وآخره').waitFor(); await w.getByRole('button', { name: 'مشاركة' }).waitFor(); console.log('ok  the answer shows while it is written')
   await w.getByLabel('اكتب رسالتك').fill('أفضل لابتوب للبرمجة'); await press('ابعت الرسالة'); await w.getByText('ThinkPad E14').waitFor(); await w.waitForTimeout(500); await w.screenshot({ path: 'shot-chat.png' })
   await w.getByRole('button', { name: 'رجوع' }).click(); await w.getByRole('button', { name: 'hello chat', exact: true }).waitFor(); await w.waitForTimeout(500); await w.screenshot({ path: 'shot-chats.png' })
   await press('اتعلم حاجة جديدة'); await w.getByLabel('عايز تتعلم إيه؟ أي مهارة').fill('Excel'); await w.waitForTimeout(500); await w.screenshot({ path: 'shot-learn.png' }); await press('ابني لي الخطة'); await w.getByText('ANSWER', { exact: false }).first().waitFor(); await w.getByRole('button', { name: 'رجوع' }).click(); await w.getByRole('button', { name: 'فريق الوكلاء', exact: true }).filter({ visible: true }).first().click(); await press('المبرمج'); await w.getByLabel('اسم الوكيل').waitFor(); await press('حفظ'); await w.getByText('تعليماته الدائمة').waitFor({ state: 'detached' }); await w.waitForTimeout(600); await w.screenshot({ path: 'shot-agents.png' }); await w.getByRole('button', { name: 'رجوع' }).click(); await press('المهام'); console.log('ok  chat keeps a conversation, learning plan starts one')
