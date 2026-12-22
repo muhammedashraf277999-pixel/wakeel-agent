@@ -1,4 +1,5 @@
 import { chat, chats, type Live, type Message, type Provider, type ToolDef } from './net'
+import { onOllama } from './local'
 import { NetworkError, type Platform } from './platform'
 
 export type Kind = 'chat' | 'fast' | 'deep' | 'code' | 'see'
@@ -12,6 +13,7 @@ const sees = /gemini|gpt-4o|gpt-4\.1|gpt-5|claude|llava|vision|-vl|pixtral|gemma
 const big = /\bpro\b|large|opus|sonnet|argon|ultra|super|\d{3}b|70b|deepseek|reason|thinking|glm-|kimi|gpt-[5-9]|grok/i, light = /lite|(?<!ge)mini(?!max|stral)|small|haiku|lightning/i, tiny = /nano|tiny|instant|\b[1-9](\.\d)?b\b/i, flash = /flash|turbo/i, coder = /code|coder|codestral|devstral/i
 /** Names are the only thing every provider tells us about a model. Small ones lose their way in a task with tools, so they come last. */
 export function fit(model: string, kind: Kind) {
+  if (model.startsWith('wakeel-')) return kind === 'see' ? 0 : 0.6 // on this computer: free but weak, so it waits for the others to run out
   if (model === 'auto' || model === 'openrouter/free') return 3 // these choose by themselves
   if (kind === 'see') return sees.test(model) ? (tiny.test(model) || light.test(model) ? 3 : 4) : 0
   if (/preview|exp\b|beta/i.test(model)) return 0.5
@@ -27,7 +29,7 @@ const age = (m: string) => (m === 'gemini-flash-latest' ? 99 : Number(m.match(/^
 export const best = (names: string[], kind: Kind) => names.filter(chats).sort((a, b) => fit(b, kind) - fit(a, kind) || age(b) - age(a))
 /** Free plans take only so much text in one request. Old tool output is cut first, then the tools that most tasks can do without. */
 const tooBig = (e: unknown) => { const { code, why = '' } = e as { code?: number; why?: string }; return code === 413 || ((code === 400 || code === 429) && /too large|context.?(length|window)|maximum context|reduce the length|too many tokens|input token count/i.test(why)) }
-const NEEDED = new Set(['web_search', 'read_page', 'watch_video', 'calculate', 'read_file', 'search_files', 'analyze_table', 'translate_file', 'plan_day', 'write_file', 'make_document', 'add_event', 'schedule_task', 'ask_user', 'ask_team', 'more_tools', 'set_lessons', 'make_quiz', 'daily_news', 'check_facts', 'make_cards'])
+const NEEDED = new Set(['web_search', 'read_page', 'watch_video', 'calculate', 'read_file', 'search_files', 'analyze_table', 'translate_file', 'plan_day', 'write_file', 'make_document', 'add_event', 'schedule_task', 'ask_user', 'ask_team', 'more_tools', 'set_lessons', 'make_quiz', 'daily_news', 'check_facts', 'make_cards', 'deep_research', 'make_flow'])
 export const shrink = (messages: Message[], max: number): Message[] => {
   const now = messages.findLastIndex(m => m.role === 'user') // what came before it is earlier talk
   return messages.map((m, i) => (typeof m.content !== 'string' || m.content.length <= max || m.role === 'system' ? m
@@ -45,7 +47,9 @@ type State = { rest: Record<string, Rest>; use: Record<string, { day: string; ca
 export function createRouter(p: Platform, pause?: number) {
   let state: State = { rest: {}, use: {}, most: {}, speed: {} }, turn = 0
   const used = new Map<string, number>(), today = () => new Date().toDateString()
-  const picks = (all: Source[], kind: Kind): Pick[] => all.flatMap(s => {
+  /** Keys arrive on a phone by syncing too, but the model itself stays on the computer. */
+  const here = (s: Source) => !!p.memory || !onOllama(s.base_url)
+  const picks = (all: Source[], kind: Kind): Pick[] => all.filter(here).flatMap(s => {
     const names = s.auto ? [...new Set([...best(s.models.filter(m => !s.base_url.includes('//openrouter.ai') || /:free$|^openrouter\/free$/.test(m)), kind).slice(0, 4), s.model])] : [s.model]
     return names.map(model => ({ v: { ...s, model }, key: `${s.id}|${model}`, fit: fit(model, kind), fixed: !s.auto }))
   })
@@ -69,7 +73,8 @@ export function createRouter(p: Platform, pause?: number) {
         const patience = kind === 'chat' ? 5000 : 25_000, live: Live | undefined = show && { show, quick: kind === 'chat', ...(ready.slice(n + 1).some(y => !bad.has(y.key.split('|')[0])) ? { patience } : {}) }
         try {
           let r: Awaited<ReturnType<typeof chat>> | undefined
-          for (const max of [Infinity, 5000, 2000, 700, 250]) try { r = await chat(p, [x.v], shrink(messages, max), max < 5000 ? tools.filter(z => NEEDED.has(z.function.name)) : tools, pause, live); break } catch (e) { if (!tooBig(e) || max === 250) throw e }
+          // A model on this computer cuts what is too long without saying so, so it gets a short request from the start.
+          for (const max of onOllama(x.v.base_url) ? [4000, 1500, 250] : [Infinity, 5000, 2000, 700, 250]) try { r = await chat(p, [x.v], shrink(messages, max), max < 5000 ? tools.filter(z => NEEDED.has(z.function.name)) : tools, pause, live); break } catch (e) { if (!tooBig(e) || max === 250) throw e }
           if (!r) continue
           delete state.rest[x.key]; used.set(x.key, ++turn)
           if (live?.first !== undefined) state.speed[x.key] = Math.round(((state.speed[x.key] ?? live.first) + live.first) / 2)

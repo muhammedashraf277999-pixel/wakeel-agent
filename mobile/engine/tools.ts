@@ -4,7 +4,7 @@ import { localText } from './cron'
 import type { Db } from './db'
 import { calendarBetween, entryText } from './calendar'
 import { change, diff, inside, isText, listFolder, logReport, type Root } from './folder'
-import { EMAIL, readMail, searchMail, sendMail, type Account } from './mail'
+import { draftMail, EMAIL, readMail, searchMail, sendMail, type Account } from './mail'
 import { docx, officeText, pdfPage, pptx, xlsx, type Sheet } from './office'
 import { sealedRun, SEALED } from './page'
 import { isMedia, saveFile } from './files'
@@ -17,8 +17,10 @@ import { courseTools } from './course'
 import { makeImage, type Cloudflare } from './image'
 import { checkFacts } from './facts'
 import { cardTool } from './study'
+import { deepResearch } from './research'
 import { deskTools, readPages, remember } from './desk'
 import type { Kind } from './route'
+import { cronError } from './cron'
 import { closedSite, feedText, pageText, refusal, searchAll, UA, wasSeen, youtubeFeed } from './web'
 
 export type AllowedApp = { id: string; name: string; mode: 'ask' | 'auto' }
@@ -41,6 +43,8 @@ export type RunCtx = {
   chatId?: string | null
   /** Sites that refused in this run, with the reason, so they are not asked again. */
   shut?: Map<string, string>
+  /** Saves tasks that start one after another, each with the result of the one before. */
+  flow?: (f: { title: string; steps: string[]; cron?: string; runAt?: number }) => Promise<void>
   /** Starts a daily news task. */
   follow?: (topic: string, time: string, sites: string[]) => Promise<string>
   /** Text the person or the open web supplied. A page opens only if its address appears here, so a hostile page
@@ -146,6 +150,18 @@ builtin.push(
     return 'تم الحفظ في القائمة'
   } },
 )
+/** `run_at` or `cron` as models write them. */
+const timing = (a: Args) => {
+  const cron = typeof a.cron === 'string' && a.cron.trim() ? a.cron.trim() : undefined, m = !cron && typeof a.run_at === 'string' ? a.run_at.match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/) : null, at = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : undefined
+  const bad = cron && cronError(cron); if (bad) throw new Error(bad)
+  if (at && +at < Date.now()) throw new Error('الموعد فات، راجع الوقت الحالي')
+  return { cron, runAt: at && +at }
+}
+const researchTool: Tool = { title: 'بحث عميق', web: true, resumes: true, def: def('deep_research', 'A full research report from many sources, saved as a file with numbered sources: splits the topic, reads up to 40 pages, compares, fills gaps and checks figures. Takes several minutes and many requests, so use it only when they ask for research, a study, a full report or a serious comparison. For a quick question use web_search.', { topic: S('the topic as one clear sentence, in their language'), focus: S('what they need it for, their country, budget or choices'), deep: { type: 'boolean', description: 'true only if they ask for the widest research' }, format: { type: 'string', enum: ['docx', 'pdf'] } }, ['topic']), run: (a, x) => deepResearch(x, str(a, 'topic', 300).trim(), { deep: a.deep === true, pdf: a.format === 'pdf', focus: typeof a.focus === 'string' ? a.focus.slice(0, 500) : '' }) }
+const flowTool: Tool = { title: 'مهام متسلسلة', def: def('make_flow', "Save a chain of tasks that runs by itself: each step starts when the one before it ends and gets its result. For requests like 'every morning get the news, then sum it up, then make a PDF'. The user gets the last result.", { title: S('short title'), steps: { type: 'array', minItems: 2, maxItems: 8, items: S('full instructions of one step') }, run_at: S('local time, YYYY-MM-DDTHH:mm, for once later'), cron: S('5 fields, for repeating. Without run_at and cron it starts now') }, ['title', 'steps']), run: async (a, x) => {
+  const steps = (Array.isArray(a.steps) ? a.steps : []).filter((s): s is string => typeof s === 'string' && !!s.trim()).map(s => s.trim().slice(0, 10_000)); if (steps.length < 2 || steps.length > 8) throw new Error('السلسلة من خطوتين لـ 8')
+  await x.flow!({ title: str(a, 'title', 150), steps, ...timing(a) }); return `اتعملت سلسلة من ${steps.length} خطوات`
+} }
 const scheduleTool: Tool = {
   title: 'جدولة مهمة', def: def('schedule_task', 'Create a reminder or future task. Use run_at for one time, or cron (5 fields) for repeating.', {
     title: S('short title'), instructions: S('what to do when the time comes'), run_at: S('local time, YYYY-MM-DDTHH:mm'), cron: S('e.g. 0 8 * * * for every day at 08:00') }, ['title', 'instructions']),
@@ -188,6 +204,8 @@ function mailTools(x: RunCtx): Tool[] {
   return [
     { title: 'بحث الإيميل', def: def('search_email', "Search the user's Gmail inbox with Gmail search words, e.g. is:unread newer_than:2d, from:bank, invoice.", { query: S('Gmail search'), max: { type: 'integer', description: 'default 15' } }, ['query']), run: a => searchMail(x.p, m, str(a, 'query', 300), Math.min(Math.max(Math.round(Number(a.max)) || 15, 1), 40)) },
     { title: 'قراءة إيميل', def: def('read_email', 'Read one email.', { id: S('id from search_email') }), run: a => readMail(x.p, m, uid(a)) },
+    { title: 'مسودة إيميل', def: def('draft_email', "Put a ready reply or message in the user's Gmail Drafts, so they read it and send it themselves. Nothing is sent. Use it when they ask to prepare replies.", { to: S('one address'), subject: S('subject'), body: S('full text'), reply_to: S('id of the email this answers') }, ['to', 'subject', 'body']),
+      run: async a => { await draftMail(x.p, m, { to: str(a, 'to', 300).trim(), subject: str(a, 'subject', 300), body: str(a, 'body', 100_000), reply: a.reply_to ? uid({ id: a.reply_to }) : undefined }); return 'اتحطت في مسودات Gmail، وما اتبعتتش' } },
     { title: 'إرسال إيميل', def: def('send_email', "Send an email from the user's Gmail. The user sees it and must agree first.", { to: S('one address'), subject: S('subject'), body: S('full text'), reply_to: S('id of the email this answers') }, ['to', 'subject', 'body']),
       ask: async a => `إرسال إيميل إلى ${str(a, 'to', 300)}`, run: async a => { const to = str(a, 'to', 300).trim(); if (!EMAIL.test(to)) throw new Error('عنوان الإيميل غير صحيح'); await sendMail(x.p, m, { to, subject: str(a, 'subject', 300), body: str(a, 'body', 100_000), reply: a.reply_to ? uid({ id: a.reply_to }) : undefined }); return `اتبعت إلى ${to}` } },
   ]
@@ -230,7 +248,7 @@ function folderTools(x: RunCtx): Tool[] {
 /** What a helper agent may use: nothing that needs a yes, or changes the person's plans, because nobody sees its steps. */
 export const helperTools = (installed: Installed[], x: RunCtx) => new Map([...toolset(installed.filter(i => i.source === 'skill'), { ...x, canSchedule: false, apps: [], team: undefined, chatId: null, follow: undefined })].filter(([name, z]) => !z.ask && !['add_event', 'finish_event', 'add_expense', 'remember', 'forget', 'plan_day'].includes(name)))
 export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
-  const all = [...builtin, ...(x.canSchedule ? [scheduleTool] : []), ...(x.p.phone && x.apps.length ? appTools(x.p.phone, x) : [])]
+  const all = [...builtin, ...(x.canSchedule ? [scheduleTool, researchTool, ...(x.flow ? [flowTool] : [])] : []), ...(x.p.phone && x.apps.length ? appTools(x.p.phone, x) : [])]
   for (const i of installed.filter(i => i.source === 'mcp')) for (const t of JSON.parse(i.manifest).tools as McpTool[]) all.push({
     title: `${i.title}: ${t.name}`, ask: i.mode !== 'auto',
     def: { type: 'function', function: { name: `x${i.id.slice(-6)}_${t.name.replace(/[^\w-]/g, '_')}`.slice(0, 64), description: `${i.title}: ${t.description}`, parameters: t.inputSchema } },

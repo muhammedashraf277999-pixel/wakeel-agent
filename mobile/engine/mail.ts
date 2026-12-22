@@ -82,12 +82,26 @@ const fetchOne = async (cmd: Imap, id: string) => { await cmd('EXAMINE INBOX'); 
 export const readMail = (p: Platform, a: Account, id: string) => imap(p, a, async cmd => { const m = await fetchOne(cmd, id); return `${headLine(m.head)}\nإلى: ${words(m.head.to ?? '')}\n${m.files.length ? `مرفقات: ${m.files.join('، ')}\n` : ''}\n${m.body}` })
 export const EMAIL = /^[\w.+%-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$/
 const encoded = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : [...s].reduce<string[]>((a, c) => { if (bytes(a.at(-1)! + c).length > 42) a.push(''); a[a.length - 1] += c; return a }, ['']).map(x => `=?UTF-8?B?${b64(bytes(x))}?=`).join('\r\n '))
-export async function sendMail(p: Platform, a: Account, m: { to: string; subject: string; body: string; reply?: string }) {
+type Letter = { to: string; subject: string; body: string; reply?: string }
+async function compose(p: Platform, a: Account, m: Letter) {
   if (!EMAIL.test(m.to)) throw new Error('عنوان الإيميل غير صحيح')
   const old = m.reply ? await imap(p, a, cmd => fetchOne(cmd, m.reply!)) : null, ref = old?.head['message-id']?.match(/<[^<>\s]+>/)?.[0]
   const subject = m.subject.replace(/[\r\n]+/g, ' ').slice(0, 300)
-  const mail = [`From: <${a.user}>`, `To: <${m.to}>`, `Subject: ${encoded(subject)}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`, `Message-ID: <${hex(p.random(16))}@gmail.com>`, ...(ref ? [`In-Reply-To: ${ref}`, `References: ${ref}`] : []),
+  return [`From: <${a.user}>`, `To: <${m.to}>`, `Subject: ${encoded(subject)}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`, `Message-ID: <${hex(p.random(16))}@gmail.com>`, ...(ref ? [`In-Reply-To: ${ref}`, `References: ${ref}`] : []),
     'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', ...(b64(bytes(m.body)).match(/.{1,76}/g) ?? [''])].join('\r\n')
+}
+/** Puts a message in the person's own Drafts. Nothing is sent. */
+export async function draftMail(p: Platform, a: Account, m: Letter) {
+  const mail = await compose(p, a, m)
+  await imap(p, a, async cmd => {
+    // The folder's name follows the language of the account, so it is found by its mark.
+    const box = (await cmd('LIST "" "*"')).map(r => r.line).find(l => /^\* LIST \([^)]*\\Drafts[^)]*\)/i.test(l))?.match(/\) (?:"[^"]*"|NIL) (.+)$/)?.[1]
+    if (!box) throw new Error('مالقيتش فولدر المسودات في Gmail')
+    await cmd(`APPEND ${box} (\\Draft) `, bytes(mail))
+  })
+}
+export async function sendMail(p: Platform, a: Account, m: Letter) {
+  const mail = await compose(p, a, m)
   await withWire(p, 'smtp.gmail.com', 465, async l => {
     const ask = async (s: string | null, want: number) => { if (s !== null) await l.send(`${s}\r\n`); let r; do r = await l.line(); while (r[3] === '-'); if (+r.slice(0, 3) !== want) throw r.startsWith('535') ? wrong() : new Error(`Gmail: ${r.slice(0, 200)}`) }
     await ask(null, 220); await ask('EHLO localhost', 250); await ask(`AUTH PLAIN ${b64(bytes(`\0${a.user}\0${a.pass}`))}`, 235)

@@ -3,8 +3,8 @@ import type { Provider } from './net'
 import type { Platform } from './platform'
 import { searchAll, words } from './web'
 
-const latin = (s: string) => s.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/(\d)[,٬](?=\d{3})/g, '$1')
-const numbers = (s: string) => [...new Set(latin(s).match(/\d+(?:\.\d+)?/g) ?? [])]
+export const latin = (s: string) => s.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/(\d)[,٬](?=\d{3})/g, '$1')
+export const numbers = (s: string) => [...new Set(latin(s).match(/\d+(?:\.\d+)?/g) ?? [])]
 /** The passage of a text that says the same as the claim: most of its words and every number of it. */
 export function says(claim: string, text: string) {
   const want = [...new Set(words(claim).filter(w => !/^\d+$/.test(w)))], nums = numbers(claim), lines = latin(text).split(/(?<=[.!؟?])\s+|\n+/).map(l => l.trim()).filter(Boolean)

@@ -11,6 +11,8 @@ import { detectMime } from '../../mobile/engine/files'
 import { createEngine } from '../../mobile/engine/index'
 import { bytes, LockedError, NetworkError, StoppedByUser, text, type Phone } from '../../mobile/engine/platform'
 import { chat as ask, listModels } from '../../mobile/engine/net'
+import { localTag, LOCAL_URL, pullState } from '../../mobile/engine/local'
+import { oddNumbers, renumber } from '../../mobile/engine/research'
 import { createRouter, fit, kindOf } from '../../mobile/engine/route'
 import { flashModels } from '../../mobile/engine/gemini'
 import { needsYes } from '../../mobile/engine/tools'
@@ -45,10 +47,16 @@ let watched = 'NO_CHANGE', noTools = false, badKey = false
 const asked2: string[] = []
 const plainAsks: string[] = [], drawn: string[] = []
 const call = (name: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
+let planned = 0, sections = 0, stumble = 0
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   const pic = Array.isArray(m[1]?.content), prompt: string = pic ? m[1].content[0].text : m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
   const say = (content: string) => ({ role: 'assistant', content })
   if (m.length === 1 && String(m[0].content).includes('<need>')) return say('Here: ' + JSON.stringify({ own: [{ title: 'تقرير مبيعات', description: 'كل أسبوع', body: 'خطوة 1' }], skills: ['nope'], search: ['notes'] }))
+  const all = m.map(x => String(x.content)).join('\n')
+  if (all.includes('Split this into')) { planned++; return say('```json\n' + JSON.stringify({ questions: [{ q: 'كام السعر؟', search: ['price', 'سعر'] }, { q: 'إيه العيوب؟', search: ['faults'] }] }) + '\n```') }
+  if (all.includes('Name up to')) return say('{"questions":[{"q":"فاضل إيه؟","search":["rest"]}]}')
+  if (all.includes('You write one section')) { sections++; return say(`جزء ${prompt.match(/Question: (.+)/)![1]} 77 جنيه [1] وكمان [9]`) }
+  if (all.includes('You finish a report')) return say('### الخلاصة\nالسعر 77 [1]')
   if (m.length === 1) return say('ok')
   const users = m.filter(x => x.role === 'user').map(x => x.content)
   if (users.length > 1 && !pic && /^(and|open)/.test(users.at(-1)!)) { if (users.at(-1)!.startsWith('open')) return results.length ? say(results[0].content.slice(0, 200)) : call('read_page', { url: 'https://page.test/b' }); return say(`heard ${users.join('|')}`) }
@@ -85,6 +93,7 @@ const json = (res: any, body: unknown, status = 200) => { res.writeHead(status, 
 const fake = createServer(async (req, res) => {
   const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer)
   const raw = Buffer.concat(chunks).toString(), url = new URL(req.url!, 'http://x'), p = url.pathname
+  if (stumble > Date.now() && p.endsWith('/chat/completions') && raw.includes('You write one section') && raw.includes('فاضل إيه')) { res.setHeader('retry-after', '1'); return json(res, {}, 429) }
   if (p === '/v1/models' || p === '/llm2.test/v1/models') return json(res, { data: p.startsWith('/v1') ? [{ id: 'auto' }, { id: 'text-embedding-1' }] : [{ id: 'mini-8b' }, { id: 'big-70b' }, { id: 'x-coder' }] })
   if (p === '/v1/chat/completions' || p === '/llm2.test/v1/chat/completions') {
     if (p.startsWith('/v1') && quotaOut) { res.setHeader('retry-after', '1'); return json(res, {}, 429) }
@@ -144,26 +153,27 @@ const root = mkdtempSync(join(tmpdir(), 'wakeel-folder-')), glances: string[] = 
 // Gmail: enough IMAP and SMTP to check what we send.
 const inbox = `From: =?UTF-8?B?${Buffer.from('محمد').toString('base64')}?= <m@x.com>\r\nSubject: =?windows-1256?B?${Buffer.from([0xda, 0xd1, 0xd6]).toString('base64')}?=\r\nMessage-ID: <abc@x.com>\r\nContent-Type: multipart/mixed; boundary="b1"\r\n\r\n--b1\r\nContent-Type: multipart/alternative; boundary=b2\r\n\r\n--b2\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from('السعر 500').toString('base64')}\r\n--b2\r\nContent-Type: text/html\r\n\r\n<b>x</b>\r\n--b2--\r\n--b1\r\nContent-Type: application/pdf; name="offer.pdf"\r\nContent-Disposition: attachment; filename="offer.pdf"\r\n\r\nxx\r\n--b1--\r\n`
 async function gmail(host: string) {
-  const out: Buffer[] = []; let got = '', data = false, want = 0, wake = () => {}
+  const out: Buffer[] = []; let got = '', data = false, want = 0, adding = 0, end = '', wake = () => {}
   const put = (s: string) => { out.push(Buffer.from(s)); wake() }
   put(host.startsWith('imap') ? '* OK hi\r\n' : '220 hi\r\n')
   const line = (l: string) => {
     if (host.startsWith('smtp')) { if (data) { if (l === '.') { data = false; put('250 ok\r\n') } else mailed.push(l); return } if (l === 'DATA') data = true; if (!l.startsWith('EHLO')) mailed.push(l); return put(l.startsWith('EHLO') ? '250-a\r\n250 b\r\n' : l.startsWith('AUTH') ? '235 ok\r\n' : l === 'DATA' ? '354 go\r\n' : '250 ok\r\n') }
     if (want) { want = 0; mailed.push(`search ${l}`); return put('* SEARCH 5 9\r\na3 OK\r\n') }
     const tag = l.split(' ')[0], lit = l.match(/\{(\d+)\}$/)
-    if (lit) { want = 1; return put('+ go\r\n') }
+    if (lit) { if (l.includes('APPEND')) { mailed.push(`draft ${l}`); adding = +lit[1]; end = tag } else want = 1; return put('+ go\r\n') }
+    if (l.includes('LIST ""')) return put(`* LIST (\\HasNoChildren) "/" "INBOX"\r\n* LIST (\\HasNoChildren \\Drafts) "/" "[Gmail]/&BmUGMwZIBi8GJwYq-"\r\n${tag} OK\r\n`)
     if (l.includes('LOGIN') && !l.includes('abcdefghijklmnop')) return put(`${tag} NO [AUTHENTICATIONFAILED] x\r\n`)
     if (l.includes('HEADER.FIELDS')) { const h = inbox.split('\r\n\r\n')[0]; put(`* 1 FETCH (UID 9 FLAGS () BODY[HEADER.FIELDS (FROM)] {${Buffer.byteLength(h)}}\r\n${h})\r\n`) } else if (l.includes('BODY.PEEK[]')) put(`* 1 FETCH (UID 9 BODY[]<0> {${Buffer.byteLength(inbox)}}\r\n${inbox})\r\n`)
     put(`${tag} OK\r\n`)
   }
-  return { async write(b: Uint8Array) { got += Buffer.from(b).toString(); for (let i; (i = got.indexOf('\r\n')) >= 0;) { const l = got.slice(0, i); got = got.slice(i + 2); line(l) } }, async read() { while (!out.length) await new Promise<void>(r => { wake = r }); const b = out.shift()!; if (b.length > 7) { out.unshift(b.subarray(7)); return new Uint8Array(b.subarray(0, 7)) } return new Uint8Array(b) }, async close() {} }
+  return { async write(b: Uint8Array) { if (adding) { adding -= b.length; if (adding <= 0) { adding = 0; put(`${end} OK\r\n`) } return } got += Buffer.from(b).toString(); for (let i; (i = got.indexOf('\r\n')) >= 0;) { const l = got.slice(0, i); got = got.slice(i + 2); line(l) } }, async read() { while (!out.length) await new Promise<void>(r => { wake = r }); const b = out.shift()!; if (b.length > 7) { out.unshift(b.subarray(7)); return new Uint8Array(b.subarray(0, 7)) } return new Uint8Array(b) }, async close() {} }
 }
 const pad2 = (n: number) => String(n).padStart(2, '0'), ymd = (d: Date) => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`, back = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d }
 const ICS = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;TZID=Africa/Cairo:${ymd(back(7))}T235800\r\nDTEND;TZID=Africa/Cairo:${ymd(back(7))}T235900\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:اجتماع\\, أسبوعي\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\nDTSTART;VALUE=DATE:${ymd(new Date())}\r\nSUMMARY:Long \r\n title\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`
 const extra = { folder: { ...folder, pick: async () => ({ root, name: 'docs' }) }, tls: gmail, glance: (t: string, l: string) => void glances.push(`${t}|${l}`), runPage: async (_h: string, s: string) => s.includes('toDataURL') ? 'data:image/png;base64,iVBORw0KGgo=' : `ran ${s.includes('1+1')}`, pdf: async (h: string) => bytes(`%PDF-1.7 ${h.length}`), pdfText: async () => 'pdf text' }
 const start = () => createEngine({ ...nodePlatform(dir, vault, title => notices.push(title), async (url, r, loop) => {
   asked.push(url)
-  if (offline) throw new NetworkError('off')
+  if (offline && !url.includes(':11434/')) throw new NetworkError('off')
   return guardedFetch(url.startsWith('https://') ? url.replace('https://', `${origin}/`) : url, r, loop || url.startsWith('https://'))
 }), phone, ...extra }, { tick: 40, pause: 20, retryNet: 200, telegram: origin })
 
@@ -352,6 +362,47 @@ const wt = id(), ct = id(); await api('POST', '/tasks', { id: wt, prompt: 'watch
 const again2 = async () => { const n = (await api('GET', `/tasks/${wt}`)).runs.length; await api('PATCH', `/tasks/${wt}`, { action: 'run' }); return until('watch', async () => { const d = await api('GET', `/tasks/${wt}`); return d.runs.length > n && d.status === 'scheduled' && d }) }
 await again2(); await until('chain', async () => (await api('GET', `/tasks/${ct}`)).runs[0]?.result === 'after: true'); const quiet = notices.length, w2 = await again2(); assert.match(w2.runs[0].result, /مفيش جديد/); await sleep(300); assert.equal(notices.length, quiet); assert.equal((await api('GET', `/tasks/${ct}`)).runs.length, 1)
 watched = 'price 12'; await again2(); await until('change', () => notices.some(x => x.includes('watchit') )); await until('chain again', async () => (await api('GET', `/tasks/${ct}`)).runs.length === 2); ok('watching speaks up only when something changed, and starts the task chained to it')
+{
+  // A chain: in order, each with what came before, and one message at the end.
+  const f = id(), body = { id: f, title: 'سلسلة', steps: ['echo one', 'echo two', 'echo three'] }, before = sent.length, rang = notices.length
+  await refused(api('POST', '/flows', { ...body, steps: ['x'] }), 400); await api('POST', '/flows', body); await api('POST', '/flows', body)
+  const links = await until('the chain', async () => { const l = (await api('GET', '/tasks')).filter((x: any) => x.title.startsWith('سلسلة (')); return l.length === 3 && l.every((x: any) => x.status === 'done') && l })
+  await sleep(300); assert.equal(sent.slice(before).filter(x => /echo (one|two)/.test(x.body.text ?? '')).length, 0); assert.equal(sent.slice(before).filter(x => x.body.text?.includes('echo three')).length, 1); assert.equal(notices.slice(rang).filter(x => x.includes('سلسلة')).length, 1)
+  assert.ok(llm.some(m => JSON.stringify(m).includes('echo two') && String(m[0].content).includes('echo one'))); assert.equal(links.length, 3)
+  const g = id(); await api('POST', '/flows', { id: g, title: 'بعدين', steps: ['a', 'b', 'c'], cron: '0 8 * * *' }); await api('DELETE', `/tasks/${g}`); assert.equal((await api('GET', '/tasks')).filter((x: any) => x.title.startsWith('بعدين')).length, 0)
+  assert.match(await said([['make_flow', { title: 'من الشات', steps: ['a', 'b'], cron: '0 8 * * *' }]]), /سلسلة من 2/); assert.equal((await api('GET', '/tasks')).filter((x: any) => x.title.startsWith('من الشات')).length, 2)
+  assert.deepEqual(await api('GET', '/draft/job'), { value: null }); await api('POST', '/draft/job', { value: { role: 'محاسب' } }); assert.equal((await api('GET', '/draft/job')).value.role, 'محاسب'); await refused(api('POST', '/draft/job', { value: { role: {} } }), 400)
+  ok('a chain runs in order, reports once, starts once, and goes as a whole')
+}
+{
+  assert.deepEqual(oddNumbers('سعره 1,250 و٣٤ [12] و7', 'price 1250'), ['34']); assert.equal(renumber('a [1] b [2، 3] c [9]', [4, 5, 5]), 'a [4] b [5] c ')
+  stumble = Date.now() + 1e9; setTimeout(() => { stumble = 0 }, 1500); const t = await doing([['deep_research', { topic: 'القهوة', format: 'pdf' }]]), out = t.runs[0].result as string
+  assert.match(out, /السعر 77 \[1\]/); assert.match(out, /\[1\] page\.test: https:\/\/page\.test\/a/); assert.match(out, /77/); assert.ok(!out.includes('[9]')); assert.equal(planned, 1); assert.equal(sections, 3); assert.equal(t.files.length, 1); assert.match(t.files[0].name, /القهوة.*\.pdf$/)
+  ok('a deep report has numbered sources, flags odd figures, and picks up where it stopped')
+}
+{
+  // Ollama itself, as small as it gets.
+  assert.deepEqual(pullState(['{"digest":"a","total":10,"completed":5}', 'x', '{"digest":"b","total":10}']), { error: null, ok: false, share: 0.25 })
+  for (const n of ['gpt-oss:120b-cloud', 'x:cloud', '../a', 'a b', 'http://x']) assert.ok(!localTag.test(n), n); assert.ok(localTag.test('qwen3:8b'))
+  const made: any[] = [], ollama = createServer(async (req, res) => {
+    let s = ''; for await (const c of req) s += c; const b = s ? JSON.parse(s) : {}
+    if (req.url === '/api/tags') return json(res, { models: made.map(m => ({ name: `${m.model}:latest`, size: 5 })) })
+    if (req.url === '/api/pull') { if (b.model === 'nope') return res.end('{"error":"file does not exist"}\n'); res.write('{"digest":"a","total":10,"completed":4}\n{"dig'); await sleep(30); return res.end('est":"a","total":10,"completed":10}\n{"status":"success"}') }
+    if (req.url === '/api/create') { made.push(b); return json(res, { status: 'success' }) }
+    if (req.url === '/api/delete') { made.length = 0; return json(res, {}) }
+    if (req.url === '/v1/chat/completions') return json(res, { model: b.model, choices: [{ message: { role: 'assistant', content: 'local ok' } }] })
+    json(res, { data: [] })
+  })
+  await new Promise<void>(r => ollama.listen(11434, '127.0.0.1', r))
+  await refused(api('POST', '/local', { model: 'x:cloud' }), 400)
+  await api('POST', '/local', { model: 'nope' }); assert.match((await until('failed', async () => { const s = await api('GET', '/local'); return s.job.state === 'failed' && s })).job.error, /does not exist/)
+  await api('POST', '/local', { model: 'qwen3:4b' }); const st = await until('downloaded', async () => { const s = await api('GET', '/local'); return s.job.state === 'done' && s })
+  assert.deepEqual(st.ready, [{ name: 'wakeel-qwen3-4b', size: 5 }]); assert.equal(made[0].from, 'qwen3:4b'); assert.ok(made[0].parameters.num_ctx >= 10_240)
+  const pid = id(); await api('POST', '/providers', { id: pid, name: 'هنا', baseUrl: LOCAL_URL, apiKey: 'local', model: 'wakeel-qwen3-4b', auto: false })
+  offline = true; const t = id(); await api('POST', '/tasks', { id: t, prompt: 'no net', telegram: false }); assert.equal((await wait(t, 'done')).runs[0].result, 'local ok'); offline = false
+  await api('DELETE', `/providers/${pid}`); await api('DELETE', '/local/wakeel-qwen3-4b'); assert.equal((await api('GET', '/local')).ready.length, 0); ollama.close(); ollama.closeAllConnections()
+  ok('a model on this computer downloads with progress and answers without internet')
+}
 
 // ---- questions, files, code
 const q9 = await doing([['ask_user', { question: 'أي لون؟' }]], 'waiting_approval'); await api('POST', `/steps/${q9.steps.at(-1).id}/answer`, { text: 'أزرق' }); assert.match((await wait(q9.id, 'done')).runs[0].result, /أزرق/); await refused(api('POST', `/steps/${q9.steps.at(-1).id}/answer`, { text: 'x' }), 409)
@@ -400,7 +451,7 @@ assert.match(await said([['device_health', {}]]), /الرام/); ok('device heal
 
 // ---- Gmail, calendar, pictures, voice
 await refused(api('POST', '/google/mail', { user: 'me@gmail.com', pass: 'aaaa bbbb cccc dddd' }), 400); await api('POST', '/google/mail', { user: 'me@gmail.com', pass: 'abcd efgh ijkl mnop' }); assert.ok(!JSON.stringify(await api('GET', '/google')).includes('abcdefgh'))
-const ml = await said([['search_email', { query: 'من:محمد' }], ['read_email', { id: '9' }]]); assert.match(ml, /id 9 \(جديدة\) \| من: محمد <m@x\.com> \| عرض/); assert.match(ml, /offer\.pdf/); assert.match(ml, /السعر 500/); assert.ok(mailed.includes('search من:محمد'))
+const ml = await said([['search_email', { query: 'من:محمد' }], ['read_email', { id: '9' }]]); assert.match(ml, /id 9 \(جديدة\) \| من: محمد <m@x\.com> \| عرض/); assert.match(ml, /offer\.pdf/); assert.match(ml, /السعر 500/); assert.ok(mailed.includes('search من:محمد')); const outbox = mailed.length; assert.match(await said([['draft_email', { to: 'm@x.com', subject: 'رد', body: 'تمام', reply_to: '9' }]]), /مسود/); assert.ok(mailed.slice(outbox).some(x => x.includes('APPEND') || x.startsWith('draft '))); assert.ok(!mailed.slice(outbox).some(x => /^(MAIL|RCPT|DATA)/.test(x)))
 const before = mailed.length, sm = await doing([['send_email', { to: 'm@x.com', subject: 'رد على العرض الخاص بالأسعار الجديدة للشهر القادم', body: 'تمام\n.\nشكراً', reply_to: '9' }]], 'waiting_approval'); assert.match(sm.steps.at(-1).title, /m@x\.com/); assert.equal(mailed.length, before); await yes(sm)
 assert.ok(mailed.includes('RCPT TO:<m@x.com>') && mailed.includes('In-Reply-To: <abc@x.com>') && mailed.at(-1) === Buffer.from('تمام\n.\nشكراً').toString('base64')); assert.match(await said([['send_email', { to: 'a@b.com\r\nBcc: x@y.com', subject: 's', body: 'b' }]]).catch(() => 'asked'), /غير صحيح|asked/); ok('Gmail: search, read Arabic mail, and send only after a yes')
 await refused(api('POST', '/google/ical', { url: 'https://evil.test/a.ics' }), 400); await api('POST', '/google/ical', { url: 'https://calendar.google.com/calendar/ical/me/private-1/basic.ics' })

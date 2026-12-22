@@ -1,4 +1,5 @@
 import { isGemini, nativeChat, SKIP } from './gemini'
+import { onOllama } from './local'
 import { ApiError, bytes, hex, NetworkError, text, type Platform, type Req, type Row } from './platform'
 
 const LOOP = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/
@@ -123,7 +124,7 @@ async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDe
   const think = live?.quick && !refuses.has(`${lane}|think`) && (isGemini(v.base_url) || /gpt-oss/.test(v.model)) ? { reasoning_effort: /2\.5-flash/.test(v.model) ? 'none' : 'low' } : {}
   const body = JSON.stringify({ model: v.model, messages: forHost(v, plain ? inWords(messages, tools) : messages), ...(tools.length && !plain ? { tools: listed, tool_choice: 'auto' } : {}), ...think, ...(flow ? { stream: true } : {}) })
   const res = await post(p, `${base(v.base_url)}/chat/completions`, {
-    method: 'POST', timeout: 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', ...auth(v) }, body,
+    method: 'POST', timeout: onOllama(v.base_url) ? 600_000 : 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', ...auth(v) }, body,
   }, flow, e => { const d = e.choices?.[0]?.delta ?? {}; return d.content ? words(d.content) : d.tool_calls?.length || d.reasoning || d.reasoning_content ? '' : null }, isLoopback(v.base_url))
   if (res.status !== 200) {
     const why = text(res.body).slice(0, 4000), told = explain(v, res.status, why)

@@ -26,6 +26,10 @@ function Side({ state }: Bar) {
     <View style={{ height: 1, backgroundColor: c.line, marginVertical: 10 }} />
     {link('school', t('اتعلم حاجة', 'Learn something'), () => router.push('/learn'))}
     {link('newspaper', t('أخبار كل يوم', 'Daily news'), () => router.push('/news'))}
+    {link('telescope', t('بحث عميق', 'Deep research'), () => router.push('/research'))}
+    {link('git-network', t('مهام متسلسلة', 'Task chain'), () => router.push('/flow'))}
+    {link('briefcase', t('وكيل الشغل', 'Job agent'), () => router.push('/job'))}
+    {link('megaphone', t('وكيل المحتوى', 'Content agent'), () => router.push('/content'))}
     {link('library', t('مكتبتي', 'My library'), () => router.push('/library'))}
     {link('people', t('فريق الوكلاء', 'Agent team'), () => router.push('/agents'))}
     {link('bookmark', t('قائمتي الثابتة', 'My list'), () => router.push('/saved'))}

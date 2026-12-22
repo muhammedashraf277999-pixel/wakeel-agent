@@ -1,6 +1,6 @@
 import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { AppState, Linking, View } from 'react-native'
+import { AppState, Linking, Platform, View } from 'react-native'
 import { Button, Card, Chips, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, signOut, useApi } from '../../lib/api'
 import { askForPermissions, backgroundOn, changeBackground, hasBackground, openMakerSettings, unrestricted } from '../../lib/background'
@@ -37,6 +37,7 @@ export default function Settings() {
       <View style={{ height: 8, borderRadius: 4, backgroundColor: c.soft, overflow: 'hidden' }}><View style={{ width: `${n}%`, height: 8, backgroundColor: n >= 80 ? c.warn : c.accent }} /></View></View> })}</Card> : null}
     {providers.data?.some(k => k.calls && k.share === null) ? <T size={13} dim>{t('المواقع اللي مش بتقول حدها، هعرفه أول مرة حصتها تخلص وأوريهولك هنا.', 'Some sites do not state their limit. I learn it the first time it runs out and show it here.')}</T> : null}
     <Button kind="soft" icon="add" title={t('إضافة مفتاح', 'Add key')} onPress={() => router.push('/provider')} />
+    {Platform.OS === 'web' ? <Button kind="soft" icon="hardware-chip" title={t('موديل من غير نت على الكمبيوتر', 'A model on this computer, no internet')} onPress={() => router.push('/local')} /> : null}
     <T w={700}>{t('بحث الويب', 'Web search')}</T>
     <Card style={{ gap: 12 }}><T dim>{me.data?.search ? t('شغال بمفتاح Tavily.', 'Using your Tavily key.') : t('شغال من غير مفتاح من كذا مصدر. لو بتبحث كتير، مفتاح Tavily المجاني أدق وأثبت.', 'Works without a key, from several sources. If you search a lot, a free Tavily key is steadier.')}</T>
       {me.data?.search ? <Button kind="bad" busy={busy === 'key'} title={t('امسح المفتاح', 'Remove key')} onPress={() => act('key', async () => { await api('POST', '/search-key', { key: '' }); await me.refetch() })} />

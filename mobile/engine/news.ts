@@ -91,7 +91,7 @@ export async function collectNews(p: Platform, d: Digest, now = Date.now()) {
   return { stories, missing }
 }
 /** Opens each story and keeps its text, so the digest is written from the articles. A paper that refuses is asked once, then the same event is read from another one. */
-export async function openStories(p: Platform, l: Story[]) {
+export async function openStories(p: Platform, l: Story[], most = 2500) {
   const shut = new Map<string, string>(), queue = [...l]
   const open = async (s: Story) => {
     for (const { url } of [s, ...(s.also ?? [])].slice(0, 3)) {
@@ -102,7 +102,7 @@ export async function openStories(p: Platform, l: Story[]) {
         if (r.status !== 200) { if ([401, 403].includes(r.status)) shut.set(host, refusal(r.status)); throw new Error(refusal(r.status)) }
         const body = pageText(text(r.body)).split('\n\nروابط:\n')[0]
         if (body.includes('(المقال باشتراك مدفوع')) throw new Error('المقال باشتراك')
-        if (body.length > 400) return void (s.body = body.slice(0, 2500))
+        if (body.length > 400) return void (s.body = body.slice(0, most))
       } catch (e) { s.why ??= e instanceof NetworkError ? 'الموقع ما ردش' : errorText(e) }
     }
   }
