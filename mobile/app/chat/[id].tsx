@@ -3,8 +3,9 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, Share, TextInput, View } from 'react-native'
 import { Asks } from '../../components/asks'
+import { Picture } from '../../components/picture'
 import { Rich } from '../../components/rich'
-import { Button, Card, Icon, Note, Press, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
+import { Button, Card, Chips, Icon, Note, Press, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
 import { Mic, Speak } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, statusText, t } from '../../lib/i18n'
@@ -12,17 +13,17 @@ import { openFile, pickAndUpload, pickPhoto } from '../../lib/transfer'
 
 type Message = { id: string; prompt: string; status: string; images: number; result: string | null; error: string | null; files: { id: string; name: string }[]; steps: { id: string; name: string; title: string; status: string; args: string | null }[] }
 const ended = ['done', 'failed', 'cancelled']
-const starts = (): [IconName, string][] => [['bulb-outline', t('اشرحلي ببساطة: ', 'Explain simply: ')], ['search-outline', t('ابحثلي عن آخر أخبار ', 'Find the latest news about ')], ['logo-youtube', t('لخصلي الفيديو ده بأهم نقاطه: ', 'Summarize this video with its key points: ')], ['document-text-outline', t('اعمل لي ملف Word عن ', 'Make me a Word file about ')]]
+const starts = (): [IconName, string][] => [['bulb-outline', t('اشرحلي ببساطة: ', 'Explain simply: ')], ['search-outline', t('ابحثلي عن آخر أخبار ', 'Find the latest news about ')], ['logo-youtube', t('لخصلي الفيديو ده بأهم نقاطه: ', 'Summarize this video with its key points: ')], ['document-text-outline', t('اعمل لي ملف Word عن ', 'Make me a Word file about ')], ['image-outline', t('ارسم لي صورة: ', 'Draw me a picture: ')]]
 
 export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>(), c = useColors(), client = useQueryClient(), ar = getLang() === 'ar'
-  const q = useApi<{ title: string; messages: Message[] }>(`/chats/${id}`, d => (d?.messages.some(m => !ended.includes(m.status)) ? 1000 : 3000)), list = q.data?.messages ?? [], live = list.find(m => !ended.includes(m.status)), newest = list.at(-1)
-  const [text, setText] = useState(''), [next, setNext] = useState(uuidv7), [images, setImages] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const q = useApi<{ title: string; agent?: string | null; messages: Message[] }>(`/chats/${id}`, d => (d?.messages.some(m => !ended.includes(m.status)) ? 1000 : 3000)), list = q.data?.messages ?? [], live = list.find(m => !ended.includes(m.status)), newest = list.at(-1)
+  const [text, setText] = useState(''), [next, setNext] = useState(uuidv7), [images, setImages] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(''), agents = useApi<{ id: string; name: string }[]>('/agents').data ?? [], [agent, setAgent] = useState('')
   const act = async (fn: () => Promise<unknown>) => { if (busy) return; setBusy(true); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy(false) }
   const fresh = () => client.invalidateQueries()
   const can = !busy && !live && !!(text.trim() || images.length)
   const send = () => can && act(async () => {
-    await api('POST', `/chats/${id}`, { id: next, text: text.trim() || t('اشرح اللي في الصورة', 'Explain this picture'), ...(images.length ? { images } : {}) })
+    await api('POST', `/chats/${id}`, { id: next, text: text.trim() || t('اشرح اللي في الصورة', 'Explain this picture'), ...(images.length ? { images } : {}), ...(agent && !list.length ? { agentId: agent } : {}) })
     setText(''); setImages([]); setNext(uuidv7()); await fresh()
   })
   const remove = () => {
@@ -54,13 +55,16 @@ export default function Chat() {
     </View>}>
     {q.isLoading ? <Skeleton rows={3} /> : q.error ? <Note bad text={q.error.message} /> : !list.length ? <View style={{ gap: 12, paddingTop: 32 }}>
       <T size={24} w={700} style={{ textAlign: 'center' }}>{t('نتكلم في إيه؟', 'What shall we talk about?')}</T><T dim style={{ textAlign: 'center', marginBottom: 8 }}>{t('اسأل أو اطلب، وكمّل على اللي قلناه.', 'Ask or request, and build on what we said.')}</T>
+      {agents.length > 1 ? <><T w={500} size={14}>{t('تكلم مين؟', 'Who do you want to talk to?')}</T><Chips value={agent || agents[0].id} onChange={setAgent} items={agents.map(a => ({ v: a.id, label: a.name }))} /></> : null}
       {starts().map(([icon, s]) => <Card key={s} label={s} onPress={() => setText(s)}><Row><Icon name={icon} color={c.accent} /><T style={{ flex: 1 }}>{s.trim().replace(/:$/, '')}</T></Row></Card>)}</View> : null}
+    {list.length && agents.length > 1 && q.data?.agent ? <T size={12} dim style={{ textAlign: 'center' }}>{q.data.agent}</T> : null}
     {list.map(m => { const step = m.steps.at(-1), done = [...new Set(m.steps.filter(s => s.status === 'done').map(s => s.title))]; return <View key={m.id} style={{ gap: 12 }}>
       <View style={{ alignSelf: 'flex-end', maxWidth: '86%', backgroundColor: c.soft, borderRadius: 20, borderBottomEndRadius: 6, paddingHorizontal: 16, paddingVertical: 10 }}><T size={16} selectable>{m.prompt}</T>{m.images ? <T size={12} dim>{t(`مع ${m.images} صورة`, `With ${m.images} pictures`)}</T> : null}</View>
       <Asks steps={m.steps} onDone={fresh} />
       {ended.includes(m.status) ? <>
         {done.length ? <Row style={{ gap: 6 }}><Icon name="checkmark-circle-outline" size={15} color={c.dim} /><T size={12} dim lines={2} style={{ flex: 1 }}>{done.join('، ')}</T></Row> : null}
         {m.status === 'cancelled' ? <T dim>{t('وقّفت الرد ده.', 'You stopped this answer.')}</T> : m.result ? <Rich text={m.result} /> : <><Note bad text={m.error ?? t('الرد ما اكتملش', 'No answer came')} />{m === newest ? <Button kind="soft" icon="refresh" title={t('جرّب تاني', 'Try again')} onPress={() => act(async () => { await api('PATCH', `/tasks/${m.id}`, { action: 'run' }); await fresh() })} /> : null}</>}
+        {m.files.filter(f => /\.(png|jpe?g|webp)$/i.test(f.name)).map(f => <Picture key={`p${f.id}`} id={f.id} name={f.name} />)}
         {m.files.map(f => <Card key={f.id} label={f.name} onPress={() => act(() => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
         {m === newest && m.result ? <Row><Speak text={m.result} /><Button style={{ flex: 1 }} kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => { Share.share({ message: m.result! }).catch(() => {}) }} /></Row> : null}
       </> : m.status === 'waiting_approval' ? null : <Row><ActivityIndicator color={c.accent} /><T size={14} dim style={{ flex: 1 }}>{m.status.startsWith('waiting') ? statusText(m.status) : step && step.status !== 'done' ? step.title : step ? t(`خلّص: ${step.title}، وبيكمّل`, `Finished: ${step.title}, continuing`) : t('بيفكر', 'Thinking')}</T></Row>}

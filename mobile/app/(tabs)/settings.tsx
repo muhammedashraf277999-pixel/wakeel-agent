@@ -42,8 +42,8 @@ export default function Settings() {
     <T w={700}>{t('حساب جوجل', 'Google')}</T>
     {line(t('Gmail وتقويم جوجل', 'Gmail and Google Calendar'), t('يقرأ ويرد ويضيف مواعيد، والإرسال بموافقتك', 'Reads, replies and adds events. Sending needs your OK'), () => router.push('/google'))}
     <T w={700}>{t('الوكلاء', 'Agents')}</T>
-    {agents.data?.map(a => line(a.name, a.instructions, () => router.push({ pathname: '/agent', params: { id: a.id } }), a.id))}
-    {providers.data?.length ? <Button kind="soft" icon="add" title={t('وكيل جديد', 'New agent')} onPress={() => router.push('/agent')} /> : null}
+    {line(t('إنشاء الصور', 'Making pictures'), t('مجاني: Cloudflare بحسابك، أو من غير مفتاح', 'Free: your Cloudflare account, or without a key'), () => router.push('/images'))}
+    {line(t('فريق الوكلاء', 'Agent team'), agents.data?.map(a => a.name).join('، ') || t('وكيل لكل نوع شغل', 'An agent for each kind of work'), () => router.push('/agents'))}
     {memories.data?.length ? <><T w={700}>{t('ما يتذكره عنك', 'What it remembers')}</T>{memories.data.map(m => <Card key={m.id}><Row><T style={{ flex: 1 }}>{m.text}</T><Button kind="bad" title={t('انسى', 'Forget')} onPress={() => act(m.id, async () => { await api('DELETE', `/memories/${m.id}`); await memories.refetch() })} /></Row></Card>)}</> : null}
     <T w={700}>{t('الأمان', 'Security')}</T>
     {line(t('القفل وكلمة المرور وسجل النشاط', 'App lock, password and activity'), t('بصمة، تغيير كلمة المرور، وحذف الحساب', 'Fingerprint, password change, account deletion'), () => router.push('/security'))}

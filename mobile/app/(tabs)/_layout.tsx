@@ -24,6 +24,7 @@ function Side({ state }: Bar) {
     {state.routes.map((r, i) => pages[r.name] ? link(pages[r.name][0], pages[r.name][1](), () => { router.navigate(r.name === 'index' ? '/' : `/${r.name}` as '/events'); if (i === state.index) client.invalidateQueries() }, i === state.index, r.name === 'index' ? live.length : 0) : null)}
     <View style={{ height: 1, backgroundColor: c.line, marginVertical: 10 }} />
     {link('school', t('اتعلم حاجة', 'Learn something'), () => router.push('/learn'))}
+    {link('people', t('فريق الوكلاء', 'Agent team'), () => router.push('/agents'))}
     {link('bookmark', t('قائمتي الثابتة', 'My list'), () => router.push('/saved'))}
     {link('folder-open', t('فولدر الشغل', 'Work folder'), () => router.push('/folder'))}
     {link('wallet', t('المصاريف', 'Spending'), () => router.push('/expenses'))}

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Alert, Platform, Pressable, Share } from 'react-native'
 import { Badge, Button, Card, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { Asks, pretty } from '../../components/asks'
+import { Picture } from '../../components/picture'
 import { Rich } from '../../components/rich'
 import { Speak } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
@@ -44,6 +45,7 @@ export default function TaskScreen() {
       <Rich text={last.result} />
       <Row><Speak text={last.result} /><Button style={{ flex: 1 }} kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => Share.share({ message: last.result! }).catch(() => {})} /></Row>
     </Card> : last?.error ? <Note bad text={last.error} /> : null}
+    {d.files.filter(f => f.run_id === last?.id && /\.(png|jpe?g|webp)$/i.test(f.name)).map(f => <Picture key={`p${f.id}`} id={f.id} name={f.name} />)}
     {d.files.filter(f => f.run_id === last?.id).map(f => <Card key={f.id} onPress={() => act(f.id, () => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
 
     <Row>{active

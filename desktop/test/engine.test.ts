@@ -38,7 +38,7 @@ const llm: Msg[][] = [], sent: { method: string; body: any }[] = [], updates: an
 let mcpDescription = 'Sends a note', offline = false, quotaOut = false, quota2 = false, hits = 0
 const models: string[] = []
 let watched = 'NO_CHANGE', noTools = false, badKey = false
-const plainAsks: string[] = []
+const plainAsks: string[] = [], drawn: string[] = []
 const call = (name: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   const pic = Array.isArray(m[1]?.content), prompt: string = pic ? m[1].content[0].text : m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
@@ -47,6 +47,7 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   const users = m.filter(x => x.role === 'user').map(x => x.content)
   if (users.length > 1 && !pic && /^(and|open)/.test(users.at(-1)!)) { if (users.at(-1)!.startsWith('open')) return results.length ? say(results[0].content.slice(0, 200)) : call('read_page', { url: 'https://page.test/b' }); return say(`heard ${users.join('|')}`) }
   if (pic) return say(`saw ${m[1].content[1].image_url.url.slice(0, 22)}`)
+  if (String(m[0].content).includes('جزء من مهمة')) return results.length ? say(`${prompt} by ${String(m[0].content).match(/"(.+?)"/)![1]}: ${results[0].content.includes('42')} ${tools!.some(t => ['send_email', 'ask_user', 'ask_team', 'schedule_task', 'remember'].includes(t.function.name))}`) : call('calculate', { expression: '6*7' })
   if (prompt.startsWith('do:')) { const list = JSON.parse(prompt.slice(3)) as [string, object][]; return results.length < list.length ? call(...list[results.length]) : say(results.map(r => r.content).join('\n====\n')) }
   if (prompt.includes('watchit')) return say(m[0].content.includes('أول مرة') ? 'price 10' : watched)
   if (prompt.includes('chained')) return say(`after: ${m[0].content.includes('price 10')}`)
@@ -95,6 +96,8 @@ const fake = createServer(async (req, res) => {
   if (p === '/v1/audio/transcriptions' || p === '/api.groq.com/openai/v1/audio/transcriptions') return raw.includes('whisper-large-v3-turbo') ? json(res, { text: 'voicetask' }) : json(res, {}, 400)
   if (p === '/api.groq.com/openai/v1/models') return json(res, { data: [{ id: 'llama-3.1-8b-instant' }] })
   if (p === '/api.groq.com/openai/v1/chat/completions') { const b = JSON.parse(raw); return json(res, { model: b.model, choices: [{ message: brain(b.messages, b.tools) }] }) }
+  if (p.includes('/ai/run/@cf/black-forest-labs/flux-1-schnell')) return req.headers.authorization === `Bearer ${'t'.repeat(40)}` ? json(res, { success: true, result: { image: Buffer.from([0xff, 0xd8, 0xff, 9]).toString('base64') } }) : json(res, { errors: [{ message: 'Authentication error' }] }, 401)
+  if (p.startsWith('/image.pollinations.ai/')) { drawn.push(url.search); if (drawn.length === 1) { res.setHeader('retry-after', '1'); return json(res, {}, 402) } res.setHeader('content-type', 'image/png'); return res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2])) }
   if (p.startsWith('/file/bot')) return res.end(Buffer.from(p.endsWith('jpg') ? [0xff, 0xd8, 0xff, 1, 2] : [1, 2, 3]))
   if (p.startsWith('/calendar.google.com/')) return res.end(ICS)
   const m = p.match(/^\/bot123456:[\w-]+\/(\w+)$/)?.[1]
@@ -353,6 +356,20 @@ assert.equal((await api('GET', '/tasks')).length, tasksBefore); assert.equal((aw
 assert.equal(youtubeFeed('https://www.youtube.com/playlist?list=PLabc_1-2'), 'playlist_id=PLabc_1-2'); assert.equal(youtubeFeed('https://www.youtube.com/watch?v=abcdefghijk&list=PL1'), null)
 assert.match(feedText('<feed><title>Course</title><entry><yt:videoId>abcdefghijk</yt:videoId><title>One</title><published>2026-01-02T00:00:00</published><media:group><media:description>about</media:description></media:group></entry></feed>'), /Course\n\nOne\nhttps:\/\/www\.youtube\.com\/watch\?v=abcdefghijk\n2026-01-02 about/)
 assert.match(closedSite('https://m.facebook.com/groups/1')!, /تسجيل دخول/); assert.match(closedSite('https://www.youtube.com/@x')!, /site:youtube/); assert.match(closedSite('https://www.coursera.org/learn/a')!, /شروط/); assert.equal(closedSite('https://ocw.mit.edu/courses/a'), null); assert.equal(closedSite('https://notx.com/a'), null); ok('course playlists are listed, and sites that need a login are named instead of guessed')
+
+// ---- pictures
+const draw = ['make_image', { prompt: 'a red fox', name: 'fox', shape: 'wide' }] as [string, object], p1 = await doing([draw], 'waiting_approval'); assert.equal(drawn.length, 0); assert.match(p1.steps.at(-1).title, /Pollinations/)
+const p2 = await yes(p1); assert.equal((p2 ?? await api('GET', `/tasks/${p1.id}`)).files[0].name, 'fox.png'); assert.match(drawn.at(-1)!, /width=1024&height=576&safe=true/); assert.match(await said([draw]), /fox\.png/)
+await refused(api('POST', '/images', { account: 'a'.repeat(32), token: 'x'.repeat(40) }), 400); await api('POST', '/images', { account: 'a'.repeat(32), token: 't'.repeat(40) }); assert.deepEqual((await api('GET', '/me')).images, { cloudflare: true, public: true }); assert.ok(!JSON.stringify(await api('GET', '/me')).includes('ttt'))
+const n0 = drawn.length; assert.match(await said([draw]), /fox\.jpg \(Cloudflare/); assert.equal(drawn.length, n0); assert.match(await said([['make_image', { prompt: 'nude person', name: 'x' }]]), /مش مسموح/); ok('draws pictures for free: the public site only after a yes, or the person\'s own account')
+
+// ---- several agents on one task
+assert.match(await said([['ask_team', { jobs: [{ agent: 'x', job: 'y' }] }]]), /غير متاحة/) // no team yet
+const ag = id().replace(/^0/, 'f'), ag2 = id().replace(/^0/, 'f'); // newer than the first agent
+ await api('POST', '/agents', { id: ag, name: 'الباحث', instructions: 'ابحث' }); await api('POST', '/agents', { id: ag2, name: 'الكاتب', instructions: 'اكتب' })
+const tm = await said([['ask_team', { jobs: [{ agent: 'الباحث', job: 'part A' }, { agent: 'الكاتب', job: 'part B' }, { agent: 'ghost', job: 'c' }] }]]); assert.match(tm, /part A by الباحث: true false/); assert.match(tm, /part B by الكاتب: true false/); assert.match(tm, /مفيش وكيل/)
+const ch2 = id(), a1 = id(), a2 = id(); for (const [mid, extra] of [[a1, { agentId: ag }], [a2, {}]] as const) { await api('POST', `/chats/${ch2}`, { id: mid, text: 'plain hello', ...extra }); await until('agent chat', async () => (await api('GET', `/chats/${ch2}`)).messages.find((x: any) => x.id === mid)?.status === 'done') }
+assert.equal((await api('GET', `/chats/${ch2}`)).agent, 'الباحث'); await api('DELETE', `/chats/${ch2}`); await api('DELETE', `/agents/${ag}`); await api('DELETE', `/agents/${ag2}`); ok('a task is shared among specialist agents, who cannot send, schedule or ask, and a chat stays with its agent')
 
 // ---- keys, limits
 const fz = id(); await api('POST', '/tasks', { id: fz, prompt: 'sameerror' }); assert.match((await wait(fz, 'failed')).runs[0].error, /3 مرات/); ok('stops after the same step fails three times')

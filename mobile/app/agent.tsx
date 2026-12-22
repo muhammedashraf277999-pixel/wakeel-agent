@@ -7,10 +7,10 @@ import { t } from '../lib/i18n'
 
 type A = { id: string; name: string; instructions: string; provider_id: string | null; model: string | null }
 export default function Agent() {
-  const { id } = useLocalSearchParams<{ id?: string }>(), client = useQueryClient()
+  const { id, ...from } = useLocalSearchParams<{ id?: string; name?: string; instructions?: string }>(), client = useQueryClient()
   const old = useApi<A[]>('/agents').data?.find(a => a.id === id), providers = useApi<{ id: string; name: string }[]>('/providers').data ?? []
   const [newId] = useState(uuidv7), [busy, setBusy] = useState(''), [error, setError] = useState('')
-  const [f, set] = useState({ name: old?.name ?? '', instructions: old?.instructions ?? '', provider: old?.provider_id ?? '', model: old?.model ?? '' })
+  const [f, set] = useState({ name: old?.name ?? from.name ?? '', instructions: old?.instructions ?? from.instructions ?? '', provider: old?.provider_id ?? '', model: old?.model ?? '' })
   const main = f.provider || null
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries(); router.back() } catch (e) { setError((e as Error).message); setBusy('') } }
   const body = { name: f.name.trim(), instructions: f.instructions.trim(), providerId: main, model: f.model.trim() || null }

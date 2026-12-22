@@ -13,10 +13,13 @@ import { parseLocal, saveEvent, finishEvent, spending, type Repeat } from './pla
 import { bytes, text, type Phone, type Platform } from './platform'
 import { hashOf, searchRegistry } from './store'
 import { watchVideo } from './video'
+import { makeImage, type Cloudflare } from './image'
 import { closedSite, feedText, pageText, searchWeb, UA, wasSeen, youtubeFeed } from './web'
 
 export type AllowedApp = { id: string; name: string; mode: 'ask' | 'auto' }
 export type RunCtx = {
+  /** Their own free image account, or whether they agreed to the public one. */
+  images: { cf: Cloudflare | null; agreed: boolean }
   apps: AllowedApp[]
   /** Waits until no other task is using the phone. */
   hold: () => Promise<void>
@@ -24,6 +27,8 @@ export type RunCtx = {
   p: Platform; db: Db; uid: () => string; agentId: string; runId: string; canSchedule: boolean
   schedule: (t: { title: string; prompt: string; cron?: string; runAt?: number }) => Promise<void>
   save: (title: string, prompt: string) => Promise<unknown>
+  /** The person's other agents, and how to give them parts of the work. */
+  team?: { names: { name: string; about: string }[]; run: (jobs: { agent: string; job: string }[]) => Promise<string> }
   providers: Provider[]
   /** Text the person or the open web supplied. A page opens only if its address appears here, so a hostile page
       cannot make the agent send private data out inside a made-up address. */
@@ -207,6 +212,8 @@ function folderTools(x: RunCtx): Tool[] {
     { title: 'تحليل لوج', def: def('analyze_log', 'Group the repeated errors of a log file in the folder, with the last lines. Works on very large files: it reads the newest part.', { path: P }), run: async a => logReport(text(await f.read(r.root, inside(str(a, 'path', 500)), 10_000_000))) },
   ]
 }
+/** What a helper agent may use: nothing that needs a yes, or changes the person's plans, because nobody sees its steps. */
+export const helperTools = (installed: Installed[], x: RunCtx) => new Map([...toolset(installed.filter(i => i.source === 'skill'), { ...x, canSchedule: false, apps: [], team: undefined })].filter(([name, z]) => !z.ask && !['add_event', 'finish_event', 'add_expense', 'remember'].includes(name)))
 export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
   const all = [...builtin, ...(x.canSchedule ? [scheduleTool] : []), ...(x.p.phone && x.apps.length ? appTools(x.p.phone, x) : [])]
   for (const i of installed.filter(i => i.source === 'mcp')) for (const t of JSON.parse(i.manifest).tools as McpTool[]) all.push({
@@ -218,6 +225,20 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
       return c.call(t.name, a)
     },
   })
+  all.push({ title: 'رسم صورة', def: def('make_image', 'Create a picture and give it to the user as a file: illustration, logo idea, poster background, product scene, social post. Write the prompt in English and in detail: subject, style, light, colors, composition. Do not ask for written words inside it, they come out wrong. Never sexual content, and never a real person in a scene that did not happen.', {
+    prompt: S('detailed English description'), name: S('short file name without extension'), shape: { type: 'string', enum: ['square', 'wide', 'tall'] } }, ['prompt', 'name']),
+    ...(x.images.cf || x.images.agreed ? {} : { ask: async () => 'صور مجانية من موقع Pollinations العام: وصف الصورة بيتبعت له، والصورة ممكن يشوفها أي حد معاه رابطها. موافقتك بتسري على الصور الجاية كمان' }),
+    run: async a => {
+      const m = await makeImage(x.p, x.images.cf, str(a, 'prompt', 3000), String(a.shape ?? 'square')), name = await saveFile(x.db, x.uid(), `${str(a, 'name', 80).replace(/\.\w+$/, '')}.${m.ext}`, m.data, x.runId)
+      if (!x.images.cf && !x.images.agreed) { await x.db.run("insert into setting (k, v) values ('image_public', '1') on conflict (k) do nothing"); x.images.agreed = true }
+      return `اترسمت واتحفظت باسم ${name} (${m.by})`
+    } })
+  if (x.team?.names.length) all.push({ title: 'توزيع على الوكلاء', web: true, def: def('ask_team', `Give separate parts of a large task to the user's specialist agents. They work at the same time and return their results to you. Put everything an agent needs in its job, because it does not see this conversation. Then check and merge what they bring. Not for small tasks. Agents:\n${x.team.names.map(n => `- ${n.name}: ${n.about}`).join('\n')}`.slice(0, 6000), {
+    jobs: { type: 'array', maxItems: 4, items: { type: 'object', properties: { agent: { type: 'string', enum: x.team.names.map(n => n.name) }, job: S('the full request for this agent') }, required: ['agent', 'job'] } } }), run: async a => {
+    const jobs = (Array.isArray(a.jobs) ? a.jobs as Args[] : []).slice(0, 4).map(j => ({ agent: str(j, 'agent', 80), job: str(j, 'job', 8000) }))
+    if (!jobs.length) throw new Error('اكتب jobs')
+    return x.team!.run(jobs)
+  } })
   all.push(...mailTools(x), ...calendarTools(x), ...folderTools(x))
   if (x.p.health) all.push({ title: 'صحة الجهاز', def: def('device_health', 'Battery, memory, storage and connection of this device, and how the agent itself is doing.', {}), run: async () => {
     const since = Date.now() - 86_400_000, r = await x.db.all("select status, count(*) as n from run where started_at > ? group by status", since), bad = await x.db.all("select t.title, r.error from run r join task t on t.id = r.task_id where r.status = 'failed' and r.started_at > ? order by r.started_at desc limit 5", since)
