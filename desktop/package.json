@@ -1,6 +1,6 @@
 {
   "name": "wakeel-desktop",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Wakeel: a personal agent that runs on this computer",
   "main": "out/main.cjs",
   "scripts": {
