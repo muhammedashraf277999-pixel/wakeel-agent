@@ -7,7 +7,7 @@ if [ "$(id -u)" = 0 ]; then chown postgres "$D"; AS="su postgres -c"; fi
 run() { if [ -n "$AS" ]; then su postgres -c "cd / && $1"; else bash -c "$1"; fi; }
 cleanup() { kill $(jobs -p) 2>/dev/null || true; run "$PG/pg_ctl -D $D/d stop -m immediate" >/dev/null 2>&1 || true; rm -rf "$D"; }
 trap cleanup EXIT
-run "$PG/initdb -D $D/d -A trust >/dev/null 2>&1 && $PG/pg_ctl -w -D $D/d -o '-p 5498 -k $D' -l $D/log start >/dev/null"
+run "$PG/initdb -D $D/d -U postgres -A trust >/dev/null 2>&1 && $PG/pg_ctl -w -D $D/d -o '-p 5498 -k $D' -l $D/log start >/dev/null"
 redis-server --port 6398 --save '' --daemonize no >/dev/null &
 H=127.0.0.1:5498
 psql -h 127.0.0.1 -p 5498 -U postgres -qc 'create database wakeel' -c 'create database iso'
