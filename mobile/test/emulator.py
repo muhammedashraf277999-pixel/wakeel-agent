@@ -64,7 +64,7 @@ def find(label, edit=False, wait=40, scroll=False):
             for t, cls, desc, *b in nodes():
                 if (label in (t, desc) if exact else not edit and label in t) and (not edit or 'EditText' in cls):
                     x1, y1, x2, y2 = map(int, b); return (x1 + x2) // 2, (y1 + y2) // 2
-        if scroll: adb('shell', 'input', 'swipe', '540', '1500', '540', '900', '300')
+        if scroll or time.time() > end - wait * 2 / 3: adb('shell', 'input', 'swipe', '540', '1500', '540', '900', '300')
         time.sleep(1)
     fail(f'not found: {label}')
 def tap(label, **k): x, y = find(label, **k); adb('shell', 'input', 'tap', str(x), str(y)); time.sleep(1.5)
@@ -125,12 +125,12 @@ if not re.search(r'report\.pdf، صفحة [2-9]', native[5]) or '777' not in nat
 if 'Cairo | 17 | 2' not in native[7] or 'chart.png' not in native[7]: print(native[7]); fail('the table was not computed and drawn')
 print('ok  finds a page in a PDF, computes a table and draws it')
 print('ok  device health, sealed code, documents'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
-tap('الملفات'); tap('report.pdf'); time.sleep(4); pdf = adb('exec-out', f'cat /data/data/{APP}/cache/shared/report.pdf', raw=True); shot('share')
+tap('الملفات'); tap('report.pdf', scroll=True); time.sleep(4); pdf = adb('exec-out', f'cat /data/data/{APP}/cache/shared/report.pdf', raw=True); shot('share')
 open('shot-report.pdf', 'wb').write(pdf)
 if b'/ToUnicode' not in pdf: fail('the PDF is a picture, its words cannot be searched')
 if not pdf.startswith(b'%PDF'): fail('the PDF did not come out')
 print('ok  PDF made on the phone', len(pdf)); adb('shell', 'input', 'keyevent', '4'); time.sleep(2)
-tap('المواعيد'); find('موعد جديد'); shot('events'); tap('الإعدادات'); time.sleep(2); shot('settings')
+tap('المواعيد'); shot('events'); find('موعد جديد', scroll=True); tap('الإعدادات'); time.sleep(2); shot('settings')
 if 'app.wakeel.core.Widget' not in adb('shell', 'dumpsys', 'appwidget'): fail('the home screen widget is not offered')
 print('ok  home screen widget is offered')
 tap('المهام')
