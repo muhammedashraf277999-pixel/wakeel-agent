@@ -5,11 +5,12 @@ import type { Db } from './db'
 import { saveFile } from './files'
 import { getJson, mcp, type McpTool, type ToolDef } from './net'
 import { bytes, text, type Platform } from './platform'
-import { hashOf } from './store'
+import { hashOf, searchRegistry } from './store'
 
 export type RunCtx = {
   p: Platform; db: Db; uid: () => string; agentId: string; runId: string; canSchedule: boolean
   schedule: (t: { title: string; prompt: string; cron?: string; runAt?: number }) => Promise<void>
+  save: (title: string, prompt: string) => Promise<unknown>
   /** Text the person or the open web supplied. A page opens only if its address appears here, so a hostile page
       cannot make the agent send private data out inside a made-up address. */
   seen: string[]
@@ -75,6 +76,14 @@ const builtin: Tool[] = [
     return 'تم الحفظ'
   } },
 ]
+builtin.push(
+  { title: 'البحث عن أداة', def: def('find_tool', 'Search the tool store when no available tool can do the job. Report the best matches; only the user can install them, from the Tools screen.', { query: S('one or two English words') }), run: async (a, x) =>
+    (await searchRegistry(x.p, str(a, 'query', 100))).slice(0, 8).map(r => `${r.title} (${r.ref}): ${r.description.slice(0, 200)}`).join('\n') || 'لا توجد أداة مناسبة' },
+  { title: 'حفظ مهمة ثابتة', def: def('save_task', "Add a task to the user's saved list, only when the user asks to keep it for reuse.", { title: S('short title'), instructions: S('what to do each time') }), run: async (a, x) => {
+    await x.save(str(a, 'title', 200), str(a, 'instructions'))
+    return 'تم الحفظ في القائمة'
+  } },
+)
 const scheduleTool: Tool = {
   title: 'جدولة مهمة', def: def('schedule_task', 'Create a reminder or future task. Use run_at for one time, or cron (5 fields) for repeating.', {
     title: S('short title'), instructions: S('what to do when the time comes'), run_at: S('local time, YYYY-MM-DDTHH:mm'), cron: S('e.g. 0 8 * * * for every day at 08:00') }, ['title', 'instructions']),

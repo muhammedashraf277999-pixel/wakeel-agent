@@ -9,9 +9,9 @@ import { askForPermissions, backgroundOn, hasBackground, unrestricted } from '..
 import { cronText, getLang, t, when } from '../../lib/i18n'
 
 type Task = { id: string; title: string; status: string; cron: string | null; next_run_at: number | null; last_run_at: number | null; agent: string }
-const open = ['queued', 'running', 'waiting_approval', 'waiting_network'], ended = ['done', 'failed', 'cancelled']
+const open = ['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota'], ended = ['done', 'failed', 'cancelled']
 let kept: 'all' | 'open' | 'scheduled' | 'done' = 'all' // keeps the filter when the screen is opened again
-const icons: Record<string, IconName> = { queued: 'hourglass-outline', running: 'flash', waiting_approval: 'hand-left', waiting_network: 'cloud-offline-outline', scheduled: 'calendar', done: 'checkmark', failed: 'alert', cancelled: 'stop' }
+const icons: Record<string, IconName> = { queued: 'hourglass-outline', running: 'flash', waiting_approval: 'hand-left', waiting_network: 'cloud-offline-outline', waiting_quota: 'battery-charging-outline', scheduled: 'calendar', done: 'checkmark', failed: 'alert', cancelled: 'stop' }
 const ideas = (): { icon: IconName; label: string; prompt: string; mode: 'now' | 'daily' }[] => [
   { icon: 'newspaper-outline', label: t('ملخص أخبار كل يوم', 'Daily news brief'), prompt: t('لخصلي أهم 5 أخبار في التكنولوجيا النهارده، ومع كل خبر رابطه', 'Summarize today\u2019s top 5 tech stories, each with its link'), mode: 'daily' },
   { icon: 'pricetags-outline', label: t('مقارنة أسعار', 'Compare prices'), prompt: t('قارن أسعار ومواصفات: ', 'Compare prices and specs of: '), mode: 'now' },
@@ -29,6 +29,19 @@ function KeepAwake() {
     return () => s.remove()
   }, []))
   return show ? <Card label={t('خليه شغال والموبايل نايم', 'Keep it working while the phone sleeps')} onPress={askForPermissions} style={{ borderColor: c.accent }}><Row><Icon name="moon" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('خليه شغال والموبايل نايم', 'Keep it working while the phone sleeps')}</T></Row><T dim>{t('اضغط ووافق على الإشعارات وعلى التشغيل من غير قيود البطارية.', 'Tap, then allow notifications and unrestricted battery use.')}</T></Card> : null
+}
+
+/** The person's fixed list: one press runs a task again. */
+function Saved() {
+  const c = useColors(), client = useQueryClient(), list = useApi<{ id: string; title: string }[]>('/saved').data ?? []
+  const [busy, setBusy] = useState(''), [error, setError] = useState('')
+  const run = async (saved?: string) => { setBusy(saved ?? 'all'); setError(''); try { await api('POST', '/saved/run', { id: uuidv7(), ...(saved ? { saved } : {}) }); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  return <Card style={{ gap: 12 }}><Row><Icon name="bookmark" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('قائمتي الثابتة', 'My list')}</T>
+      <Press accessibilityRole="button" accessibilityLabel={t('تعديل القائمة', 'Edit list')} onPress={() => router.push('/saved')} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><T size={14} w={500} color={c.accent}>{list.length ? t('تعديل', 'Edit') : t('أضف مهمة', 'Add a task')}</T></Press></Row>
+    {list.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{[...list, ...(list.length > 1 ? [{ id: 'all', title: t('شغّل الكل', 'Run all') }] : [])].map(x => <Press key={x.id} accessibilityRole="button" accessibilityLabel={`${t('شغّل', 'Run')} ${x.title}`} disabled={!!busy} onPress={() => run(x.id === 'all' ? undefined : x.id)}
+      style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, borderRadius: 22, backgroundColor: x.id === 'all' ? c.accent : c.soft, opacity: busy && busy !== x.id ? 0.5 : 1 }}><Icon name={x.id === 'all' ? 'play-forward' : 'play'} size={15} color={x.id === 'all' ? c.onAccent : c.accent} /><T size={14} w={500} lines={1} color={x.id === 'all' ? c.onAccent : c.accent} style={{ maxWidth: 220 }}>{x.title}</T></Press>)}</View>
+      : <T size={14} dim>{t('مهام بتكررها؟ احفظها مرة وشغّلها بضغطة.', 'Tasks you repeat? Save them once and run them with a press.')}</T>}
+    {error ? <Note bad text={error} /> : null}</Card>
 }
 
 /** The first thing on screen: say what you want and send. */
@@ -73,6 +86,7 @@ export default function Tasks() {
     action={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: offline ? c.warn : c.accent2 }} /><T size={13} dim>{offline ? t('مستني الإنترنت', 'Waiting for internet') : t('شغال', 'Working')}</T></View>}>
     <Composer name={me.data?.name?.split(' ')[0]} onSent={() => { client.invalidateQueries() }} />
     {me.data && !me.data.ready ? <Card onPress={() => router.push('/provider')} style={{ borderColor: c.accent }}><Row><Icon name="link" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('اربط النموذج الأول', 'Connect a model first')}</T></Row><T dim>{t('مفتاح مجاني من Gemini أو Groq أو FreeLLMAPI، والتطبيق جاهز.', 'A free key from Gemini, Groq or FreeLLMAPI is all it needs.')}</T></Card> : null}
+    <Saved />
     {hasBackground && me.data?.ready ? <KeepAwake /> : null}
     {needs.length ? <Card onPress={() => router.push(`/task/${needs[0].id}`)} style={{ backgroundColor: c.warnSoft, borderColor: c.warn }}><Row><Icon name="hand-left" color={c.warn} /><T w={500} color={c.warn} style={{ flex: 1 }}>{needs.length === 1 ? t('مهمة مستنية موافقتك', 'One task needs your OK') : t(`${needs.length} مهام مستنية موافقتك`, `${needs.length} tasks need your OK`)}</T></Row></Card> : null}
     {!q.isLoading && !all.length ? <><T w={700}>{t('ابدأ بفكرة', 'Start with an idea')}</T>

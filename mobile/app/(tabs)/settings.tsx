@@ -9,7 +9,7 @@ import { t, setLang, setTheme, useLang, useTheme } from '../../lib/i18n'
 export default function Settings() {
   const c = useColors(), lang = useLang(), theme = useTheme()
   const me = useApi<{ name: string; search: boolean; telegram: { token: boolean; linked: boolean } }>('/me', 5_000)
-  const providers = useApi<{ id: string; name: string; model: string }[]>('/providers')
+  const providers = useApi<{ id: string; name: string; model: string; auto: number }[]>('/providers')
   const agents = useApi<{ id: string; name: string; instructions: string }[]>('/agents')
   const memories = useApi<{ id: string; text: string }[]>('/memories')
   const [error, setError] = useState(''), [busy, setBusy] = useState(''), [token, setToken] = useState(''), [key, setKey] = useState('')
@@ -26,9 +26,10 @@ export default function Settings() {
         <Button kind="soft" icon="open-outline" title={t('افتح BotFather', 'Open BotFather')} onPress={() => { Linking.openURL('https://t.me/BotFather') }} />
         <Field ltr secureTextEntry autoCapitalize="none" label={t('توكن البوت', 'Bot token')} placeholder={tg.token ? '••••••••' : '123456:ABC...'} value={token} onChangeText={setToken} />
         <Button icon="paper-plane-outline" busy={busy === 'tg'} disabled={!tg.token && !token.trim()} title={t('اربط تيليجرام', 'Link Telegram')} onPress={() => act('tg', async () => { const { url } = await api('POST', '/telegram', token.trim() ? { token: token.trim() } : {}); setToken(''); await Linking.openURL(url) })} /></>}</Card>
-    <T w={700}>{t('النموذج', 'Model')}</T>
-    {providers.data?.map(p => line(p.name, p.model, () => router.push({ pathname: '/provider', params: { id: p.id } }), p.id))}
-    <Button kind="soft" icon="add" title={t('إضافة مزود', 'Add provider')} onPress={() => router.push('/provider')} />
+    <T w={700}>{t('مفاتيح النماذج', 'Model keys')}</T>
+    <T size={13} dim>{t('أضف أكتر من مفتاح: الوكيل بيختار النموذج الأنسب لكل مهمة، ولما حصة تخلص بيكمل بالباقي.', 'Add several keys: the agent picks the best model for each task and moves on when a quota ends.')}</T>
+    {providers.data?.map(p => line(p.name, p.auto ? t('بيختار النموذج حسب المهمة', 'Picks the model by task') : p.model, () => router.push({ pathname: '/provider', params: { id: p.id } }), p.id))}
+    <Button kind="soft" icon="add" title={t('إضافة مفتاح', 'Add key')} onPress={() => router.push('/provider')} />
     <T w={700}>{t('بحث الويب', 'Web search')}</T>
     <Card style={{ gap: 12 }}><T dim>{me.data?.search ? t('شغال بمفتاح Tavily.', 'Using your Tavily key.') : t('شغال ببحث مجاني ممكن يقف أحياناً. مفتاح Tavily المجاني أثبت.', 'Using a free search that can stop at times. A free Tavily key is steadier.')}</T>
       {me.data?.search ? <Button kind="bad" busy={busy === 'key'} title={t('امسح المفتاح', 'Remove key')} onPress={() => act('key', async () => { await api('POST', '/search-key', { key: '' }); await me.refetch() })} />

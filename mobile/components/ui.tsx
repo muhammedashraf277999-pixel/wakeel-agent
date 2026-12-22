@@ -74,7 +74,7 @@ export function Chips<V extends string | number>({ items, value, onChange }: { i
 }
 export function Badge({ status }: { status: string }) {
   const c = useColors()
-  const [bg, fg] = ['failed', 'cancelled'].includes(status) ? [c.badSoft, c.bad] : ['waiting_approval', 'waiting_network'].includes(status) ? [c.warnSoft, c.warn] : [c.soft, c.accent]
+  const [bg, fg] = ['failed', 'cancelled'].includes(status) ? [c.badSoft, c.bad] : ['waiting_approval', 'waiting_network', 'waiting_quota'].includes(status) ? [c.warnSoft, c.warn] : [c.soft, c.accent]
   return <View style={{ backgroundColor: bg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 1 }}><T size={12} w={500} color={fg}>{statusText(status)}</T></View>
 }
 export function Note({ text, bad }: { text: string; bad?: boolean }) {

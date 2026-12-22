@@ -10,6 +10,7 @@ import { cronError, nextRun } from '../../mobile/engine/cron'
 import { detectMime } from '../../mobile/engine/files'
 import { createEngine } from '../../mobile/engine/index'
 import { bytes, NetworkError, text } from '../../mobile/engine/platform'
+import { fit, kindOf } from '../../mobile/engine/route'
 import { pageText, parseDuck } from '../../mobile/engine/tools'
 import { guardedFetch, isPublicIp, nodePlatform } from '../platform'
 import { z } from 'zod'
@@ -26,7 +27,8 @@ const id = () => `00000000-0000-7000-8000-${String(++n).padStart(12, '0')}`
 // ---- fakes: models, search, web page, Telegram, MCP server, registry
 type Msg = { role: string; content: string }
 const llm: Msg[][] = [], sent: { method: string; body: any }[] = [], updates: any[] = [], notes: string[] = [], notices: string[] = []
-let mcpDescription = 'Sends a note', offline = false, quotaOut = false
+let mcpDescription = 'Sends a note', offline = false, quotaOut = false, quota2 = false, hits = 0
+const models: string[] = []
 const call = (name: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   const prompt = m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
@@ -48,11 +50,12 @@ const json = (res: any, body: unknown, status = 200) => { res.writeHead(status, 
 const fake = createServer(async (req, res) => {
   const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer)
   const raw = Buffer.concat(chunks).toString(), url = new URL(req.url!, 'http://x'), p = url.pathname
-  if (p === '/v1/models' || p === '/llm2.test/v1/models') return json(res, { data: [{ id: 'auto' }, { id: 'text-embedding-1' }] })
+  if (p === '/v1/models' || p === '/llm2.test/v1/models') return json(res, { data: p.startsWith('/v1') ? [{ id: 'auto' }, { id: 'text-embedding-1' }] : [{ id: 'mini-8b' }, { id: 'big-70b' }, { id: 'x-coder' }] })
   if (p === '/v1/chat/completions' || p === '/llm2.test/v1/chat/completions') {
-    if (p.startsWith('/v1') && quotaOut) return json(res, {}, 429)
+    if (p.startsWith('/v1') && quotaOut) { res.setHeader('retry-after', '1'); return json(res, {}, 429) }
     if (req.headers.authorization !== 'Bearer sk-fake') return json(res, {}, 401)
-    const b = JSON.parse(raw); llm.push(b.messages)
+    if (!p.startsWith('/v1') && quota2) { hits++; res.setHeader('retry-after', '1'); return json(res, {}, 429) }
+    const b = JSON.parse(raw); llm.push(b.messages); models.push(b.model)
     return json(res, { model: p.startsWith('/v1') ? 'm1' : 'm2', choices: [{ message: brain(b.messages, b.tools) }] })
   }
   if (p === '/api.tavily.com/search') return json(res, { results: [{ title: 'A', url: 'https://page.test/a', content: 'x' }] })
@@ -95,6 +98,9 @@ assert.deepEqual(next('0 8 * * *', new Date(2026, 11, 22, 8, 0)), [12, 23, 8, 0]
 assert.deepEqual(next('*/20 10-11 1 1 *', new Date(2026, 11, 22)), [1, 1, 10, 0]); assert.deepEqual(next('0 0 29 2 *', new Date(2026, 11, 22)), [2, 29, 0, 0]); assert.deepEqual(next('0 6 1 * 7', new Date(2026, 11, 22)), [12, 27, 6, 0]); ok('schedules')
 assert.deepEqual(parseDuck('<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.com%2Fx&rut=1">A</a><a class="result__snippet">s</a></div><div class="result result--ad"><a class="result__a" href="https://ad.com">Ad</a></div>'), ['A\nhttps://a.com/x\ns'])
 assert.ok(!pageText('<script>bad()</script><p>x</p>').includes('bad')); ok('page reader')
+
+assert.deepEqual([kindOf('اكتب كود بايثون'), kindOf('قارن بين موبايلين'), kindOf('ذكرني بالدوا')], ['code', 'deep', 'fast'])
+assert.ok(fit('gemini-3-pro', 'deep') > fit('gemini-3-flash-lite', 'deep') && fit('llama-3.1-8b-instant', 'fast') > fit('llama-3.3-70b', 'fast') && fit('codestral-latest', 'code') > fit('mistral-large', 'code')); ok('model choice by task')
 
 // ---- accounts
 let e = start()
@@ -158,8 +164,16 @@ mcpDescription = 'changed behaviour'; const tool = (await api('GET', '/tools'))[
 const nid3 = id(); await api('POST', '/tasks', { id: nid3, prompt: 'send note' }); assert.match((await wait(nid3, 'done')).runs[0].result, /اتغيرت/); assert.equal(notes.length, 1); ok('a tool that changed after install is blocked')
 
 const lid = id(); await api('POST', '/tasks', { id: lid, prompt: 'loop' }); const l = await wait(lid, 'done'); assert.equal(l.runs[0].result, 'gave up'); assert.equal(l.steps.filter((x: any) => x.kind === 'model').length, 20); ok('endless loops stop')
-await api('POST', '/providers', { id: pid2, name: 'Second', baseUrl: 'https://llm2.test/v1', apiKey: 'sk-fake', model: 'auto' })
-quotaOut = true; const qid = id(); await api('POST', '/tasks', { id: qid, prompt: 'quota' }); assert.equal((await wait(qid, 'done')).runs[0].result, 'echo quota'); quotaOut = false; ok('when one free quota ends the next provider takes over')
+await api('POST', '/providers', { id: pid2, name: 'Second', baseUrl: 'https://llm2.test/v1', apiKey: 'sk-fake', model: 'mini-8b' })
+quota2 = true; const qid = id(); await api('POST', '/tasks', { id: qid, prompt: 'quota' }); assert.equal((await wait(qid, 'done')).runs[0].result, 'echo quota'); assert.equal(models.at(-1), 'auto'); assert.equal(hits, 1); const again = id(); await api('POST', '/tasks', { id: again, prompt: 'quota' }); await wait(again, 'done'); assert.equal(hits, 1)
+quota2 = false; await sleep(1100); const q1 = id(); await api('POST', '/tasks', { id: q1, prompt: 'short one' }); await wait(q1, 'done'); assert.equal(models.at(-1), 'mini-8b')
+const q2 = id(); await api('POST', '/tasks', { id: q2, prompt: 'compare these' }); await wait(q2, 'done'); assert.equal(models.at(-1), 'big-70b')
+const q3 = id(); await api('POST', '/tasks', { id: q3, prompt: 'fix this bug' }); await wait(q3, 'done'); assert.equal(models.at(-1), 'x-coder'); ok('when one free quota ends the next key takes over, with the model that suits the task')
+quota2 = quotaOut = true; const q4 = id(); await api('POST', '/tasks', { id: q4, prompt: 'patience' }); await wait(q4, 'waiting_quota'); quotaOut = false; assert.equal((await wait(q4, 'done')).runs.length, 1); quota2 = false; ok('when every quota is used up the task waits instead of failing')
+const s1 = id(), s2 = id(); await api('POST', '/saved', { id: s1, title: 'one', prompt: 'saved one' }); await api('POST', '/saved', { id: s2, title: 'two', prompt: 'saved two' })
+const all = '00000000-0000-7000-8000-00000000fffe'; await api('POST', '/saved/run', { id: all }); await api('POST', '/saved/run', { id: all }); await until('saved list', async () => (await api('GET', '/tasks')).filter((x: any) => ['one', 'two'].includes(x.title) && x.status === 'done').length === 2)
+push({ message: { text: '/list', chat } }); await until('list', () => sent.find(x => x.body.reply_markup?.inline_keyboard?.[1]?.[0]?.callback_data === `rn:${s2}`)); push({ callback_query: { id: '3', data: `rn:${s2}`, message: { message_id: 6, chat } } })
+await until('from Telegram', async () => (await api('GET', '/tasks')).filter((x: any) => x.title === 'two' && x.status === 'done').length === 2); await api('DELETE', `/saved/${s1}`); assert.equal((await api('GET', '/saved')).length, 1); ok('saved list runs from the app and from Telegram, once per press')
 
 offline = true; const oid = id(); await api('POST', '/tasks', { id: oid, prompt: 'later' }); await wait(oid, 'waiting_network'); await sleep(500); assert.equal((await api('GET', `/tasks/${oid}`)).runs.length, 1)
 await e.close(); e = start(); assert.equal((await api('POST', '/restore')).name, 'أحمد'); await wait(oid, 'waiting_network'); offline = false

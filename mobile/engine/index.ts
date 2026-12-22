@@ -3,8 +3,9 @@ import { accounts, type Opened } from './accounts'
 import { cronError, nextRun, nowText } from './cron'
 import { wrap, type Db, type Q } from './db'
 import { MAX_FILE, saveFile } from './files'
-import { chat, isAllowedProvider, listModels, type Message, type Provider, type ToolCall } from './net'
+import { chat, isAllowedProvider, listModels, type Message, type ToolCall } from './net'
 import { ApiError, bytes, errorText, hex, NetworkError, text, type Platform, type Row } from './platform'
+import { createRouter, kindOf, QuotaError, type Source } from './route'
 import { inspect, listSkills, searchRegistry, source } from './store'
 import { toolset, type Installed, type RunCtx, type Tool } from './tools'
 
@@ -17,13 +18,15 @@ const task = z.object({
   runAt: z.number().int().positive().optional(), cron: z.string().max(100).optional(), telegram: z.boolean().default(true),
 }).strict()
 const id36 = z.string().regex(/^[0-9a-f-]{36}$/)
-const provider = z.object({ id: id36, name: z.string().trim().min(1).max(80), baseUrl: z.string().trim().max(300).refine(isAllowedProvider, 'https'), apiKey: z.string().trim().max(500).optional(), model: z.string().trim().min(1).max(200) }).strict()
+const provider = z.object({ id: id36, name: z.string().trim().min(1).max(80), baseUrl: z.string().trim().max(300).refine(isAllowedProvider, 'https'), apiKey: z.string().trim().max(500).optional(), model: z.string().trim().min(1).max(200), auto: z.boolean().default(true) }).strict()
+const savedBody = z.object({ id: id36, title: z.string().trim().min(1).max(200), prompt: z.string().trim().min(1).max(20_000) }).strict()
 const agentBody = z.object({ id: id36, name: z.string().trim().min(1).max(80), instructions: z.string().trim().min(1).max(10_000), providerId: z.string().max(60).nullish(), model: z.string().trim().max(200).nullish() }).strict()
 const password = z.string().min(1).max(200)
 
 /** The whole server, running inside the app. `call` answers the same requests a remote server would. */
 export function createEngine(p: Platform, opt: { tick?: number; pause?: number; retryNet?: number; telegram?: string } = {}) {
   const acc = accounts(p), TG = opt.telegram ?? 'https://api.telegram.org'
+  const router = createRouter(p, opt.pause)
   let s: Session | null = null
   let opening: Promise<unknown> = Promise.resolve()
 
@@ -48,7 +51,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     const db = await wrap(await p.openDb(`user-${me.id}.db`, me.key))
     // A tool that was mid-flight when the app was killed may already have acted, so it is not repeated.
     await db.run("update step set status = 'failed', output = 'انقطع التنفيذ ولا نعرف هل تمت العملية. لا تكررها قبل التحقق.' where status = 'running'")
-    await db.run("update task set status = 'queued' where status in ('running','waiting_network')")
+    await db.run("update task set status = 'queued' where status in ('running','waiting_network','waiting_quota')")
     if (how !== 'restore') await audit(db, how)
     const mine: Session = s = { me, db, live: true, busy: new Set() }
     loop(mine, opt.tick ?? 1000, () => work(mine)); loop(mine, opt.tick ?? 1000, () => deliver(mine)); loop(mine, 50, () => poll(mine))
@@ -80,6 +83,18 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     if (n) await audit(q, 'task_created')
     return { id: t.id, created: !!n }
   }
+  async function saveTask(q: Q, id: string, title: string, prompt: string) {
+    if ((await q.one<{ n: number }>('select count(*) as n from saved'))!.n >= 100) throw new ApiError(409, 'القائمة وصلت لـ 100 مهمة')
+    await q.run('insert into saved (id, title, prompt, pos) values (?,?,?,(select coalesce(max(pos),0)+1 from saved)) on conflict (id) do update set title = excluded.title, prompt = excluded.prompt', id, title, prompt)
+    await audit(q, 'saved_task')
+  }
+  /** `ids` come from the caller, one per started task, so a repeated request starts nothing twice. */
+  async function runSaved(q: Q, saved: string | null, ids: (n: number) => string) {
+    const list = await q.all<{ title: string; prompt: string }>('select title, prompt from saved where ? is null or id = ? order by pos', saved, saved)
+    if (!list.length) throw new ApiError(404, 'القائمة فاضية')
+    for (const [n, x] of list.entries()) await createTask(q, { id: ids(n), title: x.title, prompt: x.prompt, telegram: true })
+    return { started: list.length }
+  }
   async function decide(q: Q, stepId: string, yes: boolean) {
     const st = found(await q.one('select st.id, r.id as run_id, r.task_id from step st join run r on r.id = st.run_id where st.id = ?', stepId))
     if (!await q.run("update step set status = ? where id = ? and status = 'waiting_approval'", yes ? 'approved' : 'rejected', stepId)) throw new ApiError(409, 'اترد على الطلب ده قبل كده')
@@ -88,7 +103,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   }
   async function work(x: Session) {
     if (x.busy.size >= 2) return
-    const due = await x.db.all<{ id: string }>("select id from task where status in ('queued','scheduled','waiting_network') and next_run_at <= ? order by next_run_at limit 5", Date.now())
+    const due = await x.db.all<{ id: string }>("select id from task where status in ('queued','scheduled','waiting_network','waiting_quota') and next_run_at <= ? order by next_run_at limit 5", Date.now())
     for (const { id } of due) if (x.busy.size < 2 && !x.busy.has(id)) {
       x.busy.add(id)
       execute(x, id).catch(() => {}).finally(() => x.busy.delete(id))
@@ -103,25 +118,31 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   async function execute(x: Session, taskId: string) {
     const { db } = x
     const got = await db.tx(async q => {
-      const t = await q.one("select * from task where id = ? and status in ('queued','scheduled','waiting_network')", taskId)
+      const t = await q.one("select * from task where id = ? and status in ('queued','scheduled','waiting_network','waiting_quota')", taskId)
       if (!t) return null
       await q.run("update task set status = 'running', updated_at = ? where id = ?", Date.now(), taskId)
       await q.run("insert into run (id, task_id, scheduled_for, status, started_at) values (?,?,?,'running',?) on conflict (task_id, scheduled_for) do update set status = 'running'", uid(), taskId, t.next_run_at, Date.now())
       const run = (await q.one('select * from run where task_id = ? and scheduled_for = ?', taskId, t.next_run_at))!
       const agent = (await q.one('select * from agent where id = ?', t.agent_id))!
-      const rows = await q.all('select * from provider order by id = ? desc, pos', agent.provider_id)
-      const providers: Provider[] = rows.map(r => ({ name: r.name, base_url: r.base_url, api_key: r.api_key, model: (r.id === agent.provider_id && agent.model) || r.model }))
+      const rows = await q.all('select * from provider order by pos')
+      // A model fixed on the agent goes first; everything else is chosen by what the task needs.
+      const providers: Source[] = rows.map(r => ({ id: r.id, name: r.name, base_url: r.base_url, api_key: r.api_key, model: r.model, models: JSON.parse(r.models), auto: !!r.auto }))
+      const own = agent.provider_id && providers.find(r => r.id === agent.provider_id)
+      if (own && agent.model) Object.assign(own, { model: agent.model, auto: false })
       const installed = await q.all<Installed>("select * from tool where mode <> 'deny' order by id")
       const memories = await q.all('select body from memory where agent_id = ? order by id', agent.id)
       const recent = t.cron ? [] : await q.all("select t.title, r.result from run r join task t on t.id = r.task_id where r.status = 'done' and t.agent_id = ? and r.finished_at > ? order by r.finished_at desc limit 3", agent.id, Date.now() - 86_400_000)
       return { t, run, agent, providers, installed, memories, recent }
     })
     if (!got) return
-    const { t, run, agent } = got
+    const { t, run, agent } = got, kind = kindOf(t.prompt)
+    const own = got.providers.find(r => r.id === agent.provider_id)
+    let lane: string | null = own ? `${own.id}|${own.model}` : null
     const load = (q: Q) => q.all<Step>('select * from step where run_id = ? order by seq', run.id)
     let steps = await load(db)
     const ctx: RunCtx = { p, db, uid, agentId: agent.id, runId: run.id, canSchedule: !t.by_run && !t.cron, seen: [t.prompt],
-      schedule: async n => void await db.tx(q => createTask(q, { id: uid(), title: n.title, prompt: n.prompt, cron: n.cron, runAt: n.runAt, agentId: agent.id, telegram: !!t.telegram }, run.id)) }
+      schedule: async n => void await db.tx(q => createTask(q, { id: uid(), title: n.title, prompt: n.prompt, cron: n.cron, runAt: n.runAt, agentId: agent.id, telegram: !!t.telegram }, run.id)),
+      save: (title, prompt) => saveTask(db, uid(), title, prompt) }
     const tools = toolset(got.installed, ctx)
     const nameOf = (st: Step) => JSON.parse(st.input!).name as string
     for (const st of steps) if (st.kind === 'tool' && st.status === 'done' && tools.get(nameOf(st))?.web) ctx.seen.push(st.output!)
@@ -173,7 +194,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         const last = steps.filter(st => st.kind === 'model').length >= agent.max_steps
         const messages = transcript(system, t.prompt, steps)
         if (last) messages.push({ role: 'user', content: 'انتهى عدد الخطوات المسموح. اكتب أفضل نتيجة نهائية مما وصلت إليه.' })
-        const r = await chat(p, got.providers, messages, last ? [] : [...tools.values()].map(z => z.def), opt.pause)
+        const r = await router.chat(got.providers, kind, lane, messages, last ? [] : [...tools.values()].map(z => z.def))
+        lane = r.key
         const calls: ToolCall[] = last ? [] : (r.message.tool_calls ?? []).slice(0, 10)
         if (!calls.length) return await finish('done', r.message.content ?? 'لم يكتب النموذج نتيجة.')
         steps = await save(async q => {
@@ -190,12 +212,12 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     } catch (e) {
       if (!x.live) return
       if (e instanceof Stopped) return void await db.run("update run set status = 'cancelled', finished_at = ? where id = ? and status in ('running','waiting_approval')", Date.now(), run.id)
-      if (e instanceof NetworkError) { // keeps its place and continues from the last finished step
+      if (e instanceof NetworkError || e instanceof QuotaError) { // keeps its place and continues from the last finished step
         await save(async q => {
           await q.run('update run set tries = tries + 1 where id = ?', run.id)
-          await q.run("update task set status = 'waiting_network', updated_at = ? where id = ?", Date.now(), taskId)
+          await q.run("update task set status = ?, updated_at = ? where id = ?", e instanceof QuotaError ? 'waiting_quota' : 'waiting_network', Date.now(), taskId)
         }).catch(() => {})
-        return sleep(opt.retryNet ?? 20_000) as Promise<void> // still marked busy, so it is not picked up before this
+        return sleep(e instanceof QuotaError ? e.wait : opt.retryNet ?? 20_000) as Promise<void> // still marked busy, so it is not picked up before this
       }
       await finish('failed', errorText(e)).catch(() => {})
     }
@@ -255,6 +277,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       await put(x.db, 'tg_offset', String(u.update_id + 1))
     }
   }
+  // The same update handled twice gives the same id, so its task is created once.
+  const fromUpdate = (update: number, chat: number) => { const n = update.toString(16).padStart(12, '0').slice(-12), c = Math.abs(chat).toString(16).padStart(12, '0').slice(-12); return `00000000-${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}-${n}` }
   async function onUpdate(x: Session, token: string, u: Row) {
     const cb = u.callback_query, chat = (u.message ?? cb?.message)?.chat
     if (chat?.type !== 'private') return
@@ -268,16 +292,23 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     }
     if (chatId !== await setting(x.db, 'tg_chat')) return say(token, chatId, 'البوت ده خاص.')
     if (cb) {
+      const again = String(cb.data).match(/^rn:([0-9a-f-]{36})$/)?.[1]
+      if (again) {
+        await x.db.tx(q => runSaved(q, again, () => fromUpdate(u.update_id, chat.id)))
+        return tg(token, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'بدأت ✅' }).catch(() => {})
+      }
       const m = String(cb.data).match(/^(ap|no):([0-9a-f-]{36})$/)
       try { if (m) { await x.db.tx(q => decide(q, m[2], m[1] === 'ap')); await tg(token, 'editMessageReplyMarkup', { chat_id: chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [[{ text: m[1] === 'ap' ? 'تمت الموافقة ✅' : 'تم الرفض ❌', callback_data: 'x' }]] } }) } } finally { await tg(token, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {}) }
       return
     }
     if (!msg) return say(token, chatId, 'ابعتلي المهمة مكتوبة.')
-    if (msg === '/start' || msg === '/help') return say(token, chatId, 'اكتب المهمة عادي وهنفذها، مثلاً: "كل يوم الساعة 8 الصبح ابعتلي ملخص أخبار التكنولوجيا".\n/tasks يعرض مهامك المفتوحة.')
+    if (msg === '/start' || msg === '/help') return say(token, chatId, 'اكتب المهمة عادي وهنفذها، مثلاً: "كل يوم الساعة 8 الصبح ابعتلي ملخص أخبار التكنولوجيا".\n/tasks يعرض مهامك المفتوحة، و/list يعرض قائمتك الثابتة.')
+    if (msg === '/list') {
+      const list = await x.db.all('select id, title from saved order by pos limit 50')
+      return say(token, chatId, list.length ? 'قائمتك الثابتة. اضغط على المهمة لتشغيلها:' : 'القائمة فاضية. اكتبلي "احفظ في قائمتي: ..." أو أضفها من التطبيق.', list.length ? { reply_markup: { inline_keyboard: list.map(r => [{ text: String(r.title).slice(0, 60), callback_data: `rn:${r.id}` }]) } } : {})
+    }
     if (msg === '/tasks') return say(token, chatId, (await x.db.all("select title from task where status not in ('done','failed','cancelled') order by next_run_at limit 30")).map(r => `• ${r.title}`).join('\n') || 'مفيش مهام مفتوحة.')
-    // The same update handled twice gives the same id, so the task is created once.
-    const n = u.update_id.toString(16).padStart(12, '0').slice(-12), c = Math.abs(chat.id).toString(16).padStart(12, '0').slice(-12)
-    await x.db.tx(q => createTask(q, { id: `00000000-${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}-${n}`, prompt: msg.slice(0, 20_000), telegram: true }))
+    await x.db.tx(q => createTask(q, { id: fromUpdate(u.update_id, chat.id), prompt: msg.slice(0, 20_000), telegram: true }))
     await tg(token, 'sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {})
   }
 
@@ -315,25 +346,31 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         await q.run("update task set status = 'cancelled', next_run_at = null, updated_at = ? where id = ?", Date.now(), m[1])
         await q.run("update run set status = 'cancelled', finished_at = ? where task_id = ? and status in ('running','waiting_approval')", Date.now(), m[1])
       } else {
-        if (['running', 'waiting_approval', 'waiting_network'].includes(t.status)) throw new ApiError(409, 'المهمة شغالة بالفعل')
+        if (['running', 'waiting_approval', 'waiting_network', 'waiting_quota'].includes(t.status)) throw new ApiError(409, 'المهمة شغالة بالفعل')
         await q.run("update task set status = 'queued', next_run_at = ?, updated_at = ? where id = ?", Date.now(), Date.now(), m[1])
       }
       await audit(q, `task_${b.action}`)
     }))],
     ['DELETE', new RegExp(`^/tasks/${ID}$`), on(none, (_b, m, { db }) => db.tx(async q => { if (!await q.run('delete from task where id = ?', m[1])) throw new ApiError(404, 'غير موجود'); await audit(q, 'task_deleted') }))],
     ['POST', new RegExp(`^/steps/${ID}$`), on(z.object({ approve: z.boolean() }).strict(), (b, m, { db }) => db.tx(q => decide(q, m[1], b.approve)))],
+    ['GET', /^\/saved$/, async (_b, _m, { db }) => db.all('select id, title, prompt from saved order by pos')],
+    ['POST', /^\/saved$/, on(savedBody, (b, _m, { db }) => db.tx(q => saveTask(q, b.id, b.title, b.prompt)))],
+    ['DELETE', new RegExp(`^/saved/${ID}$`), on(none, async (_b, m, { db }) => { if (!await db.run('delete from saved where id = ?', m[1])) throw new ApiError(404, 'غير موجود') })],
+    ['POST', /^\/saved\/run$/, on(z.object({ id: id36, saved: id36.optional() }).strict(), (b, _m, { db }) => db.tx(q => runSaved(q, b.saved ?? null, n => b.id.slice(0, -4) + ((parseInt(b.id.slice(-4), 16) + n) % 65536).toString(16).padStart(4, '0'))))],
     ['GET', /^\/files$/, async (_b, _m, { db }) => db.all('select id, name, mime, size, created_at from file order by created_at desc limit 200')],
     ['POST', /^\/files$/, on(z.object({ name: z.string().min(1).max(300), data: z.instanceof(Uint8Array).refine(d => d.length <= MAX_FILE, 'الحد الأقصى 10 ميجا') }).strict(), async (b, _m, { db }) => { const id = uid(), name = await saveFile(db, id, b.name, b.data); await audit(db, 'file_uploaded'); return { id, name } })],
     ['GET', new RegExp(`^/files/${ID}$`), async (_b, m, { db }) => { const f = found(await db.one('select name, mime, data from file where id = ?', m[1])); await audit(db, 'file_downloaded'); return f }],
     ['DELETE', new RegExp(`^/files/${ID}$`), on(none, async (_b, m, { db }) => { if (!await db.run('delete from file where id = ?', m[1])) throw new ApiError(404, 'غير موجود'); await audit(db, 'file_deleted') })],
-    ['GET', /^\/providers$/, async (_b, _m, { db }) => db.all('select id, name, base_url, model from provider order by pos')],
+    ['GET', /^\/providers$/, async (_b, _m, { db }) => db.all('select id, name, base_url, model, auto from provider order by pos')],
     ['POST', /^\/providers\/models$/, on(z.object({ id: z.string().optional(), baseUrl: z.string().trim().max(300).refine(isAllowedProvider, 'https'), apiKey: z.string().trim().max(500).optional() }).strict(), async (b, _m, { db }) => listModels(p, b.baseUrl, await keyFor(db, b)))],
     ['POST', /^\/providers$/, on(provider, async (b, _m, { db }) => {
       const key = await keyFor(db, b)
       const r = await chat(p, [{ name: b.name, base_url: b.baseUrl, api_key: key, model: b.model }], [{ role: 'user', content: 'Reply with: ok' }], [{ type: 'function', function: { name: 'noop', description: 'Does nothing', parameters: { type: 'object', properties: {} } } }], 300).catch(e => { throw new ApiError(502, `تجربة النموذج فشلت: ${errorText(e)}`) })
+      const models = await listModels(p, b.baseUrl, key).catch(() => [])
+      router.forget(b.id)
       return db.tx(async q => {
-        await q.run('insert into provider (id, name, base_url, api_key, model, pos) values (?,?,?,?,?,(select coalesce(max(pos),0)+1 from provider)) on conflict (id) do update set name = excluded.name, base_url = excluded.base_url, api_key = excluded.api_key, model = excluded.model', b.id, b.name, b.baseUrl, key, b.model)
-        if (!await q.one('select 1 from agent limit 1')) await q.run('insert into agent (id, name, instructions, provider_id) values (?,?,?,?)', uid(), 'وكيلي', 'نفّذ المطلوب بدقة، ورتّب النتيجة في نقاط قصيرة وواضحة.', b.id)
+        await q.run('insert into provider (id, name, base_url, api_key, model, models, auto, pos) values (?,?,?,?,?,?,?,(select coalesce(max(pos),0)+1 from provider)) on conflict (id) do update set name = excluded.name, base_url = excluded.base_url, api_key = excluded.api_key, model = excluded.model, models = excluded.models, auto = excluded.auto', b.id, b.name, b.baseUrl, key, b.model, JSON.stringify(models), b.auto ? 1 : 0)
+        if (!await q.one('select 1 from agent limit 1')) await q.run('insert into agent (id, name, instructions) values (?,?,?)', uid(), 'وكيلي', 'نفّذ المطلوب بدقة، ورتّب النتيجة في نقاط قصيرة وواضحة.')
         await audit(q, 'provider_saved')
         return { model: r.model }
       })

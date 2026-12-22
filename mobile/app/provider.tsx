@@ -19,9 +19,9 @@ const other = 'other'
 
 export default function Provider() {
   const { id } = useLocalSearchParams<{ id?: string }>(), client = useQueryClient()
-  const old = useApi<{ id: string; name: string; base_url: string; model: string }[]>('/providers').data?.find(p => p.id === id)
+  const all = useApi<{ id: string; name: string; base_url: string; model: string; auto: number }[]>('/providers').data, old = all?.find(p => p.id === id)
   const [newId] = useState(uuidv7), [busy, setBusy] = useState(''), [error, setError] = useState('')
-  const [f, set] = useState({ name: old?.name ?? 'Gemini', baseUrl: old?.base_url ?? presets[0].url, apiKey: '', model: old?.model ?? '' })
+  const [f, set] = useState({ name: old?.name ?? 'Gemini', baseUrl: old?.base_url ?? presets[0].url, apiKey: '', model: old?.model ?? '' }), [auto, setAuto] = useState(old?.auto ?? 1)
   const [models, setModels] = useState<string[]>([])
   const preset = presets.find(p => p.url === f.baseUrl)
   const on = (k: keyof typeof f) => (v: string) => set(p => ({ ...p, [k]: v }))
@@ -33,10 +33,12 @@ export default function Provider() {
     const best = preset?.best.map(r => list.find(m => r.test(m))).find(Boolean) ?? list[0] ?? ''
     setModels(list); set(p => ({ ...p, model: list.includes(p.model) ? p.model : best }))
   })
+  // A second key for the same provider gets a number, so the two can be told apart.
+  const label = (n: string) => { const taken = new Set(all?.map(p => p.name)); let name = n; for (let i = 2; taken.has(name); i++) name = `${n} ${i}`; return name }
   const local = preset?.name === 'FreeLLMAPI'
   return <Screen back title={t('مزود النموذج', 'Model provider')} footer={f.model
     ? <Button busy={busy === 'save'} disabled={!!busy || !f.name.trim() || !f.baseUrl || (!id && !f.apiKey)} title={t('جرّب الاتصال واحفظ', 'Test and save')}
-      onPress={() => act('save', async () => { await api('POST', '/providers', { id: id ?? newId, name: f.name.trim(), model: f.model.trim(), ...address() }); await leave() })} />
+      onPress={() => act('save', async () => { await api('POST', '/providers', { id: id ?? newId, name: id || !preset ? f.name.trim() : label(f.name), model: f.model.trim(), auto: !!auto, ...address() }); await leave() })} />
     : <Button busy={busy === 'models'} disabled={!!busy || !f.baseUrl || !f.apiKey} title={t('التالي: اختيار النموذج', 'Next: choose a model')} onPress={load} />}>
     {id ? null : <Chips value={preset?.name ?? other} onChange={v => { const p = presets.find(x => x.name === v); setModels([]); setError(''); set({ name: p?.name ?? '', baseUrl: p?.url ?? 'https://', apiKey: '', model: '' }) }} items={[...presets.map(p => ({ v: p.name, label: p.name })), { v: other, label: t('غيره', 'Other') }]} />}
     {preset && !id ? <><T dim>{!local ? t('اعمل مفتاح مجاني من موقع المزود، انسخه وحطه هنا.', 'Create a free key on the provider\u2019s site and paste it here.')
@@ -46,9 +48,10 @@ export default function Provider() {
     {!preset || id ? <Field label={t('الاسم', 'Name')} value={f.name} onChangeText={on('name')} /> : null}
     {!preset || local ? <Field ltr label={t('العنوان', 'Address')} hint={t('أي مزود متوافق مع OpenAI. لازم https، إلا لو شغال على نفس الجهاز.', 'Any OpenAI-compatible provider. It must be https unless it runs on this device.')} autoCapitalize="none" value={f.baseUrl} onChangeText={on('baseUrl')} /> : null}
     <Field ltr label={t('المفتاح', 'API key')} secureTextEntry autoCapitalize="none" placeholder={id ? '••••••••' : ''} value={f.apiKey} onChangeText={on('apiKey')} />
-    {f.model || models.length ? <Field ltr label={t('النموذج', 'Model')} autoCapitalize="none" value={f.model} onChangeText={on('model')} /> : null}
-    {models.length > 1 ? <Chips value={f.model} onChange={on('model')} items={models.slice(0, 24).map(m => ({ v: m, label: m }))} /> : null}
-    {id && !models.length ? <Button kind="soft" busy={busy === 'models'} title={t('اعرض النماذج المتاحة', 'Show available models')} onPress={load} /> : null}
+    {f.model ? <><T w={500} size={14}>{t('اختيار النموذج', 'Model choice')}</T><Chips value={auto} onChange={setAuto} items={[{ v: 1, label: t('الأنسب لكل مهمة', 'Best for each task') }, { v: 0, label: t('نموذج ثابت', 'Always one model') }]} /></> : null}
+    {(f.model || models.length) && !auto ? <Field ltr label={t('النموذج', 'Model')} autoCapitalize="none" value={f.model} onChangeText={on('model')} /> : null}
+    {models.length > 1 && !auto ? <Chips value={f.model} onChange={on('model')} items={models.slice(0, 24).map(m => ({ v: m, label: m }))} /> : null}
+    {id && !models.length && !auto ? <Button kind="soft" busy={busy === 'models'} title={t('اعرض النماذج المتاحة', 'Show available models')} onPress={load} /> : null}
     {error ? <Note bad text={error} /> : null}
     {id ? <Button kind="bad" busy={busy === 'del'} title={t('حذف المزود', 'Delete provider')} onPress={() => act('del', async () => { await api('DELETE', `/providers/${id}`); await leave() })} /> : null}
   </Screen>

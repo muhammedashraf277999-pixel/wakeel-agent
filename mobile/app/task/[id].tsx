@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Alert, Platform, Pressable, Share, View } from 'react-native'
 import { Badge, Button, Card, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
-import { api, useApi } from '../../lib/api'
+import { api, useApi, uuidv7 } from '../../lib/api'
 import { cronText, statusText, t, when } from '../../lib/i18n'
 import { openFile } from '../../lib/transfer'
 
@@ -15,8 +15,8 @@ const pretty = (s: string | null) => { try { return Object.entries(JSON.parse(s 
 export default function TaskScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const c = useColors(), client = useQueryClient()
-  const q = useApi<Task>(`/tasks/${id}`, d => (d && ['queued', 'running', 'waiting_network'].includes(d.status) ? 2000 : 15_000))
-  const [busy, setBusy] = useState(''), [error, setError] = useState(''), [open, setOpen] = useState(''), [older, setOlder] = useState('')
+  const q = useApi<Task>(`/tasks/${id}`, d => (d && ['queued', 'running', 'waiting_network', 'waiting_quota'].includes(d.status) ? 2000 : 15_000))
+  const [busy, setBusy] = useState(''), [error, setError] = useState(''), [open, setOpen] = useState(''), [older, setOlder] = useState(''), [savedId] = useState(uuidv7), [kept, setKept] = useState(false)
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key); setError('')
     try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) }
@@ -30,7 +30,7 @@ export default function TaskScreen() {
   const d = q.data
   if (!d) return <Screen back title={t('المهمة', 'Task')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton rows={3} />}</Screen>
   const [last, ...rest] = d.runs
-  const active = ['queued', 'running', 'waiting_approval', 'waiting_network'].includes(d.status)
+  const active = ['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota'].includes(d.status)
   return <Screen back title={d.title} onRefresh={() => q.refetch()} refreshing={q.isRefetching && busy === 'pull'}
     action={<Pressable accessibilityRole="button" accessibilityLabel={t('حذف المهمة', 'Delete task')} hitSlop={12} onPress={remove}><Icon name="trash-outline" color={c.bad} /></Pressable>}>
     <Row><Badge status={d.status} /><T size={13} dim style={{ flex: 1 }}>{d.status === 'scheduled' ? `${d.cron ? `${cronText(d.cron)} · ` : ''}${when(d.next_run_at)}` : d.agent}</T></Row>
@@ -53,6 +53,8 @@ export default function TaskScreen() {
       ? <Button style={{ flex: 1 }} kind="bad" icon="stop" title={t('إيقاف', 'Stop')} busy={busy === 'cancel'} onPress={() => act('cancel', () => api('PATCH', `/tasks/${id}`, { action: 'cancel' }))} />
       : <Button style={{ flex: 1 }} kind="soft" icon="refresh" title={d.runs.length ? t('شغّلها تاني', 'Run again') : t('شغّلها دلوقتي', 'Run now')} busy={busy === 'run'} onPress={() => act('run', () => api('PATCH', `/tasks/${id}`, { action: 'run' }))} />}
       {d.status === 'scheduled' ? <Button style={{ flex: 1 }} kind="bad" title={t('وقّف التكرار', 'Stop schedule')} onPress={() => act('cancel', () => api('PATCH', `/tasks/${id}`, { action: 'cancel' }))} /> : null}</Row>
+
+    <Button kind="soft" icon={kept ? 'checkmark' : 'bookmark-outline'} disabled={kept || !!busy} busy={busy === 'keep'} title={kept ? t('محفوظة في قائمتك', 'In your list') : t('احفظها في قائمتي الثابتة', 'Save to my list')} onPress={() => act('keep', async () => { await api('POST', '/saved', { id: savedId, title: d.title, prompt: d.prompt }); setKept(true) })} />
 
     <T w={700}>{t('المطلوب', 'Request')}</T><T dim selectable>{d.prompt}</T>
     {d.steps.some(s => s.kind === 'tool') ? <><T w={700}>{t('خطوات التنفيذ', 'Steps')}</T>

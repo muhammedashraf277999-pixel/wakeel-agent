@@ -23,12 +23,12 @@ async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDe
     method: 'POST', timeout: 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', authorization: `Bearer ${v.api_key}` },
     body: JSON.stringify({ model: v.model, messages, ...(tools.length ? { tools, tool_choice: 'auto' } : {}) }),
   }, isLoopback(v.base_url))
-  if (res.status !== 200) throw Object.assign(new Error(`${v.name} رد بخطأ ${res.status}`), { retry: res.status >= 500 })
+  if (res.status !== 200) throw Object.assign(new Error(`${v.name} رد بخطأ ${res.status}`), { retry: res.status >= 500, code: res.status, after: Number(res.headers['retry-after']) * 1000 || undefined })
   const b = JSON.parse(text(res.body)), m = b.choices?.[0]?.message
   if (!m || (!m.content && !m.tool_calls?.length)) throw Object.assign(new Error(`${v.name} رجّع رداً فارغاً`), { retry: true })
   return { message: { ...m, role: 'assistant', content: m.content ?? null } as Message, model: `${v.name} · ${res.headers['x-routed-via'] ?? b.model ?? v.model}` }
 }
-/** Tries every provider in turn. A provider that is out of free quota (429) or down just passes the job on. */
+/** Tries each provider in turn, twice when it is down. */
 export async function chat(p: Platform, providers: Provider[], messages: Message[], tools: ToolDef[], pause = 1500) {
   let last: unknown, reached = false
   for (const v of providers) for (let i = 0; i < 2; i++) {

@@ -10,6 +10,7 @@ export type StoreItem = { ref: string; title: string; description: string; versi
 const builtin = () => [
   [t('بحث الويب', 'Web search'), t('نتائج حديثة من الإنترنت', 'Fresh results from the internet')], [t('قراءة الصفحات وملفات PDF', 'Read pages and PDFs'), t('يفتح الروابط ويلخصها', 'Opens and summarizes links')],
   [t('الملفات', 'Files'), t('يقرأ ملفاتك وينشئ ملفات جديدة', 'Reads your files and creates new ones')], [t('الجدولة والتذكير', 'Scheduling'), t('مهام في موعد أو متكررة', 'One-time or repeating tasks')],
+  [t('البحث عن أداة', 'Tool finder'), t('لو ناقصه أداة، يدوّر لك في المتجر ويقترحها', 'Searches the store for a missing tool and suggests it')], [t('القائمة الثابتة', 'Saved list'), t('يحفظ المهام اللي بتكررها', 'Keeps the tasks you repeat')],
   [t('الذاكرة', 'Memory'), t('يفتكر تفضيلاتك', 'Remembers your preferences')], [t('الحساب', 'Calculator'), t('عمليات دقيقة', 'Exact arithmetic')],
 ]
 export default function Tools() {

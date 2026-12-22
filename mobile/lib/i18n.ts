@@ -21,7 +21,7 @@ export const when = (iso: number | null) => iso
   ? new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)) : ''
 export const statusText = (s: string) => ({
   queued: t('في الانتظار', 'Queued'), running: t('بينفّذ', 'Running'), waiting_approval: t('محتاج موافقتك', 'Needs your OK'),
-  scheduled: t('مجدولة', 'Scheduled'), done: t('خلصت', 'Done'), failed: t('فشلت', 'Failed'), cancelled: t('متوقفة', 'Stopped'), waiting_network: t('مستني الإنترنت', 'Waiting for internet'),
+  scheduled: t('مجدولة', 'Scheduled'), done: t('خلصت', 'Done'), failed: t('فشلت', 'Failed'), cancelled: t('متوقفة', 'Stopped'), waiting_quota: t('مستني الحصة تتجدد', 'Waiting for free quota'), waiting_network: t('مستني الإنترنت', 'Waiting for internet'),
 }[s] ?? s)
 export function cronText(cron: string | null) {
   const m = cron?.match(/^(\d+) (\d+) \* \* (\*|\d)$/)
