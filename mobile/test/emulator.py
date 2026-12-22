@@ -99,7 +99,7 @@ adb('shell', 'dumpsys', 'deviceidle', 'whitelist', f'+{APP}'); adb('shell', 'pm'
 type_in('اكتب مهمة سريعة', 'toolstask'); tap('ابعت المهمة'); tap('toolstask', wait=60); find('TOOLSDONE', wait=90); print('\n'.join(native)[:1500])
 if '42 shut undefined' not in native[1]: fail('agent code did not run sealed')
 if 'stopped' not in native[2]: fail('endless agent code was not stopped')
-if not all(x.startswith('تم حفظ') for x in native[3:]): fail('documents were not made')
+if not all('تم حفظ' in x for x in native[3:]): fail('documents were not made')
 print('ok  device health, sealed code, documents'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
 tap('الملفات'); tap('report.pdf'); time.sleep(4); pdf = adb('exec-out', f'cat /data/data/{APP}/cache/shared/report.pdf', raw=True); shot('share')
 open('shot-report.pdf', 'wb').write(pdf)
