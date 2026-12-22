@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { accounts, type Opened } from './accounts'
 import { cronError, localText, nextRun, nowText } from './cron'
 import { wrap, type Db, type Q } from './db'
+import { cleanCode, syncer } from './sync'
 import { MAX_FILE, saveFile } from './files'
 import { pdfPage } from './office'
 import { exportAll, importAll, lockWith, openBackup } from './backup'
@@ -20,7 +21,7 @@ import { cloudflareImage } from './image'
 import { helperTools, toolset, type AllowedApp, type Installed, type RunCtx, type Tool } from './tools'
 
 type Step = { id: string; seq: number; kind: 'model' | 'tool'; status: string; input: string | null; output: string | null }
-type Session = { me: Opened; db: Db; live: boolean; busy: Set<string>; /** Answers being written now, by task. */ saying: Map<string, string>; /** The chat on screen, which needs no notification. */ reading?: { id: string; at: number } }
+type Session = { me: Opened; db: Db; live: boolean; busy: Set<string>; /** Answers being written now, by task. */ saying: Map<string, string>; sync: ReturnType<typeof syncer>; /** The chat on screen, which needs no notification. */ reading?: { id: string; at: number } }
 const SAME = 'مفيش جديد من آخر مرة', SAME_MARK = 'NO_CHANGE', ASK = '❓'
 const question = (args: string) => { try { return String(JSON.parse(args).question ?? '').slice(0, 1000) } catch { return '' } }
 /** Tools at hand in small talk, and the one that opens the others. */
@@ -84,19 +85,19 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     const db = await wrap(await p.openDb(`user-${me.id}.db`, me.key))
     // A tool that was mid-flight when the app was killed may already have acted, so it is not repeated.
     await db.run("update step set status = 'failed', output = 'انقطع التنفيذ ولا نعرف هل تمت العملية. لا تكررها قبل التحقق.' where status = 'running'")
-    await db.run("update task set status = 'queued' where status in ('running','waiting_network','waiting_quota','waiting_phone')")
+    await db.run("update task set status = 'queued' where status in ('running','waiting_network','waiting_quota','waiting_phone') and home is null")
     if (how !== 'restore') await audit(db, how)
     p.phone?.allow((await appsOf(db)).map(a => a.id))
     router.load(await setting(db, 'lanes'))
-    const mine: Session = s = { me, db, live: true, busy: new Set(), saying: new Map() }
-    loop(mine, opt.tick ?? 1000, () => work(mine)); loop(mine, opt.tick ?? 1000, () => deliver(mine)); loop(mine, 50, () => poll(mine)); loop(mine, opt.tick ?? 5000, () => remind(mine)); loop(mine, opt.tick ?? 60_000, () => watchNews(mine))
+    const mine: Session = s = { me, db, live: true, busy: new Set(), saying: new Map(), sync: syncer(p, db, uid, (a, d) => audit(db, a, d ?? null)) }
+    loop(mine, opt.tick ?? 1000, () => work(mine)); loop(mine, opt.tick ?? 1000, () => deliver(mine)); loop(mine, 50, () => poll(mine)); loop(mine, opt.tick ?? 5000, () => remind(mine)); loop(mine, opt.tick ?? 60_000, () => watchNews(mine)); loop(mine, opt.tick ?? 3000, () => mine.sync.tick())
     return { id: me.id, name: me.name }
   }
   async function close() {
     const old = s
     s = null
     if (!old) return
-    old.live = false
+    old.live = false; old.sync.close()
     p.phone?.allow([]); p.glance?.('وكيلي', '')
     await old.db.close()
   }
@@ -145,7 +146,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   }
   async function work(x: Session) {
     if (x.busy.size >= 3) return
-    const due = await x.db.all<{ id: string; chat_id: string | null }>("select id, chat_id from task where status in ('queued','scheduled','waiting_network','waiting_quota','waiting_phone') and next_run_at <= ? order by chat_id is null, next_run_at limit 5", Date.now())
+    const due = await x.db.all<{ id: string; chat_id: string | null }>("select id, chat_id from task where status in ('queued','scheduled','waiting_network','waiting_quota','waiting_phone') and home is null and next_run_at <= ? order by chat_id is null, next_run_at limit 5", Date.now())
     // One place is kept for the chat, so talking never waits for long tasks.
     for (const { id, chat_id } of due) if (x.busy.size < (chat_id ? 3 : 2) && !x.busy.has(id)) {
       x.busy.add(id)
@@ -440,7 +441,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   async function watchNews(x: Session) {
     const now = Date.now(), hour = new Date(now).getHours()
     if (hour < 8 || hour >= 23) return
-    for (const t of await x.db.all("select id, title, digest from task where digest is not null and cron is not null and status = 'scheduled'")) {
+    for (const t of await x.db.all("select id, title, digest from task where digest is not null and cron is not null and status = 'scheduled' and home is null")) {
       const d = JSON.parse(t.digest) as Digest, was = JSON.parse(await setting(x.db, `alert_${t.id}`) ?? '{"at":0,"told":[]}') as { at: number; told: string[] }
       if (!d.alert || now - was.at < 3 * 3600_000) continue
       const { stories } = await collectNews(p, { ...d, seen: [...was.told, ...d.seen] }, now), big = stories.filter(h => carriers(h) >= 4 && h.at > now - 12 * 3600_000)[0]
@@ -518,8 +519,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   }
   async function deliver(x: Session) {
     const l = await linked(x.db)
-    if (!l) return void await x.db.run("update run set sent = 1 where sent = 0 and status in ('done','failed')")
-    const r = await x.db.one("select r.*, t.title, t.telegram from run r join task t on t.id = r.task_id where r.sent = 0 and r.status in ('done','failed') and r.send_at <= ? order by r.finished_at limit 1", Date.now())
+    if (!l) return void await x.db.run("update run set sent = 1 where sent = 0 and status in ('done','failed') and task_id in (select id from task where home is null)")
+    const r = await x.db.one("select r.*, t.title, t.telegram from run r join task t on t.id = r.task_id where r.sent = 0 and t.home is null and r.status in ('done','failed') and r.send_at <= ? order by r.finished_at limit 1", Date.now())
     if (!r) return
     try {
       if (r.telegram) {
@@ -624,7 +625,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     ['POST', /^\/password$/, on(z.object({ old: password, next: password }).strict(), async (b, _m, x) => { await acc.changePassword(x.me.id, b.old, b.next); await audit(x.db, 'password_changed') })],
     ['POST', /^\/remove-account$/, on(z.object({ password }).strict(), async (b, _m, x) => { await acc.verify(x.me.id, b.password); await close(); await acc.remove(x.me.id) })],
     ['GET', /^\/me$/, async (_b, _m, { db, me }) => ({ id: me.id, name: me.name, ready: !!await db.one('select 1 from provider limit 1'), telegram: { token: !!await setting(db, 'tg_token'), linked: !!await setting(db, 'tg_chat') }, search: !!await setting(db, 'tavily'), images: { cloudflare: !!await setting(db, 'cloudflare'), public: !!await setting(db, 'image_public') } })],
-    ['GET', /^\/tasks$/, async (_b, _m, { db }) => db.all("select t.id, t.title, t.status, t.cron, t.watch, t.after, t.next_run_at, t.digest is not null as digest, a.name as agent, (select max(finished_at) from run r where r.task_id = t.id) as last_run_at from task t join agent a on a.id = t.agent_id where t.chat_id is null order by t.status = 'waiting_approval' desc, t.updated_at desc limit 300")],
+    ['GET', /^\/tasks$/, async (_b, _m, { db }) => db.all("select t.id, t.title, t.status, t.cron, t.watch, t.after, t.next_run_at, t.digest is not null as digest, t.home is not null as away, a.name as agent, (select max(finished_at) from run r where r.task_id = t.id) as last_run_at from task t join agent a on a.id = t.agent_id where t.chat_id is null order by t.status = 'waiting_approval' desc, t.updated_at desc limit 300")],
     ['GET', /^\/chats$/, async (_b, _m, { db }) => db.all("select c.id, c.title, c.updated_at, (select prompt from task where chat_id = c.id order by created_at desc, id desc limit 1) as last, exists (select 1 from task where chat_id = c.id and status not in ('done','failed','cancelled')) as live from chat c order by c.updated_at desc limit 200")],
     ['GET', new RegExp(`^/chats/${ID}$`), async (_b, m, x) => {
       const { db } = x, c = await db.one('select id, title, (select a.name from task t join agent a on a.id = t.agent_id where t.chat_id = chat.id order by t.created_at desc, t.id desc limit 1) as agent, exists (select 1 from course where course.id = chat.id) as course from chat where id = ?', m[1]) ?? { id: m[1], title: '' } // not started yet
@@ -697,6 +698,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         await q.run("update task set status = 'cancelled', next_run_at = null, updated_at = ? where id = ?", Date.now(), m[1])
         await q.run("update run set status = 'cancelled', finished_at = ? where task_id = ? and status in ('running','waiting_approval')", Date.now(), m[1])
       } else {
+        await q.run('update task set home = null where id = ?', m[1]) // asked for here, so it runs here from now on
         if (['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'].includes(t.status) && (b.action === 'resume' || t.status !== 'queued')) throw new ApiError(409, 'المهمة شغالة بالفعل')
         const old = b.action === 'resume' ? await q.one("select id, scheduled_for, status from run where task_id = ? order by started_at desc limit 1", m[1]) : null
         if (old && ['failed', 'cancelled'].includes(old.status)) {
@@ -724,9 +726,14 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     ['POST', /^\/backup$/, on(z.object({ password: z.string().min(10).max(200) }).strict(), async (b, _m, { db }) => { const r = await exportAll(p, db, await lockWith(p, b.password)); await audit(db, 'backup_made'); return { ...r, name: `wakeel-${new Date().toISOString().slice(0, 10)}.wakeel`, mime: 'application/octet-stream' } })],
     ['POST', /^\/backup\/open$/, on(z.object({ password, data: z.instanceof(Uint8Array) }).strict(), async (b, _m, x) => {
       const data = await openBackup(b.data, salt => p.argon2(b.password, salt))
-      await x.db.tx(async q => { await importAll(q, data); await q.run("delete from setting where k in ('folder','autobackup','autobackup_state','lanes')"); await q.run("update task set status = 'cancelled' where status = 'running'"); await audit(q, 'backup_restored') })
+      await x.db.tx(async q => { await importAll(q, data); await q.run("delete from setting where k in ('folder','autobackup','autobackup_state','lanes','sync','device')"); await q.run('delete from sync_row'); await q.run('update task set home = null'); await q.run("update task set status = 'cancelled' where status = 'running'"); await audit(q, 'backup_restored') })
       p.phone?.allow((await appsOf(x.db)).map(a => a.id))
     })],
+    ['GET', /^\/sync$/, (_b, _m, x) => x.sync.state()],
+    ['POST', /^\/sync\/offer$/, on(none, (_b, _m, x) => x.sync.offer())],
+    ['POST', /^\/sync\/join$/, on(z.object({ code: z.string().max(40).transform(cleanCode).refine(c => c.length === 10, 'الكود 10 حروف وأرقام'), host: z.ipv4().nullish() }).strict(), (b, _m, x) => x.sync.join(b.code, b.host ?? null))],
+    ['POST', /^\/sync$/, on(none, (_b, _m, x) => x.sync.now())],
+    ['DELETE', /^\/sync$/, on(none, (_b, _m, x) => x.sync.leave())],
     ['POST', /^\/folder\/pick$/, on(none, async (_b, _m, { db }) => {
       const r = await p.folder?.pick() ?? null
       if (r) await db.tx(async q => { await put(q, 'folder', JSON.stringify(r)); await audit(q, 'folder_chosen', r.name) })

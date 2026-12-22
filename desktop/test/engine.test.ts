@@ -367,7 +367,7 @@ await assert.rejects(folder.write(root, 'out/evil.txt', bytes('x')))
 const fw = await doing([['folder_write', { path: 'notes.txt', content: 'one\n2\nthree' }]], 'waiting_approval'); assert.match(fw.steps.at(-1).title, /- two\n\+ 2/); assert.equal(readFileSync(join(root, 'notes.txt'), 'utf8'), 'one\ntwo\nthree')
 await yes(fw); assert.equal(readFileSync(join(root, 'notes.txt'), 'utf8'), 'one\n2\nthree'); await yes(await doing([['folder_delete', { path: 'notes.txt' }]], 'waiting_approval')); assert.ok(!existsSync(join(root, 'notes.txt')))
 await api('POST', `/undo/${(await api('GET', '/folder')).undo[0].id}`); assert.equal(readFileSync(join(root, 'notes.txt'), 'utf8'), 'one\n2\nthree'); await api('POST', `/undo/${(await api('GET', '/folder')).undo.at(-1).id}`); assert.equal(readFileSync(join(root, 'notes.txt'), 'utf8'), 'one\ntwo\nthree'); ok('works in one chosen folder: secrets and outside paths refused, changes shown first and undone')
-await api('POST', '/autobackup', { days: 1, password: 'nuskha-sirr-1' }); const auto = await until('auto backup', () => readdirSync(root).find(f => f.startsWith('wakeel-auto-'))); await until('checked', async () => (await api('GET', '/folder')).state?.error === null); ok('scheduled backup is written and opened again to check it')
+await api('POST', '/autobackup', { days: 1, password: 'nuskha-sirr-1' }); const auto = await until('auto backup', () => readdirSync(root).find(f => /^wakeel-auto-.*\.wakeel$/.test(f))); await until('checked', async () => (await api('GET', '/folder')).state?.error === null); ok('scheduled backup is written and opened again to check it')
 assert.match(await said([['device_health', {}]]), /الرام/); ok('device health')
 
 // ---- Gmail, calendar, pictures, voice
@@ -479,9 +479,9 @@ assert.ok((await api('GET', '/keys'))[0].tokens >= 14); badKey = true; const bk 
 await api('POST', `/keys/${pid}/reset`); const bk2 = id(); await api('POST', '/tasks', { id: bk2, prompt: 'fine now' }); await wait(bk2, 'done'); assert.ok(!JSON.stringify(await api('GET', '/keys')).includes('sk-fake')); ok('a refused key stays off until reset, also after a restart; use is counted')
 
 // ---- backup to a new device
-const bak = await api('POST', '/backup', { password: 'nuskha-sirr-2' }), count = (await api('GET', '/tasks')).length; assert.ok(!Buffer.from(bak.data).includes('research'))
+const bak = await api('POST', '/backup', { password: 'nuskha-sirr-2' }), count = (await api('GET', '/tasks')).length, lessons = await api('GET', '/courses'), decks = await api('GET', '/decks'); assert.ok(lessons.length && decks.length); assert.ok(!Buffer.from(bak.data).includes('research'))
 await api('POST', '/logout'); await api('POST', '/accounts', { name: 'جهاز جديد', password: 'jadid-sirr-2028' }); await refused(api('POST', '/backup/open', { password: 'wrong-pass-22', data: bak.data }), 401); await refused(api('POST', '/backup/open', { password: 'x', data: bytes('nope'.repeat(20)) }), 400); assert.equal((await api('GET', '/tasks')).length, 0)
-await api('POST', '/backup/open', { password: 'nuskha-sirr-2', data: bak.data }); assert.equal((await api('GET', '/tasks')).length, count); assert.equal((await api('GET', `/chats/${ch}`)).messages.length, 3); assert.equal(new TextDecoder().decode((await api('GET', `/files/${done.files[0].id}`)).data), '# تقرير'); await api('POST', '/backup/open', { password: 'nuskha-sirr-1', data: new Uint8Array(readFileSync(join(root, auto))) })
+await api('POST', '/backup/open', { password: 'nuskha-sirr-2', data: bak.data }); assert.equal((await api('GET', '/tasks')).length, count); assert.deepEqual([await api('GET', '/courses'), await api('GET', '/decks')], [lessons, decks]); assert.equal((await api('GET', `/chats/${ch}`)).messages.length, 3); assert.equal(new TextDecoder().decode((await api('GET', `/files/${done.files[0].id}`)).data), '# تقرير'); await api('POST', '/backup/open', { password: 'nuskha-sirr-1', data: new Uint8Array(readFileSync(join(root, auto))) })
 await api('POST', '/remove-account', { password: 'jadid-sirr-2028' }); await api('POST', '/login', { id: a.id, password: pw }); ok('encrypted backup opens on another account with its password only')
 
 // ---- separate people
@@ -495,6 +495,48 @@ for (let i = 0; i < 5; i++) await refused(api('POST', '/login', { id: a.id, pass
 await refused(api('POST', '/login', { id: a.id, password: pw }), 429); ok('five wrong passwords lock the account for a while, even for the right one')
 await refused(api('POST', '/password', { old: 'nope', next: 'jadid-sirr-2027' }), 401); await api('POST', '/password', { old: 'tani-sirr-2026', next: 'jadid-sirr-2027' })
 await api('POST', '/logout'); await refused(api('POST', '/login', { id: b.id, password: 'tani-sirr-2026' }), 401); await api('POST', '/login', { id: b.id, password: 'jadid-sirr-2027' }); ok('password change')
+// ---- two devices in step
+{
+  const make = async (name: string) => {
+    const d = mkdtempSync(join(tmpdir(), 'wakeel-sync-')), x = createEngine(nodePlatform(d, vault, () => {}, async () => { throw new NetworkError('x') }), { tick: 40 })
+    await x.call('POST', '/accounts', { name, password: 'sirr-kabir-2026' }); return { d, x, do: (m: string, u: string, b: unknown = {}) => x.call(m, u, m === 'GET' ? undefined : b) as Promise<any> }
+  }
+  const phone = await make('موبايل'), pc = await make('كمبيوتر'), both = [phone, pc], keyA = id(), keyB = id(), key = (k: string) => ({ id: k, name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'sk-same', model: 'm' })
+  const seed = async (z: typeof phone, sql: string, ...v: any[]) => { const db = (z as any).raw ??= await nodePlatform(z.d, vault, () => {}).openDb(readdirSync(z.d).find(f => /^user-.*\.db$/.test(f))!, (z as any).key); return sql.startsWith('select') ? db.all(sql, v) : db.run(sql, v) }
+  for (const z of both) { const store = JSON.parse(readFileSync(join(z.d, 'secrets.json'), 'utf8')); (z as any).key = JSON.parse(vault.decrypt(store.session)).key }
+  await phone.do('POST', '/providers', key(keyA)).catch(() => {}); await pc.do('POST', '/providers', key(keyB)).catch(() => {})
+  const agentOf = async (z: typeof phone) => (await seed(z, 'select id from agent order by id'))
+  if (!(await agentOf(phone)).length) for (const z of both) await seed(z, 'insert into agent (id, name, instructions) values (?,?,?)', id(), 'وكيلي', 'same')
+  const later = Date.now() + 9e8, t1 = id(), t2 = id(), ev = id(), run = id(), f1 = id(), data = new Uint8Array(200_000).map((_, i) => i % 251)
+  await phone.do('POST', '/tasks', { id: t1, prompt: 'من الموبايل', runAt: later }); await pc.do('POST', '/tasks', { id: t2, prompt: 'من الكمبيوتر', runAt: later })
+  await phone.do('POST', '/events', { id: ev, title: 'دكتور', at: later })
+  await seed(phone, "insert into run (id, task_id, scheduled_for, status, started_at) values (?,?,1,'done',1)", run, t1); await seed(phone, 'insert into file (id, run_id, name, mime, size, data, created_at) values (?,?,?,?,?,?,1)', f1, run, 'a.bin', 'application/pdf', data.length, data)
+
+  await refused(pc.do('POST', '/sync/join', { code: 'AAAAAAAAAA', host: '127.0.0.1' }), 409)
+  await phone.do('POST', '/sync/offer'); const { code } = (await phone.do('GET', '/sync')).code
+  await refused(pc.do('POST', '/sync/join', { code: 'AAAAAAAAAA', host: '127.0.0.1' }), 401); await refused(pc.do('POST', '/sync/join', { code, host: '8.8.8.8' }), 409)
+  await pc.do('POST', '/sync/join', { code: `${code.slice(0, 5)}-${code.slice(5).toLowerCase()}`, host: '127.0.0.1' }); await until('first sync', async () => (await pc.do('GET', '/sync')).last && (await phone.do('GET', '/sync')).last)
+  assert.equal((await phone.do('GET', '/sync')).code, null); await refused(phone.do('POST', '/sync'), 409); await refused(phone.do('POST', '/sync/offer'), 409)
+  const names = async (z: typeof phone) => (await z.do('GET', '/tasks')).map((t: any) => `${t.title}${t.away ? ' away' : ''}`).sort()
+  assert.deepEqual(await names(phone), ['من الكمبيوتر away', 'من الموبايل']); assert.deepEqual(await names(pc), ['من الكمبيوتر', 'من الموبايل away'])
+  assert.deepEqual((await pc.do('GET', `/files/${f1}`)).data, data); assert.equal((await agentOf(phone)).length, 1); assert.deepEqual(await agentOf(phone), await agentOf(pc))
+
+  const again = () => pc.do('POST', '/sync')
+  assert.equal((await again()).changed, 0) // nothing new, nothing moved
+  // Edited on both: the later one stays. Deleted here but edited there: the edit stays. Deleted and untouched: gone on both.
+  await seed(phone, "update event set title = 'old' where id = ?", ev); await again(); await seed(phone, "update event set title = 'phone' where id = ?", ev); await sleep(5); await seed(pc, "update event set title = 'pc' where id = ?", ev); await again(); await again()
+  const title = async (z: typeof phone) => (await seed(z, 'select title from event where id = ?', ev))[0]?.title; assert.ok(await title(pc)); assert.equal(await title(phone), await title(pc))
+  await pc.do('DELETE', `/events/${ev}`); await seed(phone, "update event set title = 'kept' where id = ?", ev); await again(); await again(); assert.deepEqual([await title(phone), await title(pc)], ['kept', 'kept'])
+  await phone.do('DELETE', `/tasks/${t1}`); await again(); assert.deepEqual(await names(pc), ['من الكمبيوتر']); assert.equal((await pc.do('GET', '/files')).length, (await phone.do('GET', '/files')).length)
+  // A task runs only where it lives, until someone asks for it on the other device.
+  await seed(pc, "update task set status = 'queued', next_run_at = 1, home = 'other' where id = ?", t2); await sleep(200); assert.equal((await pc.do('GET', `/tasks/${t2}`)).status, 'queued'); await pc.do('PATCH', `/tasks/${t2}`, { action: 'run' }); await until('ran here', async () => (await pc.do('GET', `/tasks/${t2}`)).status !== 'queued')
+  // What travels is sealed, and a stranger gets nothing.
+  const { lan } = await import('../platform'); const w = await lan!.connect('127.0.0.1', 47831, 1000); await w.write(new Uint8Array(37)); assert.equal((await w.read()).length, 0); await assert.rejects(lan!.connect('8.8.8.8', 443, 500))
+  await pc.do('DELETE', '/sync'); await refused(again(), 409); assert.equal((await pc.do('GET', '/sync')).peer, null)
+  await phone.do('DELETE', '/sync'); for (const z of both) { await (z as any).raw.close(); await z.x.close() }
+  ok('two devices pair with a one-time code, share everything sealed, and lose neither side\'s edits')
+}
+
 const acts = (await api('GET', '/activity')).map((x: any) => x.action); assert.ok(acts.includes('password_changed') && acts.includes('login'))
 await refused(api('POST', '/remove-account', { password: 'x' }), 401); await api('POST', '/remove-account', { password: 'jadid-sirr-2027' })
 assert.ok(!readdirSync(dir).some(f => f.includes(b.id))); assert.deepEqual((await api('GET', '/accounts')).accounts.map((x: any) => x.name), ['أحمد']); ok('deleting an account removes its file')

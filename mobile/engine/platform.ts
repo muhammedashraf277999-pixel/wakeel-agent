@@ -26,6 +26,8 @@ export interface Platform {
   pdf?(html: string): Promise<Uint8Array>
   /** An encrypted connection whose certificate is checked against `host`. */
   tls?(host: string, port: number): Promise<Wire>
+  /** The devices on the same Wi-Fi. Only addresses inside private networks are reached or answered. */
+  lan?: { name: string; addresses(): string[]; listen(port: number): Promise<{ accept(): Promise<Wire>; close(): void }>; connect(host: string, port: number, timeout: number): Promise<Wire> }
   /** The phone's own calendar, which Google Calendar syncs with. */
   calendar?: { ready(): boolean; read(from: number, to: number): Promise<{ title: string; at: number; end: number; allDay: boolean; place: string }[]>; add(title: string, note: string, at: number, end: number): Promise<void> }
   /** A folder the person picks. Paths are relative with `/`; the platform refuses links that lead outside. */

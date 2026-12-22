@@ -66,6 +66,12 @@ create table study (id text primary key, kind text not null, ref text not null, 
 create index study_at on study (at);
 pragma user_version = 5;`
 
+// A task runs on the device it was made on (`home`, empty for this one). sync_row remembers what the other device has.
+const V6 = `
+alter table task add column home text;
+create table sync_row (t text not null, id text not null, v integer not null, s integer, gone integer not null, h text not null, primary key (t, id)) without rowid;
+pragma user_version = 6;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
@@ -74,6 +80,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 3) await raw.exec(`begin; ${V3} commit;`)
   if (user_version < 4) await raw.exec(`begin; ${V4} commit;`)
   if (user_version < 5) await raw.exec(`begin; ${V5} commit;`)
+  if (user_version < 6) await raw.exec(`begin; ${V6} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
@@ -74,6 +75,12 @@ class WakeelModule : Module() {
     AsyncFunction("wireWrite") { id: Int, data: ByteArray, promise: Promise -> job(promise) { Wires.write(id, data); null } }
     AsyncFunction("wireRead") { id: Int, promise: Promise -> job(promise) { Wires.read(id) } }
     AsyncFunction("wireClose") { id: Int, promise: Promise -> job(promise) { Wires.close(id); null } }
+    Function("lanAddresses") { Wires.addresses() }
+    Function("deviceName") { (Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL).take(60) }
+    AsyncFunction("lanConnect") { host: String, port: Int, timeout: Int, promise: Promise -> job(promise) { Wires.reach(host, port, timeout) } }
+    AsyncFunction("lanListen") { port: Int, promise: Promise -> job(promise) { Wires.listen(port) } }
+    AsyncFunction("lanAccept") { id: Int, promise: Promise -> job(promise) { Wires.accept(id) } }
+    Function("lanShut") { id: Int -> Wires.shut(id) }
     Function("calendarReady") { Cal.ready(context) }
     AsyncFunction("calendarRead") { from: Double, to: Double, promise: Promise -> job(promise) { Cal.read(context, from.toLong(), to.toLong()) } }
     AsyncFunction("calendarAdd") { title: String, note: String, at: Double, end: Double, promise: Promise -> job(promise) { Cal.add(context, title, note, at.toLong(), end.toLong()); null } }

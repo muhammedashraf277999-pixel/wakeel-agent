@@ -13,6 +13,12 @@ export default requireNativeModule<{
   wireWrite(id: number, data: Uint8Array): Promise<void>
   wireRead(id: number): Promise<Uint8Array>
   wireClose(id: number): Promise<void>
+  lanAddresses(): string[]
+  deviceName(): string
+  lanConnect(host: string, port: number, timeout: number): Promise<number>
+  lanListen(port: number): Promise<number>
+  lanAccept(id: number): Promise<number>
+  lanShut(id: number): void
   calendarReady(): boolean
   calendarRead(from: number, to: number): Promise<{ title: string; at: number; end: number; allDay: boolean; place: string }[]>
   calendarAdd(title: string, note: string, at: number, end: number): Promise<void>

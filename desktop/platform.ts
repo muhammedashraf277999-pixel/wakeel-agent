@@ -4,12 +4,12 @@ import { randomBytes } from 'node:crypto'
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, open, readdir, realpath, rename, stat, statfs, unlink, writeFile } from 'node:fs/promises'
-import { cpus, freemem, homedir, hostname, loadavg, totalmem, uptime } from 'node:os'
+import { cpus, freemem, homedir, hostname, loadavg, networkInterfaces, totalmem, uptime } from 'node:os'
 import { connect } from 'node:tls'
 import http from 'node:http'
 import https from 'node:https'
 import { StringDecoder } from 'node:string_decoder'
-import { BlockList, isIP, type LookupFunction } from 'node:net'
+import { BlockList, connect as dial, createServer, isIP, type LookupFunction, type Socket } from 'node:net'
 import { dirname, join, sep } from 'node:path'
 import { extractText, getDocumentProxy } from 'unpdf'
 import { ApiError, NetworkError, type Platform, type Req, type Res, type Wire } from '../mobile/engine/platform'
@@ -91,13 +91,37 @@ export const folder: Omit<NonNullable<Platform['folder']>, 'pick'> = {
   async write(root, path, data) { const f = await real(root, path, true), t = `${f}.${randomBytes(4).toString('hex')}.tmp`; await writeFile(t, data, { flush: true }); await rename(t, f) },
   async remove(root, path) { await unlink(await real(root, path)) },
 }
-const tls = (host: string, port: number) => new Promise<Wire>((ok, no) => {
-  const s = connect({ host, port, servername: host, timeout: 30_000 }, () => {
+function wire(s: Socket): Wire {
     const it = s[Symbol.asyncIterator]()
-    ok({ write: b => new Promise((y, n) => s.write(b, e => (e ? n(new NetworkError('الاتصال اتقطع')) : y()))), read: async () => { try { const r = await it.next(); return r.done ? new Uint8Array(0) : new Uint8Array(r.value) } catch { throw new NetworkError('الاتصال اتقطع') } }, close: async () => void s.destroy() })
-  })
+    return { write: b => new Promise((y, n) => s.write(b, e => (e ? n(new NetworkError('الاتصال اتقطع')) : y()))), read: async () => { try { const r = await it.next(); return r.done ? new Uint8Array(0) : new Uint8Array(r.value) } catch { throw new NetworkError('الاتصال اتقطع') } }, close: async () => void s.destroy() }
+}
+const tls = (host: string, port: number) => new Promise<Wire>((ok, no) => {
+  const s = connect({ host, port, servername: host, timeout: 30_000 }, () => ok(wire(s)))
   s.on('error', () => no(new NetworkError('لا يوجد اتصال'))); s.on('timeout', () => s.destroy(new Error('timeout')))
 })
+const near = new BlockList()
+for (const [a, n] of [['10.0.0.0', 8], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.168.0.0', 16]] as const) near.addSubnet(a, n, 'ipv4')
+const isNear = (ip = '') => near.check(ip.replace(/^::ffff:/, ''), 'ipv4')
+export const lan: NonNullable<Platform['lan']> = {
+  name: hostname().slice(0, 60),
+  addresses: () => Object.values(networkInterfaces()).flatMap(l => l ?? []).filter(a => a.family === 'IPv4' && !a.internal && isNear(a.address)).map(a => a.address),
+  listen: port => new Promise((ok, no) => {
+    const waiting: Socket[] = [], asked: { ok: (w: Wire) => void; no: (e: Error) => void }[] = []
+    let shut = false
+    const srv = createServer(s => {
+      s.on('error', () => {}); s.setTimeout(60_000, () => s.destroy())
+      if (!isNear(s.remoteAddress) || waiting.length > 8) return void s.destroy()
+      const a = asked.shift(); if (a) a.ok(wire(s)); else waiting.push(s)
+    })
+    srv.once('error', no)
+    srv.listen(port, '0.0.0.0', () => ok({ accept: () => new Promise((ok, no) => { const s = waiting.shift(); if (s) ok(wire(s)); else if (shut) no(new NetworkError('closed')); else asked.push({ ok, no }) }), close: () => { shut = true; srv.close(); for (const s of waiting) s.destroy(); for (const a of asked) a.no(new NetworkError('closed')) } }))
+  }),
+  connect: (host, port, timeout) => new Promise((ok, no) => {
+    if (!isNear(host)) return no(refuse())
+    const s = dial({ host, port }), t = setTimeout(() => s.destroy(new Error('timeout')), timeout)
+    s.once('connect', () => { clearTimeout(t); s.setTimeout(60_000, () => s.destroy()); ok(wire(s)) }); s.on('error', () => { clearTimeout(t); no(new NetworkError('لا يوجد اتصال')) })
+  }),
+}
 async function health() {
   const gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`, d = await statfs(homedir())
   return `الجهاز: ${hostname()} (${process.platform})\nالمعالج: ${cpus()[0]?.model.trim()}، ${cpus().length} نواة${process.platform === 'win32' ? '' : `، الحمل ${loadavg()[0].toFixed(1)}`}\nالرام: فاضي ${gb(freemem())} من ${gb(totalmem())}\nالتخزين: فاضي ${gb(d.bavail * d.bsize)} من ${gb(d.blocks * d.bsize)}\nشغال من ${Math.round(uptime() / 3600)} ساعة`
@@ -110,7 +134,7 @@ export function nodePlatform(dir: string, vault: Vault, notify: Platform['notify
   const secrets: Record<string, string> = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
   const flush = () => { writeFileSync(`${file}.new`, JSON.stringify(secrets), { mode: 0o600, flush: true }); renameSync(`${file}.new`, file) }
   return {
-    fetch, notify, tls, health, mediaMax: 200_000_000,
+    fetch, notify, tls, lan, health, mediaMax: 200_000_000,
     async openDb(name, key) {
       const d = new Database(join(dir, name))
       d.pragma("cipher = 'sqlcipher'"); d.pragma(`key = "x'${key}'"`)

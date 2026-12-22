@@ -2,7 +2,7 @@ import * as Crypto from 'expo-crypto'
 import * as SQLite from 'expo-sqlite'
 import { createEngine } from '../engine'
 import { Directory, File, FileMode } from 'expo-file-system'
-import { ApiError, bytes, LockedError, NetworkError, StoppedByUser, type Platform } from '../engine/platform'
+import { ApiError, bytes, LockedError, NetworkError, StoppedByUser, type Platform, type Wire } from '../engine/platform'
 import Native from '../modules/wakeel-native'
 import { delSecret, getSecret, setSecret } from './secure'
 
@@ -46,6 +46,7 @@ const folder: NonNullable<Platform['folder']> = {
 const saying = new Map<number, (piece: string) => void>()
 let calls = 0
 Native.addListener('said', e => saying.get(e.id)?.(e.text))
+const wire = (id: number): Wire => ({ write: b => net(Native.wireWrite(id, b)), read: () => net(Native.wireRead(id)), close: () => Native.wireClose(id) })
 /** The engine on Android. One copy serves the screens and the background service. */
 export const engine = createEngine({
   async openDb(name, key) {
@@ -57,7 +58,8 @@ export const engine = createEngine({
   argon2: Native.argon2, random: n => Crypto.getRandomBytes(n), mediaMax: 60_000_000, pdfText: Native.pdfText, notify: Native.notify,
   getSecret: k => getSecret(k), setSecret, delSecret,
   runPage: (h, s) => net(Native.runPage(h, s)), pdf: h => net(Native.pdf(h)), health: Native.health, folder, glance: Native.widget,
-  async tls(host, port) { const id = await net(Native.wireOpen(host, port)); return { write: b => net(Native.wireWrite(id, b)), read: () => net(Native.wireRead(id)), close: () => Native.wireClose(id) } },
+  tls: async (host, port) => wire(await net(Native.wireOpen(host, port))),
+  lan: { name: Native.deviceName(), addresses: Native.lanAddresses, connect: async (h, port, t) => wire(await net(Native.lanConnect(h, port, t))), async listen(port) { const id = await net(Native.lanListen(port)); return { accept: async () => wire(await net(Native.lanAccept(id))), close: () => Native.lanShut(id) } } },
   calendar: { ready: Native.calendarReady, read: (a, b) => net(Native.calendarRead(a, b)), add: (t, n, a, b) => net(Native.calendarAdd(t, n, a, b)) },
   phone: !Native.hasControl() ? undefined : { allow: Native.allowApps, ready: Native.canControl, installed: () => Native.installedApps(), open: a => phone(Native.openApp(a)), screen: () => phone(Native.readScreen()), about: i => phone(Native.aboutItem(i)), act: (k, i, x) => phone(Native.act(k, i, x)) },
   async fetch(url, r, loopback = false) {

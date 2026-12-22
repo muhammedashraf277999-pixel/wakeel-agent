@@ -27,7 +27,11 @@ import androidx.core.content.FileProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
 import java.net.Socket
 import java.util.Locale
 import java.util.TimeZone
@@ -36,9 +40,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-/** Encrypted connections for mail. The certificate must belong to the host. */
+/** Connections that stay open: encrypted ones for mail, whose certificate must belong to the host, and ones to the person's other device on the same Wi-Fi, which the engine seals itself. */
 object Wires {
-  private val all = ConcurrentHashMap<Int, SSLSocket>(); private val next = AtomicInteger()
+  private val all = ConcurrentHashMap<Int, Socket>(); private val next = AtomicInteger(); private val doors = ConcurrentHashMap<Int, ServerSocket>()
+  private fun keep(s: Socket) = next.incrementAndGet().also { all[it] = s }
   fun open(host: String, port: Int): Int {
     val plain = Socket()
     try {
@@ -46,13 +51,25 @@ object Wires {
       val t = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(plain, host, port, true) as SSLSocket
       t.sslParameters = t.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
       t.startHandshake()
-      return next.incrementAndGet().also { all[it] = t }
+      return keep(t)
     } catch (e: IOException) { plain.close(); throw e }
   }
   private fun get(id: Int) = all[id] ?: throw IOException("closed")
   fun write(id: Int, b: ByteArray) = get(id).outputStream.run { write(b); flush() }
-  fun read(id: Int): ByteArray { val buf = ByteArray(16384); val n = get(id).inputStream.read(buf); return if (n < 0) ByteArray(0) else buf.copyOf(n) }
+  fun read(id: Int): ByteArray { val buf = ByteArray(65536); val n = get(id).inputStream.read(buf); return if (n < 0) ByteArray(0) else buf.copyOf(n) }
   fun close(id: Int) { all.remove(id)?.close() }
+  private fun near(a: InetAddress) = a is Inet4Address && (a.isSiteLocalAddress || a.isLinkLocalAddress || a.isLoopbackAddress)
+  fun addresses(): List<String> = try { NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.toList() }.filter { near(it) }.mapNotNull { it.hostAddress } } catch (e: IOException) { emptyList() }
+  fun reach(host: String, port: Int, timeout: Int): Int {
+    require(Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(host)) // an address, so no name is ever looked up
+    val a = InetAddress.getByName(host); require(near(a))
+    val s = Socket()
+    try { s.connect(InetSocketAddress(a, port), timeout); s.soTimeout = 60_000; return keep(s) } catch (e: IOException) { s.close(); throw e }
+  }
+  fun listen(port: Int): Int { val d = ServerSocket(); try { d.reuseAddress = true; d.bind(InetSocketAddress(port), 8) } catch (e: IOException) { d.close(); throw e }; return next.incrementAndGet().also { doors[it] = d } }
+  /** Waits for the next caller. Callers from outside the local network are dropped unanswered. */
+  fun accept(id: Int): Int { val d = doors[id] ?: throw IOException("closed"); while (true) { val s = d.accept(); if (near(s.inetAddress)) { s.soTimeout = 60_000; return keep(s) }; s.close() } }
+  fun shut(id: Int) { doors.remove(id)?.close() }
 }
 
 /** The phone's calendar. Accounts signed in to Google keep it in step with Google Calendar. */

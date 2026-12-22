@@ -9,8 +9,10 @@ export const PORT = 47831
 const TABLES = ['setting', 'provider', 'agent', 'tool', 'chat', 'course', 'lesson', 'exam', 'deck', 'card', 'study', 'task', 'run', 'step', 'file', 'memory', 'saved', 'event', 'expense'] as const
 type Table = (typeof TABLES)[number]
 const SHARED = ['tavily', 'cloudflare', 'image_public', 'goal'], FILE_MAX = 25_000_000, FRAME = 40_000_000, HELLO = 'WKS1'
-export type Pairing = { id: string; name: string; key: string; host: string | null; peer: { id: string; name: string }; last: number; skipped: number }
-type Mark = { t: Table; id: string; v: number; gone: number; h: string }
+export type Me = { id: string; name: string }
+export type Pairing = { key: string; dials: boolean; host: string | null; peer: Me; last: number; skipped: number }
+/** `v` grows with every change. `s` is the version both devices last agreed on. */
+type Mark = { t: Table; id: string; v: number; s?: number | null; gone: number; h: string }
 
 const join = (...l: Uint8Array[]) => { const out = new Uint8Array(l.reduce((n, b) => n + b.length, 0)); let at = 0; for (const b of l) { out.set(b, at); at += b.length } return out }
 const u32 = (n: number) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n); return b }
@@ -50,13 +52,13 @@ const outward = (t: Table, r: Row, me: string): Row => (t === 'task' ? { ...r, h
 
 /** Notes what changed here since the last look: new, edited and deleted rows. */
 async function scan(q: Q, me: string, now: number): Promise<Map<string, Mark>> {
-  const known = new Map((await q.all<Mark>('select t, id, v, gone, h from sync_row')).map(m => [`${m.t}/${m.id}`, m])), first = !known.size, out = new Map<string, Mark>()
+  const known = new Map((await q.all<Mark>('select t, id, v, s, gone, h from sync_row')).map(m => [`${m.t}/${m.id}`, m])), first = !known.size, out = new Map<string, Mark>()
   for (const t of TABLES) {
     const cols = await colsOf(q, t)
     for (const r of await q.all(`select ${cols.join(',')} from ${t}${t === 'setting' ? ` where k in (${SHARED.map(k => `'${k}'`).join(',')})` : ''}`)) {
       const id = String(r[keyOf(t)]), k = `${t}/${id}`, h = print(outward(t, r, me)), old = known.get(k)
       if (old && old.h === h && !old.gone) { out.set(k, old); continue }
-      const m: Mark = { t, id, h, gone: 0, v: first ? Number(r.updated_at ?? r.created_at ?? r.at ?? 1) : Math.max(now, (old?.v ?? 0) + 1) }
+      const m: Mark = { t, id, h, gone: 0, v: first ? Number(r.updated_at ?? r.created_at ?? 1) : Math.max(now, (old?.v ?? 0) + 1) }
       await q.run('insert into sync_row (t, id, v, gone, h) values (?,?,?,0,?) on conflict (t, id) do update set v = excluded.v, gone = 0, h = excluded.h', t, id, m.v, h); out.set(k, m)
     }
   }
@@ -68,14 +70,15 @@ async function scan(q: Q, me: string, now: number): Promise<Map<string, Mark>> {
 }
 
 /** Takes the newer of two versions of each row. Something edited here is never lost to a deletion there. */
-async function take(db: Db, line: Line, mine: Map<string, Mark>, theirs: Mark[], base: number, me: string, now: number) {
+async function take(db: Db, line: Line, mine: Map<string, Mark>, theirs: Mark[], me: string) {
   const want: Mark[] = []
   let skipped = 0, changed = 0
   for (const m of theirs) {
     const own = mine.get(`${m.t}/${m.id}`)
-    if (!TABLES.includes(m.t) || (m.t === 'setting' && !SHARED.includes(m.id)) || (own ? own.h === m.h && own.gone === m.gone : m.gone)) continue
+    if (!TABLES.includes(m.t) || (m.t === 'setting' && !SHARED.includes(m.id)) || (!own && m.gone)) continue
+    if (own && own.gone === m.gone && (m.gone || own.h === m.h)) { if (m.v > own.v) await db.run('update sync_row set v = ? where t = ? and id = ?', m.v, m.t, m.id); continue }
     if (own && (own.v > m.v || (own.v === m.v && own.h > m.h))) continue
-    if (m.gone && own!.v > base) { await db.run('update sync_row set v = ? where t = ? and id = ?', m.v + 1, m.t, m.id); continue }
+    if (m.gone && own!.v !== own!.s) { await db.run('update sync_row set v = ? where t = ? and id = ?', m.v + 1, m.t, m.id); continue }
     want.push(m)
   }
   want.sort((a, b) => TABLES.indexOf(a.t) - TABLES.indexOf(b.t) || (a.id < b.id ? -1 : 1))
@@ -97,7 +100,7 @@ async function take(db: Db, line: Line, mine: Map<string, Mark>, theirs: Mark[],
   for (const m of want.filter(x => x.gone).reverse()) await apply(m, null)
   const live = want.filter(x => !x.gone)
   for (let i = 0; i < live.length;) {
-    const files = live[i].t === 'file', group = live.slice(i, i + (files ? 1 : 100)).filter(m => files || m.t !== 'file'); i += group.length
+    const files = live[i].t === 'file', end = live.findIndex((m, n) => n > i && (files || m.t === 'file' || n >= i + 100)), group = live.slice(i, end < 0 ? undefined : end); i += group.length
     await line.send({ get: group.map(m => [m.t, m.id]) })
     const { o, blobs } = await line.read()
     for (const [n, m] of group.entries()) { const r = o.rows[n] as Row | null; if (r) await apply(m, r, files ? blobs[0] : undefined); else skipped++ }
@@ -123,13 +126,12 @@ async function give(q: Q, line: Line, me: string) {
   }
 }
 
-export type Me = { id: string; name: string }
 const version = async (q: Q) => (await q.one<{ user_version: number }>('pragma user_version'))!.user_version
 const hello = async (w: Wire, na: Uint8Array, pair: boolean) => w.write(join(bytes(HELLO), Uint8Array.of(pair ? 0 : 1), na, new Uint8Array(16)))
 const same = (mine: number, theirs: number) => { if (mine !== theirs) throw new ApiError(409, 'نسخة وكيلي مختلفة على الجهازين. حدّث الاتنين لنفس النسخة.') }
 
 /** The device that dials. With a code it introduces itself for the first time. */
-export async function dial(p: Platform, db: Db, w: Wire, me: Me, how: { code: string } | { pairing: Pairing }): Promise<{ key: string; peer: Me } | { changed: number; skipped: number }> {
+export async function dial(p: Platform, db: Db, w: Wire, me: Me, how: { code: string } | { pairing: Pairing }): Promise<{ key: string; peer: Me } | Moved> {
   const need = reader(w), na = p.random(16); await hello(w, na, 'code' in how)
   const nb = await need(16), salt = await need(16)
   if ('code' in how) {
@@ -138,26 +140,39 @@ export async function dial(p: Platform, db: Db, w: Wire, me: Me, how: { code: st
     return { key: o.key, peer: o.me }
   }
   const line = sealed(w, need, unhex(how.pairing.key), na, nb, true)
-  return exchange(db, line, me, how.pairing, true)
+  return exchange(db, line, me, true)
 }
-async function exchange(db: Db, line: Line, me: Me, pairing: Pairing, first: boolean) {
+type Moved = { changed: number; skipped: number }
+async function exchange(db: Db, line: Line, me: Me, first: boolean, heard?: any): Promise<Moved> {
   const now = Date.now(), mine = await db.tx(q => scan(q, me.id, now)), list = { version: await version(db), marks: [...mine.values()].map(m => [m.t, m.id, m.v, m.gone, m.h]) }
   if (first) await line.send(list)
-  const { o } = await line.read(), theirs = (o.marks as [Table, string, number, number, string][]).map(([t, id, v, gone, h]): Mark => ({ t, id, v, gone, h }))
+  const o = heard ?? (await line.read()).o, theirs = (o.marks as [Table, string, number, number, string][]).map(([t, id, v, gone, h]): Mark => ({ t, id, v, gone, h }))
   if (!first) await line.send(list)
   same(list.version, o.version)
-  let r: { changed: number; skipped: number }
-  if (first) { r = await take(db, line, mine, theirs, pairing.last, me.id, now); await give(db, line, me.id) } else { await give(db, line, me.id); r = await take(db, line, mine, theirs, pairing.last, me.id, now) }
+  let r: Moved
+  if (first) { r = await take(db, line, mine, theirs, me.id); await give(db, line, me.id) } else { await give(db, line, me.id); r = await take(db, line, mine, theirs, me.id) }
   // The last word, so neither side calls a broken talk complete.
   if (first) { await line.send({ ok: 1 }); await line.read() } else { await line.read(); await line.send({ ok: 1 }) }
+  await db.run('update sync_row set s = v'); await db.tx(tidy)
   return r
 }
+/** Both devices start with an assistant of their own, and often the same keys. The older of each pair stays, on both sides alike. */
+async function tidy(q: Q) {
+  for (const { id, twin } of await q.all<{ id: string; twin: string }>('select a.id, min(b.id) as twin from agent a join agent b on b.name = a.name and b.instructions = a.instructions and b.id < a.id group by a.id')) {
+    for (const t of ['task', 'memory']) await q.run(`update ${t} set agent_id = ? where agent_id = ?`, twin, id)
+    await q.run('delete from agent where id = ?', id)
+  }
+  for (const { id, twin } of await q.all<{ id: string; twin: string }>('select a.id, min(b.id) as twin from provider a join provider b on b.base_url = a.base_url and b.api_key = a.api_key and b.id < a.id group by a.id')) {
+    await q.run('update agent set provider_id = ? where provider_id = ?', twin, id); await q.run('delete from provider where id = ?', id)
+  }
+}
 /** The device that waits. `code` is set only while its screen shows one. */
-export async function welcome(p: Platform, db: Db, w: Wire, me: Me, pairing: Pairing | null, open: { key: Uint8Array; salt: Uint8Array } | null): Promise<{ key: string; peer: Me } | { changed: number; skipped: number }> {
+export async function welcome(p: Platform, db: Db, w: Wire, me: Me, pairing: Pairing | null, open: { key: Uint8Array; salt: Uint8Array; tries: number } | null, alone: <T>(fn: () => Promise<T>) => Promise<T>): Promise<{ key: string; peer: Me } | Moved> {
   const need = reader(w), head = await need(37), pair = head[4] === 0, na = head.slice(5, 21), nb = p.random(16)
   if (text(head.slice(0, 4)) !== HELLO || (pair ? !open : !pairing)) throw new ApiError(400, 'refused')
+  if (pair) open!.tries++ // counted before the answer, so guesses sent side by side are counted too
   await w.write(join(nb, pair ? open!.salt : new Uint8Array(16)))
-  if (!pair) return exchange(db, sealed(w, need, unhex(pairing!.key), na, nb, false), me, pairing!, false)
+  if (!pair) { const line = sealed(w, need, unhex(pairing!.key), na, nb, false), { o } = await line.read(); return alone(() => exchange(db, line, me, false, o)) } // a stranger never gets past this read, so never holds up anything
   const line = sealed(w, need, open!.key, na, nb, false), { o } = await line.read(), v = await version(db)
   if (o.version !== v) { const error = 'نسخة وكيلي مختلفة على الجهازين. حدّث الاتنين لنفس النسخة.'; await line.send({ error }); throw new ApiError(409, error) }
   const key = hex(p.random(32)); await line.send({ me, key })
@@ -168,10 +183,79 @@ const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 export const newCode = (p: Platform) => { let s = ''; while (s.length < 10) for (const b of p.random(16)) if (b < 248 && s.length < 10) s += LETTERS[b % 31]; return s }
 export const cleanCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')
 /** The device may have a new address on the same Wi-Fi, so its neighbours are asked too. */
-export async function find(lan: NonNullable<Platform['lan']>, last: string | null) {
+export async function find(lan: NonNullable<Platform['lan']>, last: string | null, around: boolean) {
   if (last) { const w = await lan.connect(last, PORT, 2500).catch(() => null); if (w) return { w, host: last } }
+  if (!around) return null
   const list = lan.addresses().slice(0, 3).flatMap(a => { const net = a.split('.').slice(0, 3).join('.'); return Array.from({ length: 254 }, (_, i) => `${net}.${i + 1}`).filter(h => h !== a && h !== last) })
   let hit: { w: Wire; host: string } | null = null
   await Promise.all(Array.from({ length: 40 }, async () => { for (let h; !hit && (h = list.shift());) { const w = await lan.connect(h, PORT, 700).catch(() => null); if (w) { if (hit) await w.close(); else hit = { w, host: h } } } }))
   return hit as { w: Wire; host: string } | null
+}
+
+const PAIR = 10 * 60_000, EVERY = 120_000
+/** Everything one open account needs to keep in step with its other device. */
+export function syncer(p: Platform, db: Db, uid: () => string, note: (action: string, detail?: string) => Promise<unknown>) {
+  const lan = p.lan
+  let open: { code: string; key: Uint8Array; salt: Uint8Array; until: number; tries: number } | null = null
+  let server: { close(): void } | null = null, busy: Promise<unknown> | null = null, live = true, tried = 0, scanned = 0, trouble = ''
+  const get = async (k: string) => (await db.one<{ v: string }>('select v from setting where k = ?', k))?.v ?? null
+  const put = (k: string, v: string) => db.run('insert into setting (k, v) values (?, ?) on conflict (k) do update set v = excluded.v', k, v)
+  const pairing = async (): Promise<Pairing | null> => JSON.parse(await get('sync') ?? 'null')
+  async function self(): Promise<Me> { let id = await get('device'); if (!id) { id = uid(); await put('device', id) } return { id, name: lan!.name } }
+  const timed = <T>(w: Wire, fn: () => Promise<T>) => { const t = setTimeout(() => void w.close(), 10 * 60_000); return fn().finally(() => { clearTimeout(t); void w.close() }) }
+  /** One talk at a time, so two never touch the same rows. */
+  const alone = async <T>(fn: () => Promise<T>) => { while (busy) await busy.catch(() => {}); const r = fn(); busy = r; return r.finally(() => { if (busy === r) busy = null }) }
+  async function linked(r: { key: string; peer: Me }, dials: boolean, host: string | null) {
+    await db.tx(async q => { await q.run('delete from sync_row'); await q.run("insert into setting (k, v) values ('sync', ?) on conflict (k) do update set v = excluded.v", JSON.stringify({ key: r.key, peer: r.peer, dials, host, last: 0, skipped: 0 } satisfies Pairing)) })
+    await note('sync_linked', r.peer.name)
+  }
+  async function done(r: Moved, host?: string) { trouble = ''; const now = await pairing(); if (now) await put('sync', JSON.stringify({ ...now, host: host ?? now.host, last: Date.now(), skipped: r.skipped } satisfies Pairing)) }
+  async function serve() {
+    if (server || !lan) return
+    const l = server = await lan.listen(PORT); let guests = 0
+    void (async () => { while (live && server === l) {
+      let w: Wire; try { w = await l.accept() } catch { if (server === l) server = null; return }
+      if (guests >= 4) { void w.close(); continue }
+      guests++
+      void timed(w, async () => {
+        const at = open && open.until > Date.now() && open.tries < 5 ? open : null, pair = await pairing(), me = await self()
+        const r = await welcome(p, db, w, me, pair && !pair.dials ? pair : null, at, alone)
+        if ('key' in r) { open = null; await linked(r, false, null) } else await done(r)
+      }).catch(e => { if (e instanceof ApiError && e.status !== 400) trouble = e.message }).finally(() => { guests-- })
+    } })()
+  }
+  async function now() {
+    const pair = await pairing(); if (!lan || !pair) throw new ApiError(409, 'اربط الجهاز التاني الأول')
+    if (!pair.dials) throw new ApiError(409, `المزامنة بتبدأ من ${pair.peer.name}. افتح وكيلي هناك واضغط زامن دلوقتي.`)
+    const at = await find(lan, pair.host, Date.now() - scanned > 5 * 60_000 && !!(scanned = Date.now())); if (!at) throw new ApiError(409, `${pair.peer.name} مش باين. افتح وكيلي عليه، وخلي الجهازين على نفس الواي فاي.`)
+    const r = await timed(at.w, () => alone(() => self().then(me => dial(p, db, at.w, me, { pairing: pair })))) as Moved
+    await done(r, at.host); return r
+  }
+  return {
+    async tick() {
+      if (!lan) return
+      const pair = await pairing()
+      if (open && open.until < Date.now()) open = null
+      if (!pair?.dials && (pair || open)) await serve(); else if (server) { server.close(); server = null }
+      if (!pair?.dials || Date.now() - tried < EVERY) return
+      tried = Date.now(); await now().catch(e => { trouble = e instanceof ApiError ? e.message : 'المزامنة اتقطعت، وهتكمل لوحدها' })
+    },
+    async state() { const pair = await pairing(); return { can: !!lan, name: lan?.name ?? '', addresses: lan?.addresses() ?? [], code: open && open.until > Date.now() && open.tries < 5 ? { code: open.code, until: open.until } : null, peer: pair?.peer.name ?? null, dials: !!pair?.dials, last: pair?.last ?? 0, skipped: pair?.skipped ?? 0, busy: !!busy, trouble } },
+    async offer() {
+      if (!lan) throw new ApiError(409, 'المزامنة مش متاحة على الجهاز ده')
+      if (await pairing()) throw new ApiError(409, 'الجهاز ده مربوط بالفعل. فك الربط الأول.')
+      const code = newCode(p), salt = p.random(16); open = { code, salt, key: await p.argon2(code, salt), until: Date.now() + PAIR, tries: 0 }
+      await serve().catch(() => { open = null; throw new ApiError(409, 'مقدرتش أفتح المزامنة على الجهاز ده. اقفل وكيلي وافتحه تاني.') })
+    },
+    async join(code: string, host: string | null) {
+      if (!lan) throw new ApiError(409, 'المزامنة مش متاحة على الجهاز ده')
+      if (await pairing()) throw new ApiError(409, 'الجهاز ده مربوط بالفعل. فك الربط الأول.')
+      const at = await find(lan, host, !host); if (!at) throw new ApiError(409, 'مش لاقي الجهاز التاني. خلي الجهازين على نفس الواي فاي وسيب شاشة الكود مفتوحة عليه.')
+      const r = await timed(at.w, async () => dial(p, db, at.w, await self(), { code })).catch(e => { throw e instanceof ApiError && e.status === 409 ? e : new ApiError(401, 'الكود غلط أو مدته خلصت. اطلب كود جديد من الجهاز التاني.') }) as { key: string; peer: Me }
+      await linked(r, true, at.host); tried = 0
+    },
+    async now() { try { return await now() } catch (e) { if (e instanceof ApiError) throw e; throw new ApiError(409, 'المزامنة اتقطعت في النص. اللي اتنقل محفوظ، اضغط تاني وهتكمل.') } },
+    async leave() { const pair = await pairing(); await db.tx(async q => { await q.run("delete from setting where k = 'sync'"); await q.run('delete from sync_row') }); open = null; if (server) { server.close(); server = null } trouble = ''; if (pair) await note('sync_unlinked', pair.peer.name) },
+    close() { live = false; open = null; server?.close(); server = null },
+  }
 }
