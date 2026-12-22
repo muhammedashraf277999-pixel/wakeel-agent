@@ -144,7 +144,7 @@ adb('forward', 'tcp:47831', 'tcp:47831'); peer = subprocess.run(['node', '../des
 if peer.returncode: fail('sync with a computer failed')
 time.sleep(4); shot('synced'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المواعيد'); find('frompc', scroll=True); print('ok  syncs with a computer, both ways'); tap('المهام')
 # The screens behind the hub.
-tap('اتعلم حاجة جديدة', scroll=True); tap('مدرس لغات', scroll=True); find('الموقف', scroll=True); shot('tutor'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('hub'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); find('مهمة جديدة'); print('ok  language tutor')
+tap('الشات'); tap('اتعلم حاجة جديدة', scroll=True); tap('مدرس لغات', scroll=True); find('الموقف', scroll=True); shot('tutor'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('hub'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام'); find('مهمة جديدة'); print('ok  language tutor')
 
 schedule('sleeptask', 2); due = time.time()
 adb('shell', 'input', 'keyevent', '3'); adb('shell', 'am', 'kill', APP); adb('shell', 'dumpsys', 'battery', 'unplug'); adb('shell', 'input', 'keyevent', '223'); time.sleep(2)
