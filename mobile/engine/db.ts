@@ -43,12 +43,21 @@ alter table task add column chat_id text references chat on delete cascade;
 create index task_chat on task (chat_id);
 pragma user_version = 3;`
 
+// A course is a chat with lessons. A digest is a repeated task that gathers the news before the model is asked.
+const V4 = `
+alter table task add column digest text;
+create table course (id text primary key references chat on delete cascade, title text not null, learner text not null, created_at integer not null);
+create table lesson (id text primary key, course_id text not null references course on delete cascade, pos integer not null, title text not null, aim text not null, sources text not null,
+  quiz text, task_id text, score integer, passed integer not null default 0, tries integer not null default 0, weak text, unique (course_id, pos));
+pragma user_version = 4;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
   if (user_version === 0) await raw.exec(`begin; ${SCHEMA} commit;`)
   if (user_version < 2) await raw.exec(`begin; ${V2} commit;`)
   if (user_version < 3) await raw.exec(`begin; ${V3} commit;`)
+  if (user_version < 4) await raw.exec(`begin; ${V4} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

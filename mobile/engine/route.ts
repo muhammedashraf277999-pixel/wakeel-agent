@@ -27,7 +27,7 @@ const age = (m: string) => (m === 'gemini-flash-latest' ? 99 : Number(m.match(/^
 export const best = (names: string[], kind: Kind) => names.filter(chats).sort((a, b) => fit(b, kind) - fit(a, kind) || age(b) - age(a))
 /** Free plans take only so much text in one request. Old tool output is cut first, then the tools that most tasks can do without. */
 const tooBig = (e: unknown) => { const { code, why = '' } = e as { code?: number; why?: string }; return code === 413 || ((code === 400 || code === 429) && /too large|context.?(length|window)|maximum context|reduce the length|too many tokens|input token count/i.test(why)) }
-const NEEDED = new Set(['web_search', 'read_page', 'watch_video', 'calculate', 'read_file', 'write_file', 'make_document', 'add_event', 'schedule_task', 'ask_user', 'ask_team', 'more_tools'])
+const NEEDED = new Set(['web_search', 'read_page', 'watch_video', 'calculate', 'read_file', 'write_file', 'make_document', 'add_event', 'schedule_task', 'ask_user', 'ask_team', 'more_tools', 'set_lessons', 'make_quiz', 'daily_news'])
 export const shrink = (messages: Message[], max: number): Message[] => {
   const now = messages.findLastIndex(m => m.role === 'user') // what came before it is earlier talk
   return messages.map((m, i) => (typeof m.content !== 'string' || m.content.length <= max || m.role === 'system' ? m
@@ -69,7 +69,7 @@ export function createRouter(p: Platform, pause?: number) {
         const patience = kind === 'chat' ? 5000 : 25_000, live: Live | undefined = show && { show, quick: kind === 'chat', ...(ready.slice(n + 1).some(y => !bad.has(y.key.split('|')[0])) ? { patience } : {}) }
         try {
           let r: Awaited<ReturnType<typeof chat>> | undefined
-          for (const max of [Infinity, 5000, 2000, 700]) try { r = await chat(p, [x.v], shrink(messages, max), max < 5000 ? tools.filter(z => NEEDED.has(z.function.name)) : tools, pause, live); break } catch (e) { if (!tooBig(e) || max === 700) throw e }
+          for (const max of [Infinity, 5000, 2000, 700, 250]) try { r = await chat(p, [x.v], shrink(messages, max), max < 5000 ? tools.filter(z => NEEDED.has(z.function.name)) : tools, pause, live); break } catch (e) { if (!tooBig(e) || max === 250) throw e }
           if (!r) continue
           delete state.rest[x.key]; used.set(x.key, ++turn)
           if (live?.first !== undefined) state.speed[x.key] = Math.round(((state.speed[x.key] ?? live.first) + live.first) / 2)

@@ -61,6 +61,7 @@ export default function TaskScreen() {
       {d.steps.filter(s => s.kind === 'tool').map(s => <Pressable key={s.id} accessibilityRole="button" accessibilityState={{ expanded: open === s.id }} onPress={() => setOpen(open === s.id ? '' : s.id)} style={{ borderStartWidth: 2, borderColor: s.status === 'failed' ? c.bad : c.accent, paddingStart: 12, paddingVertical: 6 }}>
         <T w={500} size={14}>{s.title}{s.status === 'done' ? '' : ` · ${s.status === 'rejected' ? t('رفضتها', 'Refused') : s.status === 'failed' ? t('لم تنجح', 'Did not work') : statusText(s.status)}`}</T>
         <T size={13} dim lines={open === s.id ? undefined : 1}>{pretty(s.args)}</T>
+        {open !== s.id && s.status === 'failed' && s.output ? <T size={13} color={c.bad} lines={2}>{s.output.replace(/^خطأ: /, '')}</T> : null}
         {open === s.id && s.output ? <T size={13} dim selectable>{s.output}</T> : null}
       </Pressable>)}</> : null}
     {rest.length ? <><T w={700}>{t('مرات سابقة', 'Earlier runs')}</T>{rest.map(r => <Card key={r.id} onPress={() => setOlder(older === r.id ? '' : r.id)}><Row><T size={14} style={{ flex: 1 }}>{when(r.started_at)}</T><Badge status={r.status} /></Row>

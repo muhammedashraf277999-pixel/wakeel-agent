@@ -13,8 +13,9 @@ import { parseLocal, saveEvent, finishEvent, spending, type Repeat } from './pla
 import { bytes, text, type Phone, type Platform } from './platform'
 import { hashOf, searchRegistry } from './store'
 import { watchVideo } from './video'
+import { courseTools } from './course'
 import { makeImage, type Cloudflare } from './image'
-import { closedSite, feedText, pageText, searchWeb, UA, wasSeen, youtubeFeed } from './web'
+import { closedSite, feedText, pageText, refusal, searchAll, UA, wasSeen, youtubeFeed } from './web'
 
 export type AllowedApp = { id: string; name: string; mode: 'ask' | 'auto' }
 export type RunCtx = {
@@ -30,6 +31,12 @@ export type RunCtx = {
   /** The person's other agents, and how to give them parts of the work. */
   team?: { names: { name: string; about: string }[]; run: (jobs: { agent: string; job: string }[]) => Promise<string> }
   providers: Provider[]
+  /** The chat this work belongs to, where a course can live. */
+  chatId?: string | null
+  /** Sites that refused in this run, with the reason, so they are not asked again. */
+  shut?: Map<string, string>
+  /** Starts a daily news task. */
+  follow?: (topic: string, time: string, sites: string[]) => Promise<string>
   /** Text the person or the open web supplied. A page opens only if its address appears here, so a hostile page
       cannot make the agent send private data out inside a made-up address. */
   seen: string[]
@@ -46,11 +53,13 @@ async function readPage(x: RunCtx, url: string) {
   if (!/^https?:\/\//.test(url)) url = `https://${url}`
   if (!wasSeen(url, x.seen)) throw new Error('افتح فقط عناوين ذكرها المستخدم أو ظهرت في نتائج البحث. ابحث عنها أولاً.')
   const get = (u: string) => x.p.fetch(u.replace(/^http:/, 'https:'), { timeout: 30_000, max: 12_000_000, headers: UA })
+  const host = url.match(/^https?:\/\/([^/?#:]+)/i)?.[1].toLowerCase() ?? '', next = 'دوّر على نفس المعلومة بعنوانها بـ web_search وافتح موقع تاني كاتبها، أو كمّل بالملخص اللي في نتايج البحث، وقول إن الصفحة دي ما اتفتحتش.'
+  if (x.shut?.has(host)) throw new Error(`${x.shut.get(host)}. ${next}`)
   const closed = closedSite(url), feed = youtubeFeed(url)
   if (closed) throw new Error(closed)
   if (feed) { const f = await get(`https://www.youtube.com/feeds/videos.xml?${feed}`); if (f.status !== 200) throw new Error(`يوتيوب رد بخطأ ${f.status}. القايمة ممكن تكون خاصة`); return feedText(text(f.body)) }
   const r = await get(url)
-  if (r.status !== 200) throw new Error(`الصفحة ردت بخطأ ${r.status}`)
+  if (r.status !== 200) { if ([401, 403].includes(r.status)) x.shut?.set(host, refusal(r.status)); throw new Error(`${refusal(r.status)}. ${next}`) }
   const type = r.headers['content-type'] ?? ''
   if (/^(video|audio)\//.test(type)) throw new Error('ده فيديو أو تسجيل. استخدم watch_video.')
   if (type.includes('pdf')) return x.p.pdfText(r.body)
@@ -59,7 +68,7 @@ async function readPage(x: RunCtx, url: string) {
 }
 
 const builtin: Tool[] = [
-  { title: 'بحث الويب', web: true, def: def('web_search', 'Search the live web and news. Returns titles, addresses and snippets. Then open the best results with read_page. To look inside one platform add site:, like site:youtube.com.', { query: S('search words') }), run: async (a, x) => searchWeb(x.p, str(a, 'query', 400), (await x.db.one<{ v: string }>("select v from setting where k = 'tavily'"))?.v, x.providers) },
+  { title: 'بحث الويب', web: true, def: def('web_search', 'Search the whole live web and news. Put other wordings in more: the same question in English and in Arabic, and from another angle. Returns titles, addresses and snippets. Then open the best results with read_page. To look inside one platform add site:, like site:youtube.com.', { query: S('search words'), more: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'up to 3 other wordings, in both languages' } }, ['query']), run: async (a, x) => searchAll(x.p, [str(a, 'query', 400), ...(Array.isArray(a.more) ? a.more : []).filter((q): q is string => typeof q === 'string').map(q => q.slice(0, 400))], (await x.db.one<{ v: string }>("select v from setting where k = 'tavily'"))?.v, x.providers) },
   { title: 'قراءة صفحة', web: true, def: def('read_page', 'Read a web page or online PDF, or list the newest videos of a YouTube playlist or channel. The address must come from the user, a search result or a page already read.', { url: S('full address') }), run: (a, x) => readPage(x, str(a, 'url', 2000)) },
   { title: 'مشاهدة فيديو', web: true, def: def('watch_video', "Watch a video or listen to a recording and get its summary, key points with times and what is on screen. Takes a public YouTube address, a direct address of a video file, or the exact name of one of the user's files. For a video over 40 minutes call it once per part.", { source: S('address or file name'), want: S('what the user wants from it, in their words'), from_minute: { type: 'number' }, to_minute: { type: 'number' } }, ['source', 'want']), run: (a, x) => watchVideo({ ...x, mediaMax: x.p.mediaMax }, str(a, 'source', 2000).trim(), str(a, 'want', 2000), Number(a.from_minute) || undefined, Number(a.to_minute) || undefined) },
   { title: 'حساب', def: def('calculate', 'Exact arithmetic with + - * / % ^ and parentheses.', { expression: S('e.g. (1200*14)/100') }), run: async a => String(calculate(str(a, 'expression', 1000))) },
@@ -213,7 +222,7 @@ function folderTools(x: RunCtx): Tool[] {
   ]
 }
 /** What a helper agent may use: nothing that needs a yes, or changes the person's plans, because nobody sees its steps. */
-export const helperTools = (installed: Installed[], x: RunCtx) => new Map([...toolset(installed.filter(i => i.source === 'skill'), { ...x, canSchedule: false, apps: [], team: undefined })].filter(([name, z]) => !z.ask && !['add_event', 'finish_event', 'add_expense', 'remember'].includes(name)))
+export const helperTools = (installed: Installed[], x: RunCtx) => new Map([...toolset(installed.filter(i => i.source === 'skill'), { ...x, canSchedule: false, apps: [], team: undefined, chatId: null, follow: undefined })].filter(([name, z]) => !z.ask && !['add_event', 'finish_event', 'add_expense', 'remember'].includes(name)))
 export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
   const all = [...builtin, ...(x.canSchedule ? [scheduleTool] : []), ...(x.p.phone && x.apps.length ? appTools(x.p.phone, x) : [])]
   for (const i of installed.filter(i => i.source === 'mcp')) for (const t of JSON.parse(i.manifest).tools as McpTool[]) all.push({
@@ -239,7 +248,8 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
     if (!jobs.length) throw new Error('اكتب jobs')
     return x.team!.run(jobs)
   } })
-  all.push(...mailTools(x), ...calendarTools(x), ...folderTools(x))
+  if (x.canSchedule && x.follow) all.push({ title: 'نشرة أخبار يومية', def: def('daily_news', 'Send the user a daily news digest on a topic at a fixed time, from large newspapers and the sites they name, with links and dates and no repeats. Use it instead of schedule_task when they ask to follow news.', { topic: S('the topic in their language, then a comma and the same in English'), time: S('HH:MM, 24-hour, default 08:00'), sites: { type: 'array', items: { type: 'string' }, description: 'addresses of sites they named' } }, ['topic']), run: a => x.follow!(str(a, 'topic', 200), typeof a.time === 'string' ? a.time : '08:00', (Array.isArray(a.sites) ? a.sites : []).map(String)) })
+  all.push(...courseTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
   if (x.p.health) all.push({ title: 'صحة الجهاز', def: def('device_health', 'Battery, memory, storage and connection of this device, and how the agent itself is doing.', {}), run: async () => {
     const since = Date.now() - 86_400_000, r = await x.db.all("select status, count(*) as n from run where started_at > ? group by status", since), bad = await x.db.all("select t.title, r.error from run r join task t on t.id = r.task_id where r.status = 'failed' and r.started_at > ? order by r.started_at desc limit 5", since)
     return `${await x.p.health!()}\n\nمهام آخر 24 ساعة: ${r.map(z => `${z.status} ${z.n}`).join('، ') || 'لا يوجد'}${bad.length ? `\nاللي فشل:\n${bad.map(z => `- ${z.title}: ${z.error}`).join('\n')}` : ''}`

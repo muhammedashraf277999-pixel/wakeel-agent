@@ -114,7 +114,7 @@ if not service(): fail('the background service is not running')
 adb('shell', 'dumpsys', 'deviceidle', 'whitelist', f'+{APP}'); adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS')
 
 tap('الشات'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'hellochat'); tap('ابعت الرسالة'); find('ANSWER hellochat'); type_in('اكتب رسالتك', 'secondturn'); tap('ابعت الرسالة'); find('ANSWER secondturn'); type_in('اكتب رسالتك', 'liveturn'); tap('ابعت الرسالة'); find('ANSWER liveturn', wait=60); shot('writing'); assert not rest.is_set(); rest.set(); find('كملت'); print('ok  the answer shows while it is written'); shot('chat'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('chats')
-tap('اتعلم حاجة جديدة'); find('مستواك'); shot('learn'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام'); print('ok  chat keeps a conversation')
+tap('اتعلم حاجة جديدة'); find('مستواك'); shot('learn'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('أخبار كل يوم', scroll=True); find('هات أول نشرة دلوقتي'); shot('news'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام'); print('ok  chat keeps a conversation')
 type_in('اكتب مهمة سريعة', 'toolstask'); tap('ابعت المهمة'); tap('toolstask', wait=60); find('TOOLSDONE', wait=90); print('\n'.join(native)[:1500])
 if '42 shut undefined' not in native[1]: fail('agent code did not run sealed')
 if 'stopped' not in native[2]: fail('endless agent code was not stopped')

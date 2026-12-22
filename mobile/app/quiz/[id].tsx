@@ -1,0 +1,37 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useState } from 'react'
+import { Pressable } from 'react-native'
+import { Button, Card, Icon, Note, Screen, Skeleton, T, useColors } from '../../components/ui'
+import { api, useApi, uuidv7 } from '../../lib/api'
+import { t } from '../../lib/i18n'
+
+/** Formulas and code keep their own direction inside an Arabic screen. */
+const plain = (s: string) => (/[\u0600-\u06ff]/.test(s) ? s : `\u2066${s}\u2069`)
+type Result = { score: number; passed: boolean; results: { right: number; ok: boolean; why: string }[] }
+
+export default function Quiz() {
+  const { id } = useLocalSearchParams<{ id: string }>(), c = useColors(), client = useQueryClient(), q = useApi<{ course: string; pos: number; title: string; questions: { q: string; options: string[] }[] }>(`/lessons/${id}`), d = q.data
+  const [picked, setPicked] = useState<Record<number, number>>({}), [done, setDone] = useState<Result | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message] = useState(uuidv7)
+  const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy(false) }
+  if (!d) return <Screen back title={t('اختبار', 'Quiz')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton />}</Screen>
+  const left = d.questions.length - Object.keys(picked).length
+  const send = () => act(async () => { setDone(await api<Result>('POST', `/lessons/${id}`, { answers: d.questions.map((_, i) => picked[i]) })); client.invalidateQueries({ queryKey: [`/courses/${d.course}`] }) })
+  const review = () => act(async () => {
+    const wrong = d.questions.flatMap((z, i) => (done!.results[i].ok ? [] : [`- ${z.q}\n  ${t('إجابتي', 'My answer')}: ${z.options[picked[i]]}`])).join('\n')
+    await api('POST', `/chats/${d.course}`, { id: message, text: t(`جبت ${done!.score}% في اختبار الدرس ${d.pos}. اشرحلي اللي غلطت فيه بطريقة تانية، وبعدها جهّز لي اختبار جديد عليه:\n${wrong}`, `I got ${done!.score}% in the quiz of lesson ${d.pos}. Explain what I got wrong in another way, then prepare a new quiz on it:\n${wrong}`) })
+    client.invalidateQueries(); router.replace(`/chat/${d.course}`)
+  })
+  return <Screen back title={t(`اختبار الدرس ${d.pos}`, `Lesson ${d.pos} quiz`)} footer={done ? null : <Button icon="checkmark" busy={busy} disabled={!!left || busy} title={left ? t(`فاضل ${left} أسئلة`, `${left} questions left`) : t('صحّح', 'Check my answers')} onPress={send} />}>
+    <T dim>{d.title}</T>
+    {done ? <Card><T size={32} w={700} color={done.passed ? c.accent : c.warn} style={{ textAlign: 'center' }}>{done.score}%</T><T style={{ textAlign: 'center' }}>{done.passed ? t('نجحت. كمّل على الدرس اللي بعده.', 'You passed. Go on to the next lesson.') : t('محتاج 70% علشان تعدي. راجع اللي غلطت فيه وجرّب تاني.', 'You need 70% to pass. Review your mistakes and try again.')}</T>
+      {done.score < 100 ? <Button icon="school" busy={busy} disabled={busy} kind={done.passed ? 'soft' : 'main'} title={t('اشرحلي اللي غلطت فيه', 'Explain my mistakes')} onPress={review} /> : null}
+      <Button kind={done.passed ? 'main' : 'soft'} icon="list" title={t('صفحة الكورس', 'Course page')} onPress={() => router.replace(`/course/${d.course}`)} /></Card> : null}
+    {error ? <Note bad text={error} /> : null}
+    {d.questions.map((z, i) => <Card key={i}><T w={700}>{i + 1}. {z.q}</T>
+      {z.options.map((o, n) => { const on = picked[i] === n, r = done?.results[i], good = !!r && r.right === n, bad = !!r && on && !r.ok; return <Pressable key={n} accessibilityRole="radio" accessibilityState={{ checked: on, disabled: !!done }} accessibilityLabel={good ? `${o}، ${t('الإجابة الصح', 'the right answer')}` : o} disabled={!!done} onPress={() => setPicked(p => ({ ...p, [i]: n }))}
+        style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, borderWidth: on || good ? 2 : 1, borderColor: bad ? c.bad : on || good ? c.accent : c.line, paddingHorizontal: 14, paddingVertical: 10 }}>
+        <Icon name={good ? 'checkmark-circle' : bad ? 'close-circle' : on ? 'radio-button-on' : 'radio-button-off'} color={bad ? c.bad : on || good ? c.accent : c.dim} /><T style={{ flex: 1 }}>{plain(o)}</T></Pressable> })}
+      {done && done.results[i].why ? <T size={14} dim>{done.results[i].why}</T> : null}</Card>)}
+  </Screen>
+}

@@ -4,7 +4,7 @@ import { getJson, type Provider } from './net'
 import { NetworkError, text, type Platform } from './platform'
 
 /** Names this app, and the browser engine it is built on, so sites answer with a normal page. */
-export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/3.2 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
+export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/3.3 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
 export type Hit = { title: string; url: string; note: string }
 const clean = (s = '') => s.replace(/\s+/g, ' ').trim()
 const web = (u: string) => /^https?:\/\//.test(u)
@@ -44,7 +44,9 @@ export const feedText = (xml: string) => {
   return `${clean(d.querySelector('title')?.text)}\n\n${list.map(e => `${clean(e.querySelector('title')?.text)}\nhttps://www.youtube.com/watch?v=${clean(e.querySelector('videoid')?.text ?? e.querySelector('videoId')?.text)}\n${clean(e.querySelector('published')?.text).slice(0, 10)} ${clean(e.querySelector('description')?.text).slice(0, 300)}`).join('\n\n')}\n\n(أحدث ${list.length} فيديو بس)`
 }
 
-const words = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').split(/[^\p{L}\p{N}]+/u).map(w => w.replace(/^(وال|بال|ال)(?=.{3})/, '')).filter(w => w.length > 2)
+/** Why a page did not open, in words that also tell the agent what to do next. */
+export const refusal = (status: number) => [401, 403, 406, 451].includes(status) ? `الموقع بيمنع البرامج من قراية صفحاته (${status})` : status === 429 || status === 503 ? `الموقع مشغول دلوقتي (${status})` : status === 402 ? 'الصفحة دي باشتراك مدفوع' : status === 404 || status === 410 ? 'الصفحة دي مش موجودة، ممكن الرابط اتغير' : `الموقع رد بخطأ ${status}`
+export const words = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').split(/[^\p{L}\p{N}]+/u).map(w => w.replace(/^(وال|بال|ال)(?=.{3})/, '')).filter(w => w.length > 2)
 /** Busy search sites answer with results for one word of the question. Those are dropped. */
 export function relevant(query: string, l: Hit[]) {
   const want = [...new Set(words(query.replace(/\bsite:/gi, '')))]
@@ -52,11 +54,11 @@ export function relevant(query: string, l: Hit[]) {
 }
 
 /** Several free sources, so one that is busy or refuses does not leave the agent blind. */
-export async function searchWeb(p: Platform, query: string, tavily: string | undefined, providers: Provider[]): Promise<string> {
+export async function searchWeb(p: Platform, query: string, tavily: string | undefined, providers: Provider[], seen = new Set<string>(), most = 8): Promise<string> {
   const q = encodeURIComponent(query), show = (l: Hit[]) => l.map(h => `${h.title}\n${h.url}\n${h.note.slice(0, 400)}`).join('\n\n')
   if (tavily) try {
-    const r = await getJson(p, 'https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tavily}` }, body: JSON.stringify({ query, max_results: 8 }) })
-    const l = (r.results as { title: string; url: string; content: string }[]).map(i => ({ ...i, note: i.content }))
+    const r = await getJson(p, 'https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tavily}` }, body: JSON.stringify({ query, max_results: most }) })
+    const l = (r.results as { title: string; url: string; content: string }[]).map(i => ({ ...i, note: i.content })).filter(h => !seen.has(h.url) && seen.add(h.url))
     if (l.length) return show(l)
   } catch { /* the free sources below */ }
   let offline = 0
@@ -67,8 +69,8 @@ export async function searchWeb(p: Platform, query: string, tavily: string | und
     from(`https://${/[\u0600-\u06ff]/.test(query) ? 'ar' : 'en'}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${q}&srlimit=2&format=json`, s => ((JSON.parse(s).query?.search ?? []) as { title: string; snippet: string; pageid: number }[]).map(w => ({ title: `${w.title} (Wikipedia)`, url: `https://${/[\u0600-\u06ff]/.test(query) ? 'ar' : 'en'}.wikipedia.org/?curid=${w.pageid}`, note: clean(parse(w.snippet).text) }))),
   ])
   const good = relevant(query, bing), duck = good.length > 2 ? [] : await from(`https://html.duckduckgo.com/html/?q=${q}`, parseDuck), main = [...good, ...relevant(query, duck)]
-  const seen = new Set<string>(), once = (l: Hit[], n: number) => l.filter(h => !seen.has(h.url) && seen.add(h.url)).slice(0, n)
-  const all = (l: Hit[]) => [show(once(l, 8)), show(once(news, 5)), show(once(wiki, 2))].map((s, i) => s && (i === 1 ? `أخبار:\n${s}` : s)).filter(Boolean).join('\n\n')
+  const once = (l: Hit[], n: number) => l.filter(h => !seen.has(h.url) && seen.add(h.url)).slice(0, n)
+  const all = (l: Hit[]) => [show(once(l, most)), show(once(news, most > 5 ? 5 : 3)), show(once(wiki, most > 5 ? 2 : 1))].map((s, i) => s && (i === 1 ? `أخبار:\n${s}` : s)).filter(Boolean).join('\n\n')
   if (main.length || relevant(query, news).length) return all(main)
   if (offline >= 4) throw new NetworkError('لا يوجد اتصال')
   // Google itself, through the person's own Gemini key.
@@ -79,12 +81,23 @@ export async function searchWeb(p: Platform, query: string, tavily: string | und
   throw new Error('مواقع البحث مش بترد دلوقتي. جرّب كمان شوية، أو ضيف مفتاح Tavily مجاني من الإعدادات.')
 }
 
+/** The same question in several wordings and languages at once. One wording that finds nothing does not lose the others. */
+export async function searchAll(p: Platform, queries: string[], tavily: string | undefined, providers: Provider[]) {
+  const all = [...new Set(queries.map(q => q.trim()).filter(Boolean))].slice(0, 4), seen = new Set<string>()
+  if (all.length < 2) return searchWeb(p, all[0] ?? '', tavily, providers)
+  const got = await Promise.allSettled(all.map(q => searchWeb(p, q, tavily, providers, seen, 5))), found = got.flatMap((g, i) => (g.status === 'fulfilled' && g.value ? [`## ${all[i]}\n${g.value}`] : []))
+  if (!found.length) { const bad = got.find(g => g.status === 'rejected'); if (bad) throw (bad as PromiseRejectedResult).reason }
+  return found.join('\n\n')
+}
+
 /** The article itself, without menus and side columns. */
 export function pageText(html: string) {
   const doc = parse(html, { blockTextElements: { script: true, style: false, noscript: false } })
   let told = ''
-  for (const s of doc.querySelectorAll('script')) if (s.getAttribute('type') === 'application/ld+json') told = [told, ...[...s.rawText.matchAll(/"articleBody"\s*:\s*("(?:[^"\\]|\\.)*")/g)].map(m => { try { return parse(JSON.parse(m[1].replace(/[\n\r\t]/g, ' '))).structuredText } catch { return '' } })].sort((a, b) => b.length - a.length)[0]
+  const paid = /"isAccessibleForFree"\s*:\s*"?false/i.test(html) // the publisher asks for a subscription, so only what it shows to everyone is used
+  if (!paid) for (const s of doc.querySelectorAll('script')) if (s.getAttribute('type') === 'application/ld+json') told = [told, ...[...s.rawText.matchAll(/"articleBody"\s*:\s*("(?:[^"\\]|\\.)*")/g)].map(m => { try { return parse(JSON.parse(m[1].replace(/[\n\r\t]/g, ' '))).structuredText } catch { return '' } })].sort((a, b) => b.length - a.length)[0]
   const title = clean(doc.querySelector('title')?.text), about = doc.querySelector('meta[name=description]')?.getAttribute('content') ?? ''
+  if (paid) return `${title}\n${about}\n\n(المقال باشتراك مدفوع، وده اللي الجريدة بتعرضه للكل. اكتفي بيه وقول إنه باشتراك.)`
   doc.querySelectorAll('script,style,noscript,svg,nav,footer,aside,form,iframe,button').forEach(n => n.remove())
   const size = (n: HTMLElement) => n.structuredText.length
   const story = [...doc.querySelectorAll('article'), ...doc.querySelectorAll('main'), ...doc.querySelectorAll('[role=main]')].sort((a, b) => size(b) - size(a))[0]

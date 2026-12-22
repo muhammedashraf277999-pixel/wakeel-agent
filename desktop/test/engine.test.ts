@@ -15,10 +15,11 @@ import { createRouter, fit, kindOf } from '../../mobile/engine/route'
 import { flashModels } from '../../mobile/engine/gemini'
 import { needsYes } from '../../mobile/engine/tools'
 import { watchVideo, youtubeId } from '../../mobile/engine/video'
-import { closedSite, feedText, youtubeFeed, pageText, parseBing, parseDuck, parseNews, relevant, searchWeb, wasSeen } from '../../mobile/engine/web'
+import { closedSite, feedText, youtubeFeed, pageText, parseBing, parseDuck, parseNews, relevant, searchAll, searchWeb, wasSeen } from '../../mobile/engine/web'
 import { folder, guardedFetch, isPublicIp, nodePlatform } from '../platform'
 import { readIcal } from '../../mobile/engine/calendar'
 import { inside } from '../../mobile/engine/folder'
+import { collectNews, feedDate, openStories, parseFeed, trueLinks } from '../../mobile/engine/news'
 import { docx, officeText, pptx, xlsx } from '../../mobile/engine/office'
 import { nextTime } from '../../mobile/engine/planner'
 import { z } from 'zod'
@@ -35,6 +36,7 @@ const id = () => `00000000-0000-7000-8000-${String(++n).padStart(12, '0')}`
 // ---- fakes: models, search, web page, Telegram, MCP server, registry
 type Msg = { role: string; content: any }
 const llm: Msg[][] = [], sent: { method: string; body: any }[] = [], updates: any[] = [], notes: string[] = [], notices: string[] = []
+let heavy = false
 let mcpDescription = 'Sends a note', offline = false, quotaOut = false, quota2 = false, hits = 0
 const models: string[] = []
 let watched = 'NO_CHANGE', noTools = false, badKey = false
@@ -50,9 +52,13 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   if (pic) return say(`saw ${m[1].content[1].image_url.url.slice(0, 22)}`)
   if (String(m[0].content).includes('جزء من مهمة')) return results.length ? say(`${prompt} by ${String(m[0].content).match(/"(.+?)"/)![1]}: ${results[0].content.includes('42')} ${tools!.some(t => ['send_email', 'ask_user', 'ask_team', 'schedule_task', 'remember'].includes(t.function.name))}`) : call('calculate', { expression: '6*7' })
   if (prompt === 'more please') { const has = (n: string) => tools!.some(t => t.function.name === n); return results.length === 0 ? (has('calculate') ? say('too many tools') : call('more_tools', {})) : results.length === 1 ? (has('calculate') && !has('more_tools') ? call('calculate', { expression: '6*7' }) : say('still few')) : say(`opened ${results[1].content.includes('42') ? 42 : ''}`) }
+  if (String(m[0].content).includes('محرر نشرة')) return say(`${[...prompt.matchAll(/^\d+\. (.+)$/gm)].map(z => `### ${z[1]}`).join('\n')}\n${prompt.match(/FACT \d+/g)?.join(' ') ?? ''}\n${prompt.match(/https:\S+/g)!.join('\n')}\nhttps://made-up.test/x`)
+  if (users.at(-1) === 'teach me Excel, make a course') return [call('web_search', { query: 'excel' }), call('set_lessons', { title: 'Excel', learner: 'beginner', lessons: [{ title: 'Cells', aim: 'fill a table', sources: [{ title: 'A', url: 'https://page.test/a' }, { title: 'fake', url: 'https://fake.test/z' }] }, { title: 'Sums', aim: 'add', sources: [] }] }), say('course ready')][Math.min(results.length, 2)]
+  if (/^Teach me lesson 1/.test(users.at(-1)!)) return [call('read_page', { url: 'https://page.test/a' }), call('make_quiz', { lesson: 1, questions: ['a', 'b', 'c'].map(q => ({ q, options: ['right', 'wrong', 'other'], answer: 0, why: `because ${q}` })) }), say(`lesson ${String(m[0].content).includes('أنت الأستاذ')} ${tools!.length}`)][Math.min(results.length, 2)]
   if (prompt.startsWith('do:')) { const list = JSON.parse(prompt.slice(3)) as [string, object][]; return results.length < list.length ? call(...list[results.length]) : say(results.map(r => r.content).join('\n====\n')) }
   if (prompt.includes('watchit')) return say(m[0].content.includes('أول مرة') ? 'price 10' : watched)
   if (prompt.includes('chained')) return say(`after: ${m[0].content.includes('price 10')}`)
+  if (prompt.includes('halfway')) return results.length === 0 ? call('web_search', { query: 'news' }) : results.length < 4 ? call('read_page', { url: 'https://shut.test/y' }) : tools?.length ? call('read_page', { url: 'https://shut.test/y' }) : say(prompt.includes('mute') ? '' : 'partial news')
   if (prompt.includes('sameerror')) return call('read_file', { name: 'missing.txt' })
   if (prompt.includes('research')) {
     if (results.length === 0) return call('web_search', { query: 'news' })
@@ -68,6 +74,9 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   if (prompt.includes('loop')) return tools?.length ? call('calculate', { expression: '1+1' }) : say('gave up')
   return say(`echo ${prompt}`)
 }
+const rss = (l: [string, string, number][]) => `<rss><channel><title>c</title>${l.map(([t, u, h]) => `<item><title><![CDATA[${t} & more]]></title><link>${u}</link><description>&lt;b&gt;${t}&lt;/b&gt; text</description><pubDate>${new Date(Date.now() - h * 3600_000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`
+let newsNow: [string, string, number][] = [['Robots beat a chess champion', 'https://n.test/chess', 3], ['Champion of chess beaten by robots', 'https://m.test/same', 4], ['Old robots story', 'https://n.test/old', 24 * 30]], shutAsks = 0
+const newsAsks: string[] = []
 const json = (res: any, body: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) }
 const fake = createServer(async (req, res) => {
   const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer)
@@ -79,12 +88,22 @@ const fake = createServer(async (req, res) => {
     if (!p.startsWith('/v1') && quota2) { hits++; res.setHeader('retry-after', '1'); return json(res, {}, 429) }
     if (badKey) return json(res, {}, 401)
     const b = JSON.parse(raw)
+    if (heavy && raw.includes('halfway heavy') && b.messages.some((z: Msg) => z.role === 'tool')) return json(res, { error: { message: 'Request too large for model' } }, 413)
+    if (heavy && raw.includes('halfway heavy') && !b.tools) return json(res, { model: 'm1', choices: [{ message: { role: 'assistant', content: 'short one' } }] })
     if (noTools && b.tools) return json(res, { error: { message: 'this model does not support tools' } }, 400)
     if (noTools && b.messages.length > 1) { plainAsks.push(JSON.stringify(b.messages)); return json(res, { model: 'plain', usage: { total_tokens: 7 }, choices: [{ message: { role: 'assistant', content: b.messages.at(-1).content.includes('tool_output') ? 'plain done' : '```json\n{"tool":"calculate","args":{"expression":"6*7"}}\n```' } }] }) }
     llm.push(b.messages); models.push(b.model)
     return json(res, { model: p.startsWith('/v1') ? 'm1' : 'm2', choices: [{ message: brain(b.messages, b.tools) }] })
   }
   if (p === '/api.tavily.com/search') return json(res, { results: [{ title: 'A', url: 'https://page.test/a', content: 'x' }] })
+  if (p === '/api.gdeltproject.org/api/v2/doc/doc') return url.searchParams.get('query') === '"robots"' ? json(res, { articles: [{ url: 'https://far.test/a', title: 'Robots plant rice in Japan', seendate: new Date(Date.now() - 5 * 3600_000).toISOString().replace(/[-:]|\.\d+/g, ''), domain: 'far.test' }, { url: 'https://far.test/b', title: 'Weather', seendate: 'x', domain: 'far.test' }] }) : res.end('Please limit requests')
+  if (p === '/www.bing.com/news/search') { newsAsks.push(url.searchParams.get('q')!); return res.end(rss(newsNow)) }
+  if (p === '/bbc.test/robots' || p === '/m.test/same') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<title>T</title><article>${p === '/m.test/same' ? 'FACT 7' : 'FACT 5'} ${'robots told in full. '.repeat(40)}</article>`) }
+  if (p === '/n.test/chess') return json(res, {}, 403)
+  if (p === '/feeds.bbci.co.uk/news/world/rss.xml') return res.end(rss([['Robots learn to cook', 'https://bbc.test/robots', 1], ['Rain in London', 'https://bbc.test/rain', 1]]))
+  if (p === '/paper.test/') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<link rel="alternate" type="application/rss+xml" href="/feed.xml"><p>home</p>') }
+  if (p === '/paper.test/feed.xml') return res.end(rss([['Robots in schools', 'https://paper.test/schools', 2]]))
+  if (p === '/shut.test/x') { shutAsks++; return json(res, {}, 403) }
   if (p === '/page.test/a') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>T</title><script>bad()</script><p>Hello page, long enough to be read as a real article by the page reader of the agent.</p><a href="https://page.test/b">more</a>') }
   if (p === '/registry.modelcontextprotocol.io/v0.1/servers') return json(res, { servers: [
     { server: { name: 'test/notes', title: 'Notes', version: '1.0.0', remotes: [{ type: 'streamable-http', url: 'https://mcp.test/mcp', headers: [{ name: 'X-Key', isRequired: true }] }] } }, { server: { name: 'test/local-only', version: '1.0.0' } }] })
@@ -97,7 +116,7 @@ const fake = createServer(async (req, res) => {
   }
   if (p === '/v1/audio/transcriptions' || p === '/api.groq.com/openai/v1/audio/transcriptions') return raw.includes('whisper-large-v3-turbo') ? json(res, { text: 'voicetask' }) : json(res, {}, 400)
   if (p === '/api.groq.com/openai/v1/models') return json(res, { data: [{ id: 'llama-3.1-8b-instant' }] })
-  if (p === '/api.groq.com/openai/v1/chat/completions') { const b = JSON.parse(raw); return json(res, { model: b.model, choices: [{ message: brain(b.messages, b.tools) }] }) }
+  if (p === '/api.groq.com/openai/v1/chat/completions') { if (quotaOut) { res.setHeader('retry-after', '1'); return json(res, {}, 429) } const b = JSON.parse(raw); if (heavy && raw.includes('halfway heavy')) { if (b.messages.some((z: Msg) => z.role === 'tool')) return json(res, { error: { message: 'Request too large for model' } }, 413); if (!b.tools) return json(res, { model: b.model, choices: [{ message: { role: 'assistant', content: 'short one' } }] }) }; return json(res, { model: b.model, choices: [{ message: brain(b.messages, b.tools) }] }) }
   if (p.includes('/ai/run/@cf/black-forest-labs/flux-1-schnell')) return req.headers.authorization === `Bearer ${'t'.repeat(40)}` ? json(res, { success: true, result: { image: Buffer.from([0xff, 0xd8, 0xff, 9]).toString('base64') } }) : json(res, { errors: [{ message: 'Authentication error' }] }, 401)
   if (p.startsWith('/image.pollinations.ai/')) { drawn.push(url.search); if (drawn.length === 1) { res.setHeader('retry-after', '1'); return json(res, {}, 402) } res.setHeader('content-type', 'image/png'); return res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2])) }
   if (p.startsWith('/file/bot')) return res.end(Buffer.from(p.endsWith('jpg') ? [0xff, 0xd8, 0xff, 1, 2] : [1, 2, 3]))
@@ -175,6 +194,7 @@ assert.equal(youtubeId('https://evil.test/youtube.com/watch?v=dQw4w9WgXcQ'), nul
     if (u.endsWith('/upload/v1beta/files')) return R(200, '', { 'x-goog-upload-url': 'https://generativelanguage.googleapis.com/up' }); if (u.endsWith('/up')) return R(200, { file: { name: 'files/1', uri: 'https://generativelanguage.googleapis.com/v1beta/files/1', state: 'ACTIVE' } })
     if (u.includes('groq')) return R(200, { text: 'x', segments: [{ start: 65.2, text: ' hello' }] }); if (u.endsWith('.mp4')) return { ...R(200), body: mp4 }; return R(200, '{}') } } as any
   assert.match(await searchWeb(p, 'خبر', undefined, []), /ar\.test[\s\S]*أخبار:[\s\S]*n\.test/); busy = true; assert.match(await searchWeb(p, 'خبر', undefined, []), /n\.test/); net = false; await assert.rejects(searchWeb(p, 'x', undefined, []), NetworkError); net = true; ok('search survives a source that refuses')
+  { const n = hits.length, r = await searchAll(p, ['خبر', 'news', 'خبر'], undefined, []); assert.equal(hits.slice(n).filter(h => h.includes('bing.com/search')).length, 2); assert.equal(r.match(/https:\/\/n\.test\S*/g)!.length, new Set(r.match(/https:\/\/n\.test\S*/g)).size); ok('one search asks in several wordings and lists each page once') }
   const G = [{ name: 'Gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', api_key: 'k', model: 'x', models: ['gemini-3.8-flash', 'gemini-2.5-flash'] }], Q = [{ name: 'Groq', base_url: 'https://api.groq.com/openai/v1', api_key: 'k', model: 'x' }]
   const db = { one: async (_: string, name: string) => (name === 'v.mp4' ? { data: mp4 } : null) } as any, x = { p, db, providers: G, seen: ['https://youtu.be/dQw4w9WgXcQ https://c.test/a.mp4 https://www.tiktok.com/@a/video/1'], mediaMax: 1000 }
   assert.equal(await watchVideo(x, 'https://youtu.be/dQw4w9WgXcQ', 'لخص', 20, 40), 'SUMMARY'); assert.ok(hits.at(-1)!.includes('"start_offset":"1200s"') && hits.at(-1)!.includes('watch?v=dQw4w9WgXcQ')); assert.ok(!hits.join().includes('key='))
@@ -361,6 +381,34 @@ const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2]), im = await api('POS
 await refused(api('POST', '/transcribe', { name: 'v.webm', data: Uint8Array.of(1) }), 409); const gid = id(); await api('POST', '/providers', { id: gid, name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'g', model: 'llama-3.1-8b-instant' }); assert.equal((await api('POST', '/transcribe', { name: 'v.webm', data: Uint8Array.of(1) })).text, 'voicetask')
 push({ message: { voice: { file_id: 'v.ogg', file_size: 3 }, chat } }); await until('voice', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'voicetask')); push({ message: { photo: [{ file_id: 'p.jpg', file_size: 5 }], caption: 'pic', chat } }); await until('photo', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'pic' && x.status === 'done')); ok('understands pictures and voice, from the app and from Telegram')
 
+// ---- daily news
+assert.equal(feedDate('Tue, 22 Dec 2026 10:05:00 +0200'), Date.UTC(2026, 11, 22, 8, 5)); assert.equal(feedDate('2026-12-22T08:05:00Z'), Date.UTC(2026, 11, 22, 8, 5)); assert.equal(feedDate('soon'), 0)
+assert.deepEqual(parseFeed('<feed><entry><title>T &amp; U</title><link rel="self" href="https://a.t/self"/><link rel="alternate" href="https://a.t/1?x=1&amp;y=2"/><updated>2026-12-22T08:05:00Z</updated><summary>s</summary></entry></feed>', 'A').map(h => [h.title, h.url, h.from]), [['T & U', 'https://a.t/1?x=1&y=2', 'A']])
+assert.equal(trueLinks('a https://a.t/1. b (https://b.t/2)', ['https://a.t/1']), 'a https://a.t/1. b ()')
+assert.ok(!pageText(`<title>T</title><meta name="description" content="teaser"><script type="application/ld+json">{"isAccessibleForFree":false,"articleBody":"${'SECRET '.repeat(60)}"}</script><article>${'SECRET '.repeat(90)}</article>`).includes('SECRET')); ok('news feeds, their dates and links, and subscription pages stay closed')
+{
+  const at = (u: string, r: any) => guardedFetch(u.replace('https://', `${origin}/`), r, true), n = await collectNews({ fetch: at } as any, { topic: 'robots', sites: ['https://paper.test/', 'https://www.facebook.com/x'], seen: [] })
+  assert.deepEqual(n.stories.map(s => s.url), ['https://n.test/chess', 'https://bbc.test/robots', 'https://paper.test/schools', 'https://far.test/a']); assert.deepEqual(n.stories[0].also?.map(z => z.url), ['https://m.test/same']); await openStories({ fetch: at } as any, n.stories); assert.match(n.stories[0].body!, /FACT 7/); assert.match(n.stories[0].why!, /بيمنع البرامج/); assert.equal(n.stories[2].body, undefined); assert.equal(n.stories[1].title, 'Robots learn to cook & more'); assert.ok(newsAsks.includes('robots site:paper.test')); assert.ok(n.missing.some(x => x.startsWith('www.facebook.com')))
+  await assert.rejects(collectNews({ fetch: async () => { throw new NetworkError('off') } } as any, { topic: 'robots', sites: [], seen: [] }), NetworkError); ok('news on one topic from several papers, new, dated and told once')
+}
+const dg = id(); await api('POST', '/digests', { id: dg, topic: 'robots', time: '8:30', sites: ['paper.test'] }); await refused(api('POST', '/digests', { id: id(), topic: 'robots', time: '8:30', sites: ['not a site'] }), 400)
+const paperOf = () => until('digest', async () => { const t = await api('GET', `/tasks/${dg}`); return t.status === 'scheduled' && t.runs[0]?.status === 'done' && t })
+const d1 = await paperOf(); assert.match(d1.runs[0].result, /https:\/\/n\.test\/chess/); assert.ok(!d1.runs[0].result.includes('made-up')); assert.match(d1.runs[0].result, /FACT 7[^]*FACT 5|FACT 5[^]*FACT 7/); assert.match(d1.runs[0].result, /m\.test\/same/); assert.match(d1.runs[0].result, /Robots in schools/); assert.equal(d1.cron, '30 8 * * *'); assert.match(d1.steps.find((s: any) => s.name === 'collect_news').output, /Robots in schools[^\n]*من الملخص بس/)
+await api('PATCH', `/tasks/${dg}`, { action: 'run' }); await until('second edition', async () => (await api('GET', `/tasks/${dg}`)).runs.length === 2 && (await api('GET', `/tasks/${dg}`)).status === 'scheduled'); const d2 = (await api('GET', `/tasks/${dg}`)).runs[0]; assert.match(d2.result, /مفيش أخبار جديدة/); await api('DELETE', `/tasks/${dg}`); ok('a daily digest comes now, then at its time, without repeating itself or inventing links')
+{
+  const w = id(); quotaOut = quota2 = true; await api('POST', '/digests', { id: w, topic: 'robots', time: '8:30', sites: [] }); await until('digest waits for a key', async () => (await api('GET', `/tasks/${w}`)).status === 'waiting_quota'); quotaOut = quota2 = false
+  const d = await until('digest goes on', async () => { const t = await api('GET', `/tasks/${w}`); return t.runs[0]?.status === 'done' && t }); assert.equal(d.steps.filter((s: any) => s.name === 'collect_news').length, 1); assert.match(d.runs[0].result, /FACT 7/); await api('DELETE', `/tasks/${w}`); ok('a digest that waits for a key goes on where it stopped')
+}
+const sh = id(); await api('POST', '/tasks', { id: sh, prompt: `do:${JSON.stringify([['read_page', { url: 'https://shut.test/x' }], ['read_page', { url: 'https://shut.test/x?y=https://shut.test/x' }]])}` }); const shut = await wait(sh, 'done'); assert.match(shut.steps.find((s: any) => s.kind === 'tool').output, /بيمنع البرامج.*403.*كمّل بالملخص/); assert.equal(shutAsks, 1); ok('a site that refuses is asked once, and the reason is shown')
+for (const [word, want] of [['halfway', /^partial news$/], ['halfway mute', /ده اللي جمعته[\s\S]*page\.test\/a[\s\S]*ما اتفتحش: https:\/\/shut\.test\/y/]] as const) { const h = id(); await api('POST', '/tasks', { id: h, prompt: word }); assert.match((await wait(h, 'done')).runs[0].result, want) }
+heavy = true; const hv = id(); await api('POST', '/tasks', { id: hv, prompt: 'halfway heavy' }); const hd = await wait(hv, 'done'); heavy = false; assert.match(hd.runs[0].result, /ده اللي جمعته|short one/); ok('pages that do not open, or a model that gives up, never lose what was already found')
+// ---- the teacher
+const cs = id(), say2 = async (chat: string, text: string) => { const mid = id(); await api('POST', `/chats/${chat}`, { id: mid, text }); return until(text, async () => { const m = (await api('GET', `/chats/${chat}`)).messages.find((x: any) => x.id === mid); return ['done', 'failed'].includes(m?.status) && m }) }
+await say2(cs, 'teach me Excel, make a course'); let co = await api('GET', `/courses/${cs}`); assert.deepEqual(co.lessons.map((l: any) => [l.title, l.sources.length]), [['Cells', 1], ['Sums', 0]])
+const t1 = await say2(cs, 'Teach me lesson 1: Cells'); assert.match(t1.result, /lesson true 6/); const qz = await api('GET', `/lessons/${t1.quiz}`); assert.ok(!JSON.stringify(qz).includes('because')); await refused(api('POST', `/lessons/${t1.quiz}`, { answers: [0] }), 400)
+const right = qz.questions.map((z: any) => z.options.indexOf('right')), miss = [(right[0] + 1) % 3, right[1], right[2]], r1 = await api('POST', `/lessons/${t1.quiz}`, { answers: miss }); assert.equal(r1.score, 67); assert.equal(r1.passed, false); assert.equal(r1.results[0].why, 'because a')
+assert.equal((await api('GET', `/courses/${cs}`)).lessons[0].weak, 1); assert.equal((await api('POST', `/lessons/${t1.quiz}`, { answers: right })).passed, true); co = await api('GET', `/courses/${cs}`); assert.ok(co.lessons[0].passed && co.lessons[0].tries === 2)
+await say2(cs, 'teach me Excel, make a course'); assert.deepEqual((await api('GET', `/courses/${cs}`)).lessons.map((l: any) => [l.pos, l.title, l.passed]), [[1, 'Cells', true], [2, 'Cells', false], [3, 'Sums', false]]); assert.equal((await api('GET', '/courses'))[0].passed, 1); ok('teaches a course: found sources only, lessons in order, quizzes marked by the app, progress kept')
 // ---- live chat
 const ch = id(), m1 = id(), m2 = id(), m3 = id(), chatWait = (mid: string) => until(`chat ${mid}`, async () => { const m = (await api('GET', `/chats/${ch}`)).messages.find((x: any) => x.id === mid); return ['done', 'failed', 'waiting_approval'].includes(m?.status) && m })
 assert.deepEqual((await api('GET', `/chats/${ch}`)).messages, []); const tasksBefore = (await api('GET', '/tasks')).length
