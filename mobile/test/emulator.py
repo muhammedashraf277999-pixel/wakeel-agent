@@ -99,6 +99,13 @@ type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); t
 tap('اربط النموذج الأول', wait=60); print('ok  account created')
 tap('FreeLLMAPI'); type_in('المفتاح', 'kkkk'); tap('التالي: اختيار النموذج'); tap('جرّب الاتصال واحفظ', wait=30)
 find('خليه شغال والموبايل نايم'); shot('home'); print('ok  model on this phone connected')
+def look(l): return [n[0] for n in nodes() if n[2] == l]
+tap('مهمة جديدة'); P = 'عايز الوكيل يعمل إيه؟'; H = 'الساعة (24 ساعة)'
+f = find(P, edit=True); adb('shell', 'input', 'tap', *map(str, f)); time.sleep(3); adb('shell', 'input', 'text', 'abcdef'); time.sleep(1); print('after typing', look(P))
+adb('shell', 'input', 'keyevent', '67'); time.sleep(1); print('after DEL key', look(P)); adb('shell', 'input', 'tap', '997', '2029'); time.sleep(1); print('after keyboard backspace', look(P)); shot('p'); hide_keyboard()
+tap('مرة واحدة'); f = find(H, edit=True); adb('shell', 'input', 'tap', *map(str, f)); time.sleep(3)
+adb('shell', 'input', 'keyevent', '67'); time.sleep(1); print('after DEL key', look(H)); adb('shell', 'input', 'tap', '997', '2029'); time.sleep(1); print('after keyboard backspace', look(H)); adb('shell', 'input', 'text', '7'); time.sleep(1); print('after 7', look(H)); shot('h')
+print(adb('logcat', '-d', '-t', '300', 'ReactNativeJS:V', 'AndroidRuntime:E', '*:W')[-5000:]); sys.exit('after diagnosis')
 type_in('اكتب مهمة سريعة', 'firsttask'); tap('ابعت المهمة'); model_gets('firsttask', 30); tap('firsttask'); find('ANSWER firsttask'); shot('result'); print('ok  task runs')
 adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
 if not service(): fail('the background service is not running')
