@@ -47,10 +47,13 @@ export const feedText = (xml: string) => {
 /** Why a page did not open, in words that also tell the agent what to do next. */
 export const refusal = (status: number) => [401, 403, 406, 451].includes(status) ? `الموقع بيمنع البرامج من قراية صفحاته (${status})` : status === 429 || status === 503 ? `الموقع مشغول دلوقتي (${status})` : status === 402 ? 'الصفحة دي باشتراك مدفوع' : status === 404 || status === 410 ? 'الصفحة دي مش موجودة، ممكن الرابط اتغير' : `الموقع رد بخطأ ${status}`
 export const words = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').split(/[^\p{L}\p{N}]+/u).map(w => w.replace(/^(وال|بال|ال)(?=.{3})/, '')).filter(w => w.length > 2)
+/** Words of the request, not of the subject. No page has them, so they must not count against it. */
+const FILLER = new Set('عايز عاوز محتاج هات هاتلي ازاي ايه اللي علي عليه عشان علشان دلوقتي النهارده نهارده كويس كويسه شويه لو سمحت ممكن اعرف عن من الي في مع هذا هذه التي الذي كيف ماهو ماهي what how the and for with which'.split(' '))
 /** Busy search sites answer with results for one word of the question. Those are dropped. */
 export function relevant(query: string, l: Hit[]) {
-  const want = [...new Set(words(query.replace(/\bsite:/gi, '')))]
-  return !want.length ? l : l.filter(h => { const has = words(`${h.title} ${h.note} ${plain(h.url)}`).join(' '); return want.filter(w => has.includes(w)).length >= Math.min(want.length, want.length > 3 ? 3 : 2) })
+  const all = [...new Set(words(query.replace(/\bsite:/gi, '')))], real = all.filter(w => !FILLER.has(w)), want = real.length ? real : all
+  const hits = (h: Hit) => { const has = words(`${h.title} ${h.note} ${plain(h.url)}`).join(' '); return want.filter(w => has.includes(w)).length }
+  return !want.length ? l : l.map(h => ({ h, n: hits(h) })).filter(x => x.n >= Math.min(want.length, want.length > 3 ? 3 : 2)).sort((a, b) => b.n - a.n).map(x => x.h)
 }
 
 /** Several free sources, so one that is busy or refuses does not leave the agent blind. */

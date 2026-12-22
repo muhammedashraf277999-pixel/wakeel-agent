@@ -6,7 +6,7 @@ export type Kind = 'chat' | 'fast' | 'deep' | 'code' | 'see'
 /** What the task needs, read from its words so the choice costs no request. */
 export function kindOf(prompt: string): Kind {
   if (/\b(code|script|function|bug|regex|sql|python|javascript|typescript|html|css|api)\b|كود|برمج|سكربت|دالة/i.test(prompt)) return 'code'
-  if (prompt.length > 500 || /\b(research|analy[sz]e|compare|report|plan|study|strategy)\b|ابحث|بحث|حلل|تحليل|قارن|مقارن|تقرير|خطة|دراسة|استراتيج/i.test(prompt)) return 'deep'
+  if (prompt.length > 500 || /\b(research|analy[sz]e|compare|report|plan|study|strategy)\b|ابحث|بحث|حلل|تحليل|قارن|مقارن|تقرير|خطة|دراسة|استراتيج|[اإ]شرح|فهمني|رشح|[اإ]قترح|[اأ]حسن|[اأ]فضل|الفرق|بالتفصيل|معلومات عن|\b(explain|recommend|best|difference)\b/i.test(prompt)) return 'deep'
   return 'fast'
 }
 const sees = /gemini|gpt-4o|gpt-4\.1|gpt-5|claude|llava|vision|-vl|pixtral|gemma-[3-9]|llama-4|scout|maverick|mistral-(small|medium)|omni/i

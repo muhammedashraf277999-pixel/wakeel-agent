@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { calculate } from '../../mobile/engine/calc'
 import { cronError, nextRun } from '../../mobile/engine/cron'
 import { detectMime } from '../../mobile/engine/files'
-import { createEngine } from '../../mobile/engine/index'
+import { createEngine, faults } from '../../mobile/engine/index'
 import { bytes, LockedError, NetworkError, StoppedByUser, text, type Phone } from '../../mobile/engine/platform'
 import { chat as ask, listModels } from '../../mobile/engine/net'
 import { localTag, LOCAL_URL, pullState } from '../../mobile/engine/local'
@@ -47,6 +47,7 @@ let watched = 'NO_CHANGE', noTools = false, badKey = false
 const asked2: string[] = []
 const plainAsks: string[] = [], drawn: string[] = []
 const call = (name: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
+const checks: string[] = [], users0 = (m: Msg[]) => m.filter(x => x.role === 'user').map(x => String(x.content)).join('\n')
 let planned = 0, sections = 0, stumble = 0
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   const pic = Array.isArray(m[1]?.content), prompt: string = pic ? m[1].content[0].text : m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
@@ -57,6 +58,8 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   if (all.includes('Name up to')) return say('{"questions":[{"q":"فاضل إيه؟","search":["rest"]}]}')
   if (all.includes('You write one section')) { sections++; return say(`جزء ${prompt.match(/Question: (.+)/)![1]} 77 جنيه [1] وكمان [9]`) }
   if (all.includes('You finish a report')) return say('### الخلاصة\nالسعر 77 [1]')
+  if (all.includes('You check an answer')) { checks.push(prompt); return say(prompt.includes('halfdone') && !prompt.includes('كامل') ? 'Sure: {"ok":false,"fix":["الجدول ناقص"]}' : checks.length % 2 ? '{"ok":true}' : 'not json') }
+  if (users0(m).includes('halfdone')) return say(all.includes('الجدول ناقص') ? 'رد كامل بالجدول' : 'رد ناقص')
   if (m.length === 1) return say('ok')
   const users = m.filter(x => x.role === 'user').map(x => x.content)
   if (users.length > 1 && !pic && /^(and|open)/.test(users.at(-1)!)) { if (users.at(-1)!.startsWith('open')) return results.length ? say(results[0].content.slice(0, 200)) : call('read_page', { url: 'https://page.test/b' }); return say(`heard ${users.join('|')}`) }
@@ -527,6 +530,16 @@ const c1 = await chatWait(m1); assert.match(c1.result, /RESULT true/); assert.eq
 await api('POST', `/chats/${ch}`, { id: m2, text: 'and then?' }); assert.equal((await chatWait(m2)).result, 'heard research first|and then?'); assert.ok(llm.at(-1)!.some(x => x.role === 'assistant' && String(x.content).includes('report.md')))
 await api('POST', `/chats/${ch}`, { id: m3, text: 'open the link' }); assert.ok(!(await chatWait(m3)).result.includes('افتح فقط')) // a link read earlier in the same chat may be opened
 assert.equal((await api('GET', '/tasks')).length, tasksBefore); assert.equal((await api('GET', '/chats'))[0].last, 'open the link'); await refused(api('POST', `/chats/${ch}`, { id: id(), text: 'x', role: 'admin' }), 400); assert.ok(String(llm.at(-1)![0].content).length < 2000); assert.deepEqual(await api('GET', `/chats/${ch}/live`), { id: null, text: '' })
+{
+  // The answer is held against the request once, and what was missing is done before it is sent.
+  const t = id(); checks.length = 0; await api('POST', '/tasks', { id: t, prompt: 'قارن halfdone في جدول', telegram: false }); const d = await wait(t, 'done')
+  assert.equal(d.runs[0].result, 'رد كامل بالجدول'); assert.equal(checks.length, 1); assert.deepEqual(faults('{"ok":true,"fix":["x"]}'), []); assert.deepEqual(faults('ANSWER {'), [])
+  // Real questions and complaints get the full work, small talk stays quick.
+  const c = id(), say = async (text: string) => { const n = llm.length; await api('POST', `/chats/${c}`, { id: id(), text }); await until(text, async () => (await api('GET', `/chats/${c}`)).messages.at(-1)?.status === 'done'); return llm.slice(n).map(m => String(m[0].content)).find(s => s.includes('الوقت الآن'))! }
+  assert.ok((await say('ازيك')).includes('مساعد صاحبك الشخصي')); assert.ok((await say('رشحلي موبايل')).includes('افهم الطلب الأول')); assert.match(await say('مش ده اللي عايزه'), /مش راضي عن ردك/); assert.ok((await say('شكرا')).includes('مساعد صاحبك الشخصي')); await api('DELETE', `/chats/${c}`)
+  assert.equal(relevant('عايز اعرف سعر الدولار دلوقتي', [{ title: 'سعر الدولار', url: 'https://a.test', note: '' }, { title: 'عايز اعرف', url: 'https://b.test', note: '' }]).length, 1)
+  ok('an answer is checked against the request, complaints are taken up, and small talk stays quick')
+}
 const chx = id(), mx = id(); await api('POST', `/chats/${chx}`, { id: mx, text: 'more please' }); await until('tools opened', async () => (await api('GET', `/chats/${chx}`)).messages.at(-1)?.status === 'done'); const mx1 = (await api('GET', `/chats/${chx}`)).messages[0]; assert.match(mx1.result, /^opened 42/); assert.equal(mx1.steps[0].name, 'more_tools'); await api('DELETE', `/chats/${chx}`)
 ok('chat remembers its earlier turns, keeps out of the task list and answers one message at a time')
 assert.equal(youtubeFeed('https://www.youtube.com/playlist?list=PLabc_1-2'), 'playlist_id=PLabc_1-2'); assert.equal(youtubeFeed('https://www.youtube.com/watch?v=abcdefghijk&list=PL1'), null)
