@@ -44,7 +44,7 @@ try {
   // On Windows this sends the same message as the X button.
   if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(app.pid)]); else await w.evaluate(() => { setTimeout(() => window.close()) })
   for (let i = 0; i < 100 && !slept; i++) await new Promise(r => setTimeout(r, 200))
-  assert.equal(slept, 1); if (process.platform === 'win32') assert.equal(await w.evaluate(() => document.visibilityState), 'hidden'); console.log('ok  keeps working after the window is closed')
+  assert.equal(slept, 1); if (process.platform === 'win32') assert.equal(execFileSync('powershell', ['-Command', `(Get-Process -Id ${app.pid}).MainWindowHandle`]).toString().trim(), '0'); console.log('ok  keeps working after the window is closed')
   await quit(); w = await open(); await w.getByRole('button', { name: 'firsttask' }).waitFor(); console.log('ok  still signed in after a restart')
   await quit()
   const files = readdirSync(join(dir, 'data')); assert.ok(files.some(f => /^user-.*\.db$/.test(f)))
