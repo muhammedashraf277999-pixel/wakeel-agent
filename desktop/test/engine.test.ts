@@ -9,9 +9,9 @@ import { calculate } from '../../mobile/engine/calc'
 import { cronError, nextRun } from '../../mobile/engine/cron'
 import { detectMime } from '../../mobile/engine/files'
 import { createEngine } from '../../mobile/engine/index'
-import { bytes, NetworkError, text } from '../../mobile/engine/platform'
+import { bytes, LockedError, NetworkError, StoppedByUser, text, type Phone } from '../../mobile/engine/platform'
 import { fit, kindOf } from '../../mobile/engine/route'
-import { pageText, parseDuck } from '../../mobile/engine/tools'
+import { needsYes, pageText, parseDuck } from '../../mobile/engine/tools'
 import { guardedFetch, isPublicIp, nodePlatform } from '../platform'
 import { z } from 'zod'
 
@@ -43,6 +43,8 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   }
   if (prompt.includes('remind')) return results.length ? say('scheduled') : call('schedule_task', { title: 'daily', instructions: 'ping', cron: '0 8 * * *' })
   if (prompt.includes('note')) return results.length ? say(`note: ${results.at(-1)!.content}`) : call(tools!.find(t => t.function.name.endsWith('_send_note'))!.function.name, { text: 'hi' })
+  if (prompt.includes('whats')) return [call('app_open', { app: 'com.whatsapp' }), call('app_type', { item: 1, text: 'hello' }), call('app_tap', { item: 2 }), say(`sent ${results.at(-1)?.content}`)][Math.min(results.length, 3)]
+  if (prompt.includes('bank')) return results.length ? say(results[0].content) : call('app_open', { app: 'com.bank' })
   if (prompt.includes('loop')) return tools?.length ? call('calculate', { expression: '1+1' }) : say('gave up')
   return say(`echo ${prompt}`)
 }
@@ -78,11 +80,17 @@ await new Promise<void>(r => fake.listen(0, '127.0.0.1', r))
 const port = (fake.address() as { port: number }).port, origin = `http://127.0.0.1:${port}`
 const dir = mkdtempSync(join(tmpdir(), 'wakeel-')), asked: string[] = []
 const vault = { encrypt: (s: string) => Buffer.from(s).toString('base64'), decrypt: (s: string) => Buffer.from(s, 'base64').toString() }
-const start = () => createEngine(nodePlatform(dir, vault, title => notices.push(title), async (url, r, loop) => {
+// A phone with two apps; WhatsApp has a field and a send button.
+let locked = false, stop = false, allowed: string[] = [], draft = '', out: string[] = []
+const gate = (app: string) => { if (stop) throw new StoppedByUser(); if (locked) throw new LockedError(); if (!allowed.includes(app)) throw new Error('not allowed') }
+const phone: Phone = { allow: a => { allowed = a }, ready: () => true, installed: async () => [{ id: 'com.whatsapp', name: 'واتساب' }, { id: 'com.bank', name: 'البنك' }],
+  open: async a => { gate(a); return '[0] text SCREEN' }, screen: async () => 'SCREEN', about: async i => ({ app: 'com.whatsapp', label: i === 2 ? 'إرسال' : 'رسالة', hint: i === 2 ? 'send' : '' }),
+  act: async (k, i, x) => { gate('com.whatsapp'); if (k === 'type') draft = x; if (k === 'tap' && i === 2) out.push(draft); return 'SCREEN' } }
+const start = () => createEngine({ ...nodePlatform(dir, vault, title => notices.push(title), async (url, r, loop) => {
   asked.push(url)
   if (offline) throw new NetworkError('off')
   return guardedFetch(url.startsWith('https://') ? url.replace('https://', `${origin}/`) : url, r, loop || url.startsWith('https://'))
-}), { tick: 40, pause: 20, retryNet: 200, telegram: origin })
+}), phone }, { tick: 40, pause: 20, retryNet: 200, telegram: origin })
 
 // ---- units
 assert.equal(calculate('(1,200*14)/100 - 2^3'), 160); assert.throws(() => calculate('process.exit()')); assert.throws(() => calculate('1/0')); ok('calculator')
@@ -175,6 +183,17 @@ const all = '00000000-0000-7000-8000-00000000fffe'; await api('POST', '/saved/ru
 push({ message: { text: '/list', chat } }); await until('list', () => sent.find(x => x.body.reply_markup?.inline_keyboard?.[1]?.[0]?.callback_data === `rn:${s2}`)); push({ callback_query: { id: '3', data: `rn:${s2}`, message: { message_id: 6, chat } } })
 await until('from Telegram', async () => (await api('GET', '/tasks')).filter((x: any) => x.title === 'two' && x.status === 'done').length === 2); await api('DELETE', `/saved/${s1}`); assert.equal((await api('GET', '/saved')).length, 1); ok('saved list runs from the app and from Telegram, once per press')
 
+const aid = id(); await api('POST', '/tasks', { id: aid, prompt: 'whats first' }); assert.match((await wait(aid, 'done')).steps[1].output, /غير متاحة/) // no app chosen yet
+await api('POST', '/apps', { apps: [{ id: 'com.whatsapp', mode: 'ask' }, { id: 'not.installed', mode: 'auto' }] }); assert.deepEqual(allowed, ['com.whatsapp']); assert.equal(out.length, 0)
+locked = true; const wid = id(); await api('POST', '/tasks', { id: wid, prompt: 'whats' }); await wait(wid, 'waiting_phone'); locked = false
+const wq = await wait(wid, 'waiting_approval'); assert.equal(wq.steps.at(-1).title, 'واتساب: ضغط "إرسال"'); assert.equal(out.length, 0)
+await api('POST', `/steps/${wq.steps.at(-1).id}`, { approve: true }); await wait(wid, 'done'); assert.deepEqual(out, ['hello'])
+const bid = id(); await api('POST', '/tasks', { id: bid, prompt: 'bank' }); assert.match((await wait(bid, 'done')).runs[0].result, /مش مسموح/)
+await api('POST', '/apps', { apps: [{ id: 'com.whatsapp', mode: 'auto' }] }); const wid2 = id(); await api('POST', '/tasks', { id: wid2, prompt: 'whats' }); await wait(wid2, 'done'); assert.equal(out.length, 2)
+stop = true; const wid3 = id(); await api('POST', '/tasks', { id: wid3, prompt: 'whats' }); await wait(wid3, 'cancelled'); stop = false
+assert.ok(needsYes({ label: 'ادفع الآن', hint: '' }, 'auto') && needsYes({ label: '', hint: 'btn' }, 'ask') && needsYes({ label: '', hint: 'send_button' }, 'ask') && !needsYes({ label: 'Settings', hint: '' }, 'ask'))
+ok('uses only the chosen apps, asks before sending, waits for unlock, and stops when told')
+
 offline = true; const oid = id(); await api('POST', '/tasks', { id: oid, prompt: 'later' }); await wait(oid, 'waiting_network'); await sleep(500); assert.equal((await api('GET', `/tasks/${oid}`)).runs.length, 1)
 await e.close(); e = start(); assert.equal((await api('POST', '/restore')).name, 'أحمد'); await wait(oid, 'waiting_network'); offline = false
 assert.equal((await wait(oid, 'done')).runs.length, 1); await until('late delivery', () => sent.filter(x => x.body.text?.includes('echo later')).length === 1); ok('no connection: the task waits, survives a restart, then runs once')
@@ -184,7 +203,7 @@ const cid = id(); await api('POST', '/tasks', { id: cid, prompt: 'x', runAt: Dat
 // ---- separate people
 await api('POST', '/logout'); await refused(api('GET', '/tasks'), 401); assert.equal(await api('POST', '/restore'), null)
 const b = await api('POST', '/accounts', { name: 'منى', password: 'tani-sirr-2026' })
-assert.equal((await api('GET', '/tasks')).length + (await api('GET', '/files')).length + (await api('GET', '/providers')).length, 0); await refused(api('GET', `/tasks/${rid}`), 404); await refused(api('GET', `/files/${done.files[0].id}`), 404)
+assert.equal((await api('GET', '/tasks')).length + (await api('GET', '/files')).length + (await api('GET', '/providers')).length, 0); await refused(api('GET', `/tasks/${rid}`), 404); await refused(api('GET', `/files/${done.files[0].id}`), 404); assert.deepEqual(allowed, [])
 const files = readdirSync(dir).filter(f => f.startsWith('user-')); assert.ok(files.some(f => f.includes(a.id)) && files.some(f => f.includes(b.id)))
 for (const f of readdirSync(dir)) { const raw = readFileSync(join(dir, f)); for (const s of ['SQLite format', 'research', 'sk-fake', 'تقرير', pw]) assert.ok(!raw.includes(s), `${s} in ${f}`) }
 ok('each person has a separate encrypted file and sees nothing of the other')

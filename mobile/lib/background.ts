@@ -13,6 +13,8 @@ AppRegistry.registerHeadlessTask('WakeelEngine', () => async () => {
 export const hasBackground = true
 export const backgroundOn = async () => (await getSecret('background')) !== '0'
 export const unrestricted = () => Native.unrestricted()
+export const openControlSettings = () => { Native.openControlSettings() }
+export const openAppInfo = () => { Native.openAppInfo() }
 export const openMakerSettings = () => { Native.openMakerSettings() }
 /** Called at sign in: on unless the person turned it off. */
 export async function startBackground() { if (await backgroundOn()) Native.setBackground(true) }

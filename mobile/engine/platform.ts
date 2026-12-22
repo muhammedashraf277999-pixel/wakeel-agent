@@ -18,7 +18,22 @@ export interface Platform {
   fetch(url: string, r: Req, loopback?: boolean): Promise<Res>
   pdfText(data: Uint8Array): Promise<string>
   notify(title: string, text: string): void
+  /** Using other apps on this phone. Absent on a computer. */
+  phone?: Phone
 }
+export interface Phone {
+  allow(apps: string[]): void
+  ready(): boolean
+  installed(): Promise<{ id: string; name: string }[]>
+  open(app: string): Promise<string>
+  screen(): Promise<string>
+  about(item: number): Promise<{ app: string; label: string; hint: string }>
+  act(kind: 'tap' | 'type' | 'up' | 'down' | 'back', item: number, text: string): Promise<string>
+}
+/** The phone is locked: the task waits for its owner to open it. */
+export class LockedError extends Error {}
+/** The person pressed stop while the agent was using an app. */
+export class StoppedByUser extends Error {}
 /** No answer came back at all, as opposed to an error answer. */
 export class NetworkError extends Error {}
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message) } }

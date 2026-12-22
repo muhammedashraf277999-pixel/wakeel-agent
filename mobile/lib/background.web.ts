@@ -2,6 +2,8 @@
 export const hasBackground = false
 export const backgroundOn = async () => true
 export const unrestricted = () => true
+export const openControlSettings = () => {}
+export const openAppInfo = () => {}
 export const openMakerSettings = () => {}
 export const startBackground = async () => {}
 export const stopBackground = () => {}

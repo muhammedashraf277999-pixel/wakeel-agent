@@ -11,7 +11,7 @@ create table agent (id text primary key, name text not null, instructions text n
 create table tool (id text primary key, source text not null check (source in ('mcp','skill')), ref text not null unique, title text not null, version text not null, hash text not null,
   manifest text not null, endpoint text, headers text, mode text not null default 'ask' check (mode in ('auto','ask','deny')));
 create table task (id text primary key, agent_id text not null references agent on delete cascade, title text not null, prompt text not null,
-  status text not null check (status in ('queued','running','waiting_approval','waiting_network','waiting_quota','done','failed','cancelled','scheduled')),
+  status text not null check (status in ('queued','running','waiting_approval','waiting_network','waiting_quota','waiting_phone','done','failed','cancelled','scheduled')),
   cron text, next_run_at integer, telegram integer not null default 1, by_run text, version integer not null default 1, created_at integer not null, updated_at integer not null);
 create index task_due on task (next_run_at);
 create table run (id text primary key, task_id text not null references task on delete cascade, scheduled_for integer not null, status text not null,

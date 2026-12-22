@@ -25,7 +25,7 @@ class WakeelModule : Module() {
   // Long waits must not hold up other calls, so every job gets its own thread.
   private val pool = Executors.newCachedThreadPool()
   private fun job(p: Promise, fn: () -> Any?) = pool.execute {
-    try { p.resolve(fn()) } catch (e: Refused) { p.reject(CodedException("ERR_REFUSED", e.message, null)) } catch (e: IOException) { p.reject(CodedException("ERR_NETWORK", "offline", null)) }
+    try { p.resolve(fn()) } catch (e: ControlError) { p.reject(CodedException(e.code, e.message, null)) } catch (e: Refused) { p.reject(CodedException("ERR_REFUSED", e.message, null)) } catch (e: IOException) { p.reject(CodedException("ERR_NETWORK", "offline", null)) }
     catch (e: Throwable) { p.reject(CodedException("ERR_WAKEEL", e.javaClass.simpleName, null)) }
   }
   private fun open(i: Intent) = try { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (e: RuntimeException) { false }
@@ -46,6 +46,16 @@ class WakeelModule : Module() {
       PDFBoxResourceLoader.init(context)
       PDDocument.load(data).use { PDFTextStripper().getText(it) }
     } }
+    // ---- using other apps
+    Function("allowApps") { apps: List<String> -> Control.allowed = apps.toSet() }
+    Function("canControl") { Control.service != null }
+    AsyncFunction("installedApps") { promise: Promise -> job(promise) { Control.installed(context) } }
+    AsyncFunction("openApp") { app: String, promise: Promise -> job(promise) { Control.open(app) } }
+    AsyncFunction("readScreen") { promise: Promise -> job(promise) { Control.screen() } }
+    AsyncFunction("aboutItem") { item: Int, promise: Promise -> job(promise) { Control.about(item) } }
+    AsyncFunction("act") { kind: String, item: Int, text: String, promise: Promise -> job(promise) { Control.act(kind, item, text) } }
+    Function("openControlSettings") { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+    Function("openAppInfo") { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
     Function("notify") { title: String, text: String -> Background.notify(context, title, text) }
     Function("setBackground") { on: Boolean -> Background.set(context.applicationContext, on) }
     Function("unrestricted") { context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) }

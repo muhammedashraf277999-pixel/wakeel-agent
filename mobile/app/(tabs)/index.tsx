@@ -9,9 +9,9 @@ import { askForPermissions, backgroundOn, hasBackground, unrestricted } from '..
 import { cronText, getLang, t, when } from '../../lib/i18n'
 
 type Task = { id: string; title: string; status: string; cron: string | null; next_run_at: number | null; last_run_at: number | null; agent: string }
-const open = ['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota'], ended = ['done', 'failed', 'cancelled']
+const open = ['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'], ended = ['done', 'failed', 'cancelled']
 let kept: 'all' | 'open' | 'scheduled' | 'done' = 'all' // keeps the filter when the screen is opened again
-const icons: Record<string, IconName> = { queued: 'hourglass-outline', running: 'flash', waiting_approval: 'hand-left', waiting_network: 'cloud-offline-outline', waiting_quota: 'battery-charging-outline', scheduled: 'calendar', done: 'checkmark', failed: 'alert', cancelled: 'stop' }
+const icons: Record<string, IconName> = { queued: 'hourglass-outline', running: 'flash', waiting_approval: 'hand-left', waiting_network: 'cloud-offline-outline', waiting_quota: 'battery-charging-outline', waiting_phone: 'lock-closed-outline', scheduled: 'calendar', done: 'checkmark', failed: 'alert', cancelled: 'stop' }
 const ideas = (): { icon: IconName; label: string; prompt: string; mode: 'now' | 'daily' }[] => [
   { icon: 'newspaper-outline', label: t('ملخص أخبار كل يوم', 'Daily news brief'), prompt: t('لخصلي أهم 5 أخبار في التكنولوجيا النهارده، ومع كل خبر رابطه', 'Summarize today\u2019s top 5 tech stories, each with its link'), mode: 'daily' },
   { icon: 'pricetags-outline', label: t('مقارنة أسعار', 'Compare prices'), prompt: t('قارن أسعار ومواصفات: ', 'Compare prices and specs of: '), mode: 'now' },

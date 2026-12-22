@@ -4,10 +4,14 @@ import { localText } from './cron'
 import type { Db } from './db'
 import { saveFile } from './files'
 import { getJson, mcp, type McpTool, type ToolDef } from './net'
-import { bytes, text, type Platform } from './platform'
+import { bytes, text, type Phone, type Platform } from './platform'
 import { hashOf, searchRegistry } from './store'
 
+export type AllowedApp = { id: string; name: string; mode: 'ask' | 'auto' }
 export type RunCtx = {
+  apps: AllowedApp[]
+  /** Waits until no other task is using the phone. */
+  hold: () => Promise<void>
   p: Platform; db: Db; uid: () => string; agentId: string; runId: string; canSchedule: boolean
   schedule: (t: { title: string; prompt: string; cron?: string; runAt?: number }) => Promise<void>
   save: (title: string, prompt: string) => Promise<unknown>
@@ -16,7 +20,7 @@ export type RunCtx = {
   seen: string[]
 }
 type Args = Record<string, unknown>
-export type Tool = { def: ToolDef; title: string; ask?: boolean; web?: boolean; run: (a: Args, x: RunCtx) => Promise<string> }
+export type Tool = { def: ToolDef; title: string; ask?: boolean | ((a: Args) => Promise<string | false>); web?: boolean; run: (a: Args, x: RunCtx) => Promise<string> }
 export type Installed = { id: string; source: string; title: string; manifest: string; endpoint: string | null; headers: string | null; mode: string }
 
 const str = (a: Args, k: string, max = 20_000) => { const v = a[k]; if (typeof v !== 'string' || !v.trim()) throw new Error(`المعامل ${k} مطلوب`); return v.slice(0, max) }
@@ -97,8 +101,30 @@ const scheduleTool: Tool = {
     return `تمت الجدولة: ${cron ?? localText(at!)}`
   },
 }
+// Money and account loss always need a yes. Sending and deleting need one unless the person allowed that app fully.
+const grave = /\b(pay|buy|purchase|checkout|order now|place order|transfer|withdraw|subscribe|delete account)\b|ادفع|دفع|شراء|اشتر|تحويل|حوّل|سحب|اشتراك|حذف الحساب|اطلب الآن|تأكيد الطلب/i
+const outward = /\b(send|post|publish|share|submit|delete|remove|confirm|call|reply|ok|yes|agree|accept|allow)\b|ارسال|إرسال|ارسل|أرسل|نشر|انشر|مشاركة|حذف|مسح|تأكيد|تاكيد|اتصال|رد|موافق|نعم|قبول|سماح/i
+export function needsYes(item: { label: string; hint: string }, mode: 'ask' | 'auto') {
+  const words = `${item.label} ${item.hint.replace(/_/g, ' ')}`
+  return grave.test(words) || (mode === 'ask' && (outward.test(words) || !item.label))
+}
+function appTools(phone: Phone, x: RunCtx): Tool[] {
+  const n = (a: Args) => { const i = Number(a.item); if (!Number.isInteger(i) || i < 0) throw new Error('اكتب رقم العنصر من الشاشة'); return i }
+  const app = (id: string) => x.apps.find(p => p.id === id)
+  const item = { type: 'integer', description: 'number in brackets from the latest screen' }
+  return [
+    { title: 'فتح تطبيق', def: def('app_open', `Open an app on this phone and see its screen. After every action you get the new screen. Allowed apps:\n${x.apps.map(a => `${a.id} = ${a.name}`).join('\n')}`, { app: { type: 'string', enum: x.apps.map(a => a.id) } }),
+      run: async a => { const id = str(a, 'app', 200); if (!app(id)) throw new Error('التطبيق ده مش مسموح'); await x.hold(); return phone.open(id) } },
+    { title: 'قراءة الشاشة', def: def('app_screen', 'Read the current screen of the open app again.', {}), run: async () => { await x.hold(); return phone.screen() } },
+    { title: 'ضغط', def: def('app_tap', 'Press an item.', { item }), run: async a => { await x.hold(); return phone.act('tap', n(a), '') },
+      ask: async a => { const i = await phone.about(n(a)), p = app(i.app); return !p || needsYes(i, p.mode) ? `${p?.name ?? i.app}: ضغط "${i.label || i.hint || 'زر من غير اسم'}"` : false } },
+    { title: 'كتابة', def: def('app_type', 'Replace the text of a field.', { item, text: S('text to write') }), run: async a => { await x.hold(); return phone.act('type', n(a), str(a, 'text', 5000)) } },
+    { title: 'تمرير', def: def('app_scroll', 'Scroll a scrollable item.', { item, direction: { type: 'string', enum: ['down', 'up'] } }), run: async a => { await x.hold(); return phone.act(a.direction === 'up' ? 'up' : 'down', n(a), '') } },
+    { title: 'رجوع', def: def('app_back', 'Go back one screen in the open app.', {}), run: async () => { await x.hold(); return phone.act('back', 0, '') } },
+  ]
+}
 export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
-  const all = [...builtin, ...(x.canSchedule ? [scheduleTool] : [])]
+  const all = [...builtin, ...(x.canSchedule ? [scheduleTool] : []), ...(x.p.phone && x.apps.length ? appTools(x.p.phone, x) : [])]
   for (const i of installed.filter(i => i.source === 'mcp')) for (const t of JSON.parse(i.manifest).tools as McpTool[]) all.push({
     title: `${i.title}: ${t.name}`, ask: i.mode !== 'auto',
     def: { type: 'function', function: { name: `x${i.id.slice(-6)}_${t.name.replace(/[^\w-]/g, '_')}`.slice(0, 64), description: `${i.title}: ${t.description}`, parameters: t.inputSchema } },
