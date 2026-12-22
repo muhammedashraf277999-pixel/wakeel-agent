@@ -1,0 +1,43 @@
+{
+  "name": "agent-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "worker": "tsx worker/index.ts",
+    "migrate": "tsx db/migrate.ts",
+    "create-owner": "tsx scripts/create-owner.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bash test/run.sh"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@node-rs/argon2": "^2.2.2",
+    "cron-parser": "^5.11.0",
+    "ioredis": "^6.2.0",
+    "ipaddr.js": "^2.5.0",
+    "jose": "^6.3.1",
+    "luxon": "^3.7.2",
+    "next": "^16.5.3",
+    "node-html-parser": "^9.0.22",
+    "otpauth": "^9.6.0",
+    "pg": "^8.23.1",
+    "qrcode-terminal": "^0.12.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.16",
+    "undici": "^8.14.1",
+    "unpdf": "^3.1.0",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/luxon": "^3.7.6",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "typescript": "^5.9.3"
+  }
+}

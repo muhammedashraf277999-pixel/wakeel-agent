@@ -1,0 +1,7 @@
+node_modules
+.next
+*.tsbuildinfo
+.env
+server/data
+deploy/backups
+deploy/caddy-extra/llm.caddy

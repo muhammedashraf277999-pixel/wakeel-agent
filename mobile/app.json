@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "وكيلي",
+    "slug": "wakeel",
+    "scheme": "wakeel",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "app.wakeel.mobile",
+      "versionCode": 1,
+      "allowBackup": false,
+      "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"],
+      "blockedPermissions": ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.VIBRATE", "android.permission.RECORD_AUDIO"],
+      "adaptiveIcon": { "backgroundColor": "#0F7A5A", "foregroundImage": "./assets/adaptive.png", "monochromeImage": "./assets/adaptive.png" }
+    },
+    "web": { "output": "single", "favicon": "./assets/icon.png" },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      ["expo-splash-screen", { "image": "./assets/adaptive.png", "imageWidth": 200, "backgroundColor": "#0F7A5A" }],
+      ["expo-secure-store", { "faceIDPermission": false }],
+      ["expo-sqlite", { "useSQLCipher": true }],
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": false, "enableMinifyInReleaseBuilds": true, "enableShrinkResourcesInReleaseBuilds": true } }]
+    ]
+  }
+}

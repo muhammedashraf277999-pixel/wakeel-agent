@@ -1,0 +1,93 @@
+name: wakeel
+x-server: &server
+  build: ../server
+  image: wakeel-server
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL_APP: postgres://wakeel_app:${APP_DB_PASSWORD}@db:5432/wakeel
+    DATABASE_URL_AUTH: postgres://wakeel_auth:${AUTH_DB_PASSWORD}@db:5432/wakeel
+    REDIS_URL: redis://redis:6379
+    MASTER_KEY: ${MASTER_KEY}
+    JWT_SECRET: ${JWT_SECRET}
+    TRUSTED_LLM_ORIGINS: http://freellmapi:3001
+    SEARXNG_URL: http://searxng:8080
+    TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    FILES_DIR: /data/files
+  volumes: [files:/data/files]
+  networks: [data, out]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: &logging { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  web:
+    <<: *server
+    depends_on: { migrate: { condition: service_completed_successfully }, redis: { condition: service_started } }
+  worker:
+    <<: *server
+    command: ["node", "--import", "tsx", "worker/index.ts"]
+    stop_grace_period: 30s
+    depends_on: { migrate: { condition: service_completed_successfully }, redis: { condition: service_started } }
+  # Only this short-lived container (and `owner`) ever sees the database owner's password.
+  migrate: &owner
+    <<: *server
+    restart: "no"
+    command: ["node", "--import", "tsx", "db/migrate.ts"]
+    environment:
+      <<: *env
+      DATABASE_URL_OWNER: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/wakeel
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+    depends_on: { db: { condition: service_healthy } }
+  owner:
+    <<: *owner
+    profiles: [setup]
+    command: ["node", "--import", "tsx", "scripts/create-owner.ts"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", POSTGRES_DB: wakeel }
+    volumes: [db:/var/lib/postgresql/data]
+    networks: [data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d wakeel"], interval: 5s, retries: 20 }
+    logging: *logging
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis:/data]
+    networks: [data]
+    logging: *logging
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment: { SEARXNG_SECRET: "${SEARXNG_SECRET}" }
+    volumes: [./searxng/settings.yml:/etc/searxng/settings.yml:ro]
+    networks: [out]
+    logging: *logging
+  freellmapi:
+    image: ghcr.io/tashfeenahmed/freellmapi:latest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      ENCRYPTION_KEY: ${FREELLMAPI_ENCRYPTION_KEY}
+      FREELLMAPI_HOST_BIND: 0.0.0.0 # behind a proxy: the first account needs the one-time code from the log
+    volumes: [freellmapi:/app/server/data]
+    networks: [out]
+    logging: *logging
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN}" }
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, ./caddy-extra:/etc/caddy/extra:ro, caddy:/data]
+    networks: [out]
+    logging: *logging
+
+networks:
+  data: { internal: true }
+  out: {}
+volumes: { db: {}, redis: {}, files: {}, freellmapi: {}, caddy: {} }

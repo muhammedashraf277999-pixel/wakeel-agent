@@ -1,0 +1,50 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { router } from 'expo-router'
+import { useState } from 'react'
+import { Button, Card, Chips, Field, Note, Row, Screen, T } from '../components/ui'
+import { sendTask, useApi, uuidv7 } from '../lib/api'
+import { dayName, t } from '../lib/i18n'
+import { pickAndUpload } from '../lib/transfer'
+
+export default function New() {
+  const client = useQueryClient()
+  const agents = useApi<{ id: string; name: string }[]>('/agents')
+  const [id] = useState(uuidv7) // one id for this form, so pressing send twice creates one task
+  const [prompt, setPrompt] = useState(''), [mode, setMode] = useState<'now' | 'once' | 'daily' | 'weekly'>('now')
+  const [time, setTime] = useState('08:00'), [offset, setOffset] = useState(1), [day, setDay] = useState(new Date().getDay())
+  const [agent, setAgent] = useState(''), [telegram, setTelegram] = useState(1)
+  const [busy, setBusy] = useState<'send' | 'file' | null>(null), [error, setError] = useState('')
+  const hm = time.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).match(/^([01]?\d|2[0-3]):([0-5]\d)$/)
+  const at = () => { const d = new Date(); d.setDate(d.getDate() + offset); d.setHours(+hm![1], +hm![2], 0, 0); return d }
+  const send = async () => {
+    setError('')
+    if (mode !== 'now' && !hm) return setError(t('اكتب الوقت بالشكل 08:30', 'Write the time as 08:30'))
+    if (mode === 'once' && at() < new Date()) return setError(t('الموعد ده فات', 'That time has passed'))
+    setBusy('send')
+    try {
+      await sendTask({ id, prompt: prompt.trim(), telegram: !!telegram, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Cairo',
+        ...(agent ? { agentId: agent } : {}), ...(mode === 'once' ? { runAt: at().toISOString() } : {}),
+        ...(mode === 'daily' ? { cron: `${+hm![2]} ${+hm![1]} * * *` } : mode === 'weekly' ? { cron: `${+hm![2]} ${+hm![1]} * * ${day}` } : {}) })
+      client.invalidateQueries()
+      router.back()
+    } catch (e) { setError((e as Error).message); setBusy(null) }
+  }
+  const attach = async () => {
+    setBusy('file'); setError('')
+    try { const name = await pickAndUpload(); if (name) { setPrompt(p => `${p}${p ? '\n' : ''}${t('الملف', 'File')}: ${name}`); client.invalidateQueries({ queryKey: ['/files'] }) } } catch (e) { setError((e as Error).message) }
+    setBusy(null)
+  }
+  return <Screen back title={t('مهمة جديدة', 'New task')} footer={<Button icon="send" busy={busy === 'send'} disabled={!prompt.trim() || !!busy} title={mode === 'now' ? t('نفّذ دلوقتي', 'Run now') : t('احفظ الموعد', 'Schedule')} onPress={send} />}>
+    <Field multiline label={t('عايز الوكيل يعمل إيه؟', 'What should the agent do?')} placeholder={t('ابحث عن أرخص 3 تذاكر طيران للرياض الأسبوع الجاي ورتبهم في جدول', 'Find the 3 cheapest flights to Riyadh next week and put them in a table')} value={prompt} onChangeText={setPrompt} maxLength={20000} />
+    <Button kind="soft" icon="attach" busy={busy === 'file'} disabled={!!busy} title={t('إرفاق ملف', 'Attach a file')} onPress={attach} />
+    <T w={500} size={14}>{t('إمتى؟', 'When?')}</T>
+    <Chips value={mode} onChange={setMode} items={[{ v: 'now', label: t('دلوقتي', 'Now') }, { v: 'once', label: t('مرة واحدة', 'Once') }, { v: 'daily', label: t('كل يوم', 'Daily') }, { v: 'weekly', label: t('كل أسبوع', 'Weekly') }]} />
+    {mode === 'once' ? <Chips value={offset} onChange={setOffset} items={Array.from({ length: 7 }, (_, i) => ({ v: i, label: i === 0 ? t('النهارده', 'Today') : i === 1 ? t('بكرة', 'Tomorrow') : dayName((new Date().getDay() + i) % 7) }))} /> : null}
+    {mode === 'weekly' ? <Chips value={day} onChange={setDay} items={[6, 0, 1, 2, 3, 4, 5].map(v => ({ v, label: dayName(v) }))} /> : null}
+    {mode !== 'now' ? <Field ltr label={t('الساعة (24 ساعة)', 'Time (24-hour)')} value={time} onChangeText={setTime} keyboardType="numbers-and-punctuation" maxLength={5} /> : null}
+    {(agents.data?.length ?? 0) > 1 ? <><T w={500} size={14}>{t('الوكيل', 'Agent')}</T><Chips value={agent || agents.data![0].id} onChange={setAgent} items={agents.data!.map(a => ({ v: a.id, label: a.name }))} /></> : null}
+    <T w={500} size={14}>{t('النتيجة توصل فين؟', 'Where should the result go?')}</T>
+    <Chips value={telegram} onChange={setTelegram} items={[{ v: 1, label: t('التطبيق وتيليجرام', 'App and Telegram') }, { v: 0, label: t('التطبيق بس', 'App only') }]} />
+    {error ? <Note bad text={error} /> : null}
+  </Screen>
+}

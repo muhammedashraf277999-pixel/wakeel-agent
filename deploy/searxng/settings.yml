@@ -1,0 +1,6 @@
+use_default_settings: true
+search:
+  formats: [html, json]
+server:
+  limiter: false # only reachable from our own containers
+  image_proxy: false
