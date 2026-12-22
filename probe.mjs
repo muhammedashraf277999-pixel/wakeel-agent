@@ -5316,6 +5316,14 @@ var parseNews = (xml) => parse(xml.replace(/<(\/?)link>/g, "<$1address>")).query
     return [];
   }
 });
+var words = (s) => s.toLowerCase().replace(/[أإآ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").split(/[^\p{L}\p{N}]+/u).map((w) => w.replace(/^(وال|بال|ال)(?=.{3})/, "")).filter((w) => w.length > 2);
+function relevant(query, l) {
+  const want = [...new Set(words(query))];
+  return !want.length ? l : l.filter((h) => {
+    const has = words(`${h.title} ${h.note} ${plain(h.url)}`).join(" ");
+    return want.filter((w) => has.includes(w)).length >= Math.min(want.length, want.length > 3 ? 3 : 2);
+  });
+}
 async function searchWeb(p, query, tavily, providers) {
   const q = encodeURIComponent(query), show = (l) => l.map((h) => `${h.title}
 ${h.url}
@@ -5336,18 +5344,19 @@ ${h.note.slice(0, 400)}`).join("\n\n");
     from(`https://www.bing.com/news/search?q=${q}&format=rss`, parseNews),
     from(`https://${/[\u0600-\u06ff]/.test(query) ? "ar" : "en"}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${q}&srlimit=2&format=json`, (s) => (JSON.parse(s).query?.search ?? []).map((w) => ({ title: `${w.title} (Wikipedia)`, url: `https://${/[\u0600-\u06ff]/.test(query) ? "ar" : "en"}.wikipedia.org/?curid=${w.pageid}`, note: clean(parse(w.snippet).text) })))
   ]);
-  const main = bing.length > 2 ? bing : [...bing, ...await from(`https://html.duckduckgo.com/html/?q=${q}`, parseDuck)];
+  const good = relevant(query, bing), duck = good.length > 2 ? [] : await from(`https://html.duckduckgo.com/html/?q=${q}`, parseDuck), main = [...good, ...relevant(query, duck)];
   const seen = /* @__PURE__ */ new Set(), once2 = (l, n) => l.filter((h) => !seen.has(h.url) && seen.add(h.url)).slice(0, n);
-  const parts = [show(once2(main, 8)), show(once2(news, 5)), show(once2(wiki, 2))];
-  if (main.length || news.length) return [parts[0], parts[1] && `\u0623\u062E\u0628\u0627\u0631:
-${parts[1]}`, parts[2]].filter(Boolean).join("\n\n");
+  const all = () => [show(once2(main.length ? main : [...bing, ...duck], 8)), show(once2(news, 5)), show(once2(wiki, 2))].map((s, i) => s && (i === 1 ? `\u0623\u062E\u0628\u0627\u0631:
+${s}` : s)).filter(Boolean).join("\n\n");
+  if (main.length || relevant(query, news).length) return all();
   if (offline >= 4) throw new NetworkError("\u0644\u0627 \u064A\u0648\u062C\u062F \u0627\u062A\u0635\u0627\u0644");
   const g = await native(p, providers, { contents: [{ parts: [{ text: `Search the web and list what you find, with sources, for: ${query}` }] }], tools: [{ google_search: {} }] }).catch(() => null);
   if (g) return `${g.text}
 
 ${g.sources.map((s) => `${s.title}
 ${s.url}`).join("\n\n")}`;
-  if (parts[2]) return parts[2];
+  const rest = all();
+  if (rest) return rest;
   throw new Error("\u0645\u0648\u0627\u0642\u0639 \u0627\u0644\u0628\u062D\u062B \u0645\u0634 \u0628\u062A\u0631\u062F \u062F\u0644\u0648\u0642\u062A\u064A. \u062C\u0631\u0651\u0628 \u0643\u0645\u0627\u0646 \u0634\u0648\u064A\u0629\u060C \u0623\u0648 \u0636\u064A\u0641 \u0645\u0641\u062A\u0627\u062D Tavily \u0645\u062C\u0627\u0646\u064A \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A.");
 }
 function pageText(html) {
@@ -5364,7 +5373,7 @@ function pageText(html) {
   doc.querySelectorAll("script,style,noscript,svg,nav,footer,aside,form,iframe,button").forEach((n) => n.remove());
   const size = (n) => n.structuredText.length;
   const story = [...doc.querySelectorAll("article"), ...doc.querySelectorAll("main"), ...doc.querySelectorAll("[role=main]")].sort((a, b) => size(b) - size(a))[0];
-  const at = story && size(story) > 300 ? story : doc, body = at.structuredText.replace(/\n{3,}/g, "\n\n").trim();
+  const at = story && size(story) > 300 ? story : doc, body = at.structuredText.replace(/<!doctype[^>]*>/i, "").replace(/\n{3,}/g, "\n\n").trim();
   const links = at.querySelectorAll("a").filter((a) => web(a.getAttribute("href") ?? "") && clean(a.text)).slice(0, 40).map((a) => `${clean(a.text).slice(0, 80)}: ${a.getAttribute("href")}`);
   const main = told.length > body.length / 2 ? told : body;
   if (main.length < 80 && about.length < 80) throw new Error("\u0627\u0644\u0635\u0641\u062D\u0629 \u062F\u064A \u0628\u062A\u062A\u0639\u0631\u0636 \u0628\u0627\u0644\u062C\u0627\u0641\u0627\u0633\u0643\u0631\u064A\u0628\u062A \u0623\u0648 \u0645\u062D\u062A\u0627\u062C\u0629 \u062A\u0633\u062C\u064A\u0644 \u062F\u062E\u0648\u0644\u060C \u0641\u0645\u0642\u062F\u0631\u062A\u0634 \u0623\u0642\u0631\u0627 \u0645\u062D\u062A\u0648\u0627\u0647\u0627. \u062C\u0631\u0651\u0628 \u0645\u0635\u062F\u0631 \u062A\u0627\u0646\u064A.");
@@ -5376,6 +5385,13 @@ ${main.slice(0, 12e3)}
 \u0631\u0648\u0627\u0628\u0637:
 ${links.join("\n")}`;
 }
+var plain = (u) => {
+  try {
+    u = decodeURI(u);
+  } catch {
+  }
+  return u.replace(/&amp;/g, "&").replace(/^https?:\/\/(www\.)?/i, "").replace(/[/#]+$/, "");
+};
 
 // platform.ts
 import { hashRaw } from "@node-rs/argon2";
