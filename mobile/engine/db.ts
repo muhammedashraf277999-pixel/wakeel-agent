@@ -51,6 +51,20 @@ create table lesson (id text primary key, course_id text not null references cou
   quiz text, task_id text, score integer, passed integer not null default 0, tries integer not null default 0, weak text, unique (course_id, pos));
 pragma user_version = 4;`
 
+// Units, the level test, and reviews that come back after longer and longer breaks.
+const V5 = `
+alter table lesson add column unit text;
+alter table lesson add column review_at integer;
+alter table lesson add column review_step integer not null default 0;
+create table exam (id text primary key, chat_id text not null references chat on delete cascade, kind text not null, unit text, quiz text not null, task_id text, score integer, passed integer not null default 0, tries integer not null default 0, weak text, created_at integer not null);
+create index exam_chat on exam (chat_id);
+create table deck (id text primary key, title text not null, created_at integer not null);
+create table card (id text primary key, deck_id text not null references deck on delete cascade, front text not null, back text not null, step integer not null default 0, due integer not null);
+create index card_deck on card (deck_id, due);
+create table study (id text primary key, kind text not null, ref text not null, points integer not null, score integer, at integer not null);
+create index study_at on study (at);
+pragma user_version = 5;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
@@ -58,6 +72,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 2) await raw.exec(`begin; ${V2} commit;`)
   if (user_version < 3) await raw.exec(`begin; ${V3} commit;`)
   if (user_version < 4) await raw.exec(`begin; ${V4} commit;`)
+  if (user_version < 5) await raw.exec(`begin; ${V5} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

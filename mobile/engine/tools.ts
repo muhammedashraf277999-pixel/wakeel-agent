@@ -15,6 +15,8 @@ import { hashOf, searchRegistry } from './store'
 import { watchVideo } from './video'
 import { courseTools } from './course'
 import { makeImage, type Cloudflare } from './image'
+import { checkFacts } from './facts'
+import { cardTool } from './study'
 import { closedSite, feedText, pageText, refusal, searchAll, UA, wasSeen, youtubeFeed } from './web'
 
 export type AllowedApp = { id: string; name: string; mode: 'ask' | 'auto' }
@@ -69,6 +71,11 @@ async function readPage(x: RunCtx, url: string) {
 
 const builtin: Tool[] = [
   { title: 'بحث الويب', web: true, def: def('web_search', 'Search the whole live web and news. Put other wordings in more: the same question in English and in Arabic, and from another angle. Returns titles, addresses and snippets. Then open the best results with read_page. To look inside one platform add site:, like site:youtube.com.', { query: S('search words'), more: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'up to 3 other wordings, in both languages' } }, ['query']), run: async (a, x) => searchAll(x.p, [str(a, 'query', 400), ...(Array.isArray(a.more) ? a.more : []).filter((q): q is string => typeof q === 'string').map(q => q.slice(0, 400))], (await x.db.one<{ v: string }>("select v from setting where k = 'tavily'"))?.v, x.providers) },
+  { title: 'مراجعة المعلومات', web: true, def: def('check_facts', 'Check important facts before you give them: prices, figures, dates, health, law, big claims. Counts how many separate sites say the same and returns the verdict with their words. Up to 4 facts.', { facts: { type: 'array', maxItems: 4, items: { type: 'object', required: ['claim', 'also'], properties: { claim: S('one short full sentence with its number or date'), also: S('the same sentence in the other language, English or Arabic') } } } }), run: async (a, x) => {
+    const l = (Array.isArray(a.facts) ? a.facts as Args[] : []).filter(f => typeof f?.claim === 'string' && f.claim.trim()).map(f => ({ claim: String(f.claim).trim().slice(0, 300), also: typeof f.also === 'string' ? f.also.trim().slice(0, 300) : undefined }))
+    if (!l.length) throw new Error('اكتب facts')
+    return checkFacts(x.p, l, (await x.db.one<{ v: string }>("select v from setting where k = 'tavily'"))?.v, x.providers, s => void x.seen.push(s))
+  } },
   { title: 'قراءة صفحة', web: true, def: def('read_page', 'Read a web page or online PDF, or list the newest videos of a YouTube playlist or channel. The address must come from the user, a search result or a page already read.', { url: S('full address') }), run: (a, x) => readPage(x, str(a, 'url', 2000)) },
   { title: 'مشاهدة فيديو', web: true, def: def('watch_video', "Watch a video or listen to a recording and get its summary, key points with times and what is on screen. Takes a public YouTube address, a direct address of a video file, or the exact name of one of the user's files. For a video over 40 minutes call it once per part.", { source: S('address or file name'), want: S('what the user wants from it, in their words'), from_minute: { type: 'number' }, to_minute: { type: 'number' } }, ['source', 'want']), run: (a, x) => watchVideo({ ...x, mediaMax: x.p.mediaMax }, str(a, 'source', 2000).trim(), str(a, 'want', 2000), Number(a.from_minute) || undefined, Number(a.to_minute) || undefined) },
   { title: 'حساب', def: def('calculate', 'Exact arithmetic with + - * / % ^ and parentheses.', { expression: S('e.g. (1200*14)/100') }), run: async a => String(calculate(str(a, 'expression', 1000))) },
@@ -249,7 +256,7 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
     return x.team!.run(jobs)
   } })
   if (x.canSchedule && x.follow) all.push({ title: 'نشرة أخبار يومية', def: def('daily_news', 'Send the user a daily news digest on a topic at a fixed time, from large newspapers and the sites they name, with links and dates and no repeats. Use it instead of schedule_task when they ask to follow news.', { topic: S('the topic in their language, then a comma and the same in English'), time: S('HH:MM, 24-hour, default 08:00'), sites: { type: 'array', items: { type: 'string' }, description: 'addresses of sites they named' } }, ['topic']), run: a => x.follow!(str(a, 'topic', 200), typeof a.time === 'string' ? a.time : '08:00', (Array.isArray(a.sites) ? a.sites : []).map(String)) })
-  all.push(...courseTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
+  all.push(cardTool, ...courseTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
   if (x.p.health) all.push({ title: 'صحة الجهاز', def: def('device_health', 'Battery, memory, storage and connection of this device, and how the agent itself is doing.', {}), run: async () => {
     const since = Date.now() - 86_400_000, r = await x.db.all("select status, count(*) as n from run where started_at > ? group by status", since), bad = await x.db.all("select t.title, r.error from run r join task t on t.id = r.task_id where r.status = 'failed' and r.started_at > ? order by r.started_at desc limit 5", since)
     return `${await x.p.health!()}\n\nمهام آخر 24 ساعة: ${r.map(z => `${z.status} ${z.n}`).join('، ') || 'لا يوجد'}${bad.length ? `\nاللي فشل:\n${bad.map(z => `- ${z.title}: ${z.error}`).join('\n')}` : ''}`

@@ -1,11 +1,12 @@
 import type { Q } from './db'
 import { ApiError, type Platform, type Row } from './platform'
 import type { RunCtx, Tool } from './tools'
+import { DAY, GAPS, studied } from './study'
 import { youtubeId } from './video'
 import { wasSeen } from './web'
 
 export const PASS = 70
-type Question = { q: string; options: string[]; answer: number; why: string }
+type Question = { q: string; options: string[]; answer: number; why: string; /** In a review: the lesson it came from. */ lesson?: string }
 const S = (description: string) => ({ type: 'string', description })
 const word = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
@@ -16,9 +17,9 @@ export function courseTools(x: RunCtx): Tool[] {
   return [
     { title: 'حفظ دروس الكورس', def: { type: 'function', function: { name: 'set_lessons', description: "Turn this chat into a course when the user wants to learn a subject: saves the ordered lessons on their course page, where they start each lesson, take its quiz and see progress. First find real open sources with web_search (YouTube videos, open courses, guides). Each lesson takes one sitting. Call it again to change the lessons that have not begun; begun lessons stay.", parameters: { type: 'object', required: ['title', 'learner', 'lessons'], properties: {
       title: S('the subject, short'), learner: S('level, weekly time, goal and language of the learner'),
-      lessons: { type: 'array', maxItems: 40, items: { type: 'object', required: ['title', 'aim', 'sources'], properties: { title: S('lesson title'), aim: S('what the learner can do after it'), sources: { type: 'array', maxItems: 4, items: { type: 'object', properties: { title: S('source title'), url: S('exact address from search results') }, required: ['title', 'url'] } } } } } } } } },
+      lessons: { type: 'array', maxItems: 40, items: { type: 'object', required: ['title', 'unit', 'aim', 'sources'], properties: { title: S('lesson title'), unit: S('name of its unit; 3 to 6 lessons that belong together share one'), aim: S('what the learner can do after it'), sources: { type: 'array', maxItems: 4, items: { type: 'object', properties: { title: S('source title'), url: S('exact address from search results') }, required: ['title', 'url'] } } } } } } } } },
     run: async a => {
-      const list = (Array.isArray(a.lessons) ? a.lessons as Row[] : []).slice(0, 40).map(l => ({ title: word(l?.title, 200), aim: word(l?.aim, 400), sources: (Array.isArray(l?.sources) ? l.sources as Row[] : []).slice(0, 4).map(s => ({ title: word(s?.title, 200), url: word(s?.url, 1000) })) })).filter(l => l.title), title = word(a.title, 150)
+      const list = (Array.isArray(a.lessons) ? a.lessons as Row[] : []).slice(0, 40).map(l => ({ title: word(l?.title, 200), unit: word(l?.unit, 150), aim: word(l?.aim, 400), sources: (Array.isArray(l?.sources) ? l.sources as Row[] : []).slice(0, 4).map(s => ({ title: word(s?.title, 200), url: word(s?.url, 1000) })) })).filter(l => l.title), title = word(a.title, 150)
       if (!title || !list.length) throw new Error('اكتب title و lessons')
       let lost = 0
       // Only addresses that were really found are kept, so no lesson points to an invented page.
@@ -27,34 +28,63 @@ export function courseTools(x: RunCtx): Tool[] {
         await q.run('insert into course (id, title, learner, created_at) values (?,?,?,?) on conflict (id) do update set title = excluded.title, learner = excluded.learner', chat, title, word(a.learner, 600), Date.now())
         await q.run('delete from lesson where course_id = ? and quiz is null', chat)
         const n = (await q.one<{ n: number }>('select coalesce(max(pos), 0) as n from lesson where course_id = ?', chat))!.n
-        for (const [i, l] of list.entries()) await q.run('insert into lesson (id, course_id, pos, title, aim, sources) values (?,?,?,?,?,?)', x.uid(), chat, n + i + 1, l.title, l.aim, JSON.stringify(l.sources))
+        for (const [i, l] of list.entries()) await q.run('insert into lesson (id, course_id, pos, title, aim, sources, unit) values (?,?,?,?,?,?,?)', x.uid(), chat, n + i + 1, l.title, l.aim, JSON.stringify(l.sources), l.unit || null)
         return n
       })
       return `اتحفظ ${list.length} درس${kept ? ` بعد ${kept} بدأهم قبل كده` : ''}.${lost ? ` ${lost} رابط اتشال لأنه ماظهرش في أي بحث.` : ''} قول لصاحبك يفتح صفحة الكورس ويبدأ الدرس الأول.`
     } },
-    { title: 'تجهيز اختبار', def: { type: 'function', function: { name: 'make_quiz', description: 'Save the quiz of a lesson you just taught. The app shows it, marks it and explains the mistakes, so never write its questions or answers in your reply. 4 to 6 questions that test understanding and use, not memory of words. Wrong options must be believable.', parameters: { type: 'object', required: ['lesson', 'questions'], properties: {
-      lesson: { type: 'integer', description: 'lesson number' }, questions: { type: 'array', items: { type: 'object', required: ['q', 'options', 'answer', 'why'], properties: { q: S('question'), options: { type: 'array', items: { type: 'string' } }, answer: { type: 'integer', description: 'index of the right option, from 0' }, why: S('why it is right, without naming an option by letter or number') } } } } } } },
+    { title: 'تجهيز اختبار', def: { type: 'function', function: { name: 'make_quiz', description: 'Save a quiz: of a lesson you just taught, of a whole unit, or a level test before a course. The app shows it, marks it and explains the mistakes, so never write its questions or answers in your reply. 4 to 6 questions for a lesson, 8 to 10 for a unit exam (new questions, more of what they got wrong), 8 for a level test (from very easy to hard), that test understanding and use, not memory of words. Wrong options must be believable.', parameters: { type: 'object', required: ['of', 'questions'], properties: {
+      of: { type: 'string', enum: ['lesson', 'unit', 'level'] }, lesson: { type: 'integer', description: 'lesson number, for a lesson' }, unit: S('exact unit name, for a unit'), questions: { type: 'array', items: { type: 'object', required: ['q', 'options', 'answer', 'why'], properties: { q: S('question'), options: { type: 'array', items: { type: 'string' } }, answer: { type: 'integer', description: 'index of the right option, from 0' }, why: S('why it is right, without naming an option by letter or number') } } } } } } },
     run: async a => {
-      const all: Question[] = (Array.isArray(a.questions) ? a.questions as Row[] : []).slice(0, 8).map(z => ({ q: word(z?.q, 600), options: (Array.isArray(z?.options) ? z.options : []).map((o: unknown) => word(o, 300)).slice(0, 6), answer: Number(z?.answer), why: word(z?.why, 800) }))
+      const all: Question[] = (Array.isArray(a.questions) ? a.questions as Row[] : []).slice(0, 12).map(z => ({ q: word(z?.q, 600), options: (Array.isArray(z?.options) ? z.options : []).map((o: unknown) => word(o, 300)).slice(0, 6), answer: Number(z?.answer), why: word(z?.why, 800) }))
       if (all.length < 3 || all.some(z => !z.q || z.options.length < 2 || z.options.some(o => !o) || new Set(z.options).size < z.options.length || !Number.isInteger(z.answer) || !z.options[z.answer])) throw new Error('محتاج 3 أسئلة على الأقل، لكل سؤال اختيارات مختلفة و answer رقم الاختيار الصح من 0')
-      const mixed = all.map(z => { const right = z.options[z.answer], options = z.options.map(o => [x.p.random(1)[0], o] as const).sort((m, n) => m[0] - n[0]).map(o => o[1]); return { ...z, options, answer: options.indexOf(right) } })
+      const mixed = mix(x.p, all), of = a.of === 'unit' || a.of === 'level' ? a.of : 'lesson', task = "(select task_id from run where id = ?)"
+      if (of !== 'lesson') {
+        const unit = of === 'unit' ? word(a.unit, 150) : null
+        if (unit !== null && !await x.db.one('select 1 from lesson where course_id = ? and unit = ?', chat, unit)) throw new Error('اسم الوحدة غير موجود في الكورس')
+        await x.db.run(`insert into exam (id, chat_id, kind, unit, quiz, task_id, created_at) values (?,?,?,?,?,${task},?)`, x.uid(), chat, of, unit, JSON.stringify(mixed), x.runId, Date.now())
+        return `${of === 'unit' ? 'امتحان الوحدة' : 'اختبار تحديد المستوى'} جاهز تحت ردك. قول لصاحبك يدوس عليه.${of === 'level' ? ' ما تعملش الكورس دلوقتي: استنى نتيجته.' : ''}`
+      }
       if (!await x.db.run('update lesson set quiz = ?, task_id = (select task_id from run where id = ?) where course_id = ? and pos = ?', JSON.stringify(mixed), x.runId, chat, Number(a.lesson))) throw new Error('رقم الدرس غير موجود')
       return 'الاختبار جاهز تحت ردك. قول لصاحبك يدوس عليه لما يخلص قراية.'
     } },
   ]
 }
-/** Marks the answers here, not by a model, so a mark is always right and costs nothing. */
-export async function markQuiz(q: Q, id: string, answers: number[]) {
-  const l = await q.one('select quiz from lesson where id = ?', id), quiz = JSON.parse(l?.quiz ?? 'null') as Question[] | null
-  if (!quiz) throw new ApiError(404, 'غير موجود')
-  if (answers.length !== quiz.length) throw new ApiError(400, 'جاوب على كل الأسئلة')
-  const results = quiz.map((z, i) => ({ right: z.answer, ok: answers[i] === z.answer, why: z.why })), score = Math.round(100 * results.filter(r => r.ok).length / quiz.length)
-  await q.run('update lesson set score = ?, passed = max(passed, ?), tries = tries + 1, weak = ? where id = ?', score, score >= PASS ? 1 : 0, JSON.stringify(quiz.filter((_, i) => !results[i].ok).map(z => z.q)), id)
-  return { score, passed: score >= PASS, results }
+const mix = (p: Platform, l: Question[]) => l.map(z => { const right = z.options[z.answer], options = z.options.map(o => [p.random(1)[0], o] as const).sort((m, n) => m[0] - n[0]).map(o => o[1]); return { ...z, options, answer: options.indexOf(right) } })
+/** A lesson quiz and an exam open and are marked the same way. */
+export const quizOf = async (q: Q, id: string): Promise<Row | undefined> => await q.one("select id, course_id as course, 'lesson' as kind, pos, title, unit, quiz, tries, review_at from lesson where id = ? and quiz is not null", id)
+  ?? await q.one('select id, chat_id as course, kind, null as pos, unit as title, unit, quiz, tries, null as review_at from exam where id = ?', id)
+/** Questions from passed lessons whose time has come, the missed ones first. Made here, so it is free and works offline. */
+export async function reviewOf(q: Q, p: Platform, uid: () => string, course: string, now = Date.now()) {
+  const open = await q.one<{ id: string }>("select id from exam where chat_id = ? and kind = 'review' and tries = 0", course)
+  if (open) return open.id
+  const due = await q.all('select id, quiz, weak from lesson where course_id = ? and review_at <= ? order by review_at limit 4', course, now)
+  if (!due.length) throw new ApiError(404, 'مفيش مراجعة دلوقتي')
+  const list = due.flatMap(l => { const weak = JSON.parse(l.weak ?? '[]') as string[]; return (JSON.parse(l.quiz) as Question[]).map(z => [weak.includes(z.q) ? 0 : 1 + p.random(1)[0], z] as const).sort((a, b) => a[0] - b[0]).slice(0, 3).map(([, z]) => ({ ...z, lesson: l.id })) }), id = uid()
+  await q.run("insert into exam (id, chat_id, kind, quiz, created_at) values (?,?,'review',?,?)", id, course, JSON.stringify(mix(p, list)), now)
+  return id
 }
-export const courseOf = async (q: Q, chat: string) => { const c = await q.one('select * from course where id = ?', chat); return c ? { ...c, lessons: (await q.all('select * from lesson where course_id = ? order by pos', chat)).map(l => ({ ...l, sources: JSON.parse(l.sources) as { title: string; url: string }[], weak: JSON.parse(l.weak ?? '[]') as string[] })) } as unknown as { id: string; title: string; learner: string; lessons: Row[] } : null }
+/** Marks the answers here, not by a model, so a mark is always right and costs nothing. */
+export async function markQuiz(q: Q, uid: () => string, id: string, answers: number[], now = Date.now()) {
+  const l = await quizOf(q, id)
+  if (!l) throw new ApiError(404, 'غير موجود')
+  const quiz = JSON.parse(l.quiz) as Question[]
+  if (answers.length !== quiz.length) throw new ApiError(400, 'جاوب على كل الأسئلة')
+  const results = quiz.map((z, i) => ({ right: z.answer, ok: answers[i] === z.answer, why: z.why })), score = Math.round(100 * results.filter(r => r.ok).length / quiz.length), passed = score >= PASS
+  await q.run(`update ${l.kind === 'lesson' ? 'lesson' : 'exam'} set score = ?, passed = max(passed, ?), tries = tries + 1, weak = ? where id = ?`, score, passed ? 1 : 0, JSON.stringify(quiz.filter((_, i) => !results[i].ok).map(z => z.q)), id)
+  await studied(q, uid(), l.kind, id, 5, score, now)
+  // Remembered: the next review is later. Forgotten: it comes back tomorrow. Only the first answer to a review counts.
+  if (l.kind === 'lesson' && passed && !l.review_at) await q.run('update lesson set review_at = ?, review_step = 0 where id = ?', now + GAPS[0] * DAY, id)
+  if (l.kind === 'review' && !l.tries) for (const from of new Set(quiz.map(z => z.lesson!))) {
+    const step = quiz.every((z, i) => z.lesson !== from || results[i].ok) ? Math.min((await q.one('select review_step as n from lesson where id = ?', from))!.n + 1, GAPS.length - 1) : 0
+    await q.run('update lesson set review_step = ?, review_at = ? where id = ?', step, now + GAPS[step] * DAY, from)
+  }
+  return { score, passed, results }
+}
+export const courseOf = async (q: Q, chat: string) => { const c = await q.one('select * from course where id = ?', chat); return c ? { ...c, lessons: (await q.all('select * from lesson where course_id = ? order by pos', chat)).map(l => ({ ...l, unit: l.unit as string | null, sources: JSON.parse(l.sources) as { title: string; url: string }[], weak: JSON.parse(l.weak ?? '[]') as string[] })), exams: (await q.all("select id, kind, unit, score, passed, tries, weak from exam where chat_id = ? and kind <> 'review' order by created_at desc", chat)).map(e => ({ ...e, weak: JSON.parse(e.weak ?? '[]') as string[] })) } as unknown as { id: string; title: string; learner: string; lessons: Row[]; exams: Row[] } : null }
 export const teacher = (c: NonNullable<Awaited<ReturnType<typeof courseOf>>>) => `أنت الأستاذ في كورس "${c.title}". الطالب: ${c.learner}
 الدروس:
-${c.lessons.map(l => `${l.pos}. ${l.title}${l.passed ? ` (نجح ${l.score}%)` : l.score !== null ? ` (${l.score}%، محتاج مراجعة)` : ''}${l.weak.length ? ` | غلط في: ${l.weak.join(' / ').slice(0, 300)}` : ''}`).join('\n')}
-لما يطلب درس: 1) افتح مصادره (watch_video للفيديو، read_page للصفحة) وماتعتمدش على ذاكرتك بس. لو مصدر ما اتفتحش قول ده واعتمد على الباقي أو ابحث عن بديل مفتوح. 2) اكتب الدرس كامل بعناوين ##: الفكرة ببساطة، الشرح خطوة خطوة بأمثلة من الحياة، ملخص الفيديو بأهم نقاطه وتوقيتها ورابطه، أشهر الأخطاء، وتمرين عملي يعمله بإيده. 3) اربطه باللي فات وباللي غلط فيه. 4) في الآخر احفظ الاختبار بـ make_quiz، ومن غيره الدرس مش كامل.
+${c.lessons.map((l, i) => `${l.unit && l.unit !== c.lessons[i - 1]?.unit ? `الوحدة: ${l.unit}\n` : ''}${l.pos}. ${l.title}${l.passed ? ` (نجح ${l.score}%)` : l.score !== null ? ` (${l.score}%، محتاج مراجعة)` : ''}${l.weak.length ? ` | غلط في: ${l.weak.join(' / ').slice(0, 300)}` : ''}`).join('\n')}${c.exams.filter(e => e.score !== null).map(e => `\n${e.kind === 'unit' ? `امتحان الوحدة ${e.unit}` : 'اختبار تحديد المستوى'}: ${e.score}%${e.weak.length ? ` | غلط في: ${e.weak.join(' / ').slice(0, 300)}` : ''}`).join('')}
+لما يطلب درس: 1) افتح مصادره (watch_video للفيديو، read_page للصفحة) وماتعتمدش على ذاكرتك بس. لو مصدر ما اتفتحش قول ده واعتمد على الباقي أو ابحث عن بديل مفتوح. 2) اكتب الدرس كامل بعناوين ##: الفكرة ببساطة، الشرح خطوة خطوة بأمثلة من الحياة، ملخص الفيديو بأهم نقاطه وتوقيتها ورابطه، أشهر الأخطاء، وتمرين عملي يعمله بإيده. 3) اربطه باللي فات وباللي غلط فيه. 4) في الآخر احفظ الاختبار بـ make_quiz (of=lesson)، ومن غيره الدرس مش كامل.
+لما يطلب امتحان وحدة: make_quiz (of=unit) بأسئلة جديدة على كل دروسها، وأكتر على اللي غلط فيه، وماتكتبش الأسئلة في ردك.
 لما يبعت حل تمرين: صححه بهدوء، قول الصح والغلط وليه، وادّيه درجة. لما يسأل: جاوب بمثال، واسأله سؤال قصير تتأكد إنه فهم. ماتقولش الإجابة على طول لو يقدر يوصلها بتلميح.`
