@@ -1,8 +1,8 @@
 name: build
 on: { push: { branches: [main] }, pull_request: {}, workflow_dispatch: {} }
-# Files go to one prerelease: the account's artifact storage is small.
+# Files go to branches of this repository: the account's artifact storage is full.
 permissions: { contents: write }
-env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+env: { GH_TOKEN: "${{ github.token }}" }
 concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   engine:
@@ -28,7 +28,7 @@ jobs:
       - run: npx expo prebuild -p android --no-install
       - run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
         working-directory: mobile/android
-      - run: gh release upload builds android/app/build/outputs/apk/release/app-release.apk --clobber
+      - run: bash ../.github/keep.sh builds-android android/app/build/outputs/apk/release/app-release.apk
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -43,5 +43,5 @@ jobs:
       # Installs it the way a person would, then drives the installed copy.
       - run: ./release/Wakeel-Setup.exe //S && sleep 15 && npm run test:app -- "$LOCALAPPDATA/Programs/wakeel-desktop/Wakeel.exe" || { ls "$LOCALAPPDATA/Programs"/*; exit 1; }
       - if: always()
-        run: gh release upload builds shot-*.png --clobber
-      - run: gh release upload builds release/Wakeel-Setup.exe --clobber
+        run: bash ../.github/keep.sh shots-windows shot-*.png
+      - run: bash ../.github/keep.sh builds-windows release/Wakeel-Setup.exe
