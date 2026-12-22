@@ -18,7 +18,7 @@ export interface Platform {
   fetch(url: string, r: Req, loopback?: boolean): Promise<Res>
   /** The largest video or recording kept here, in bytes. */
   mediaMax: number
-  pdfText(data: Uint8Array): Promise<string>
+  /** Pages end with a form feed. */ pdfText(data: Uint8Array): Promise<string>
   notify(title: string, text: string): void
   /** Loads `html` in a hidden page with no network and no files, and gives the text that the promise in `script` ends with. */
   runPage?(html: string, script: string): Promise<string>

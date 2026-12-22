@@ -3,6 +3,7 @@ import { accounts, type Opened } from './accounts'
 import { cronError, localText, nextRun, nowText } from './cron'
 import { wrap, type Db, type Q } from './db'
 import { cleanCode, syncer } from './sync'
+import { remember } from './desk'
 import { MAX_FILE, saveFile } from './files'
 import { pdfPage } from './office'
 import { exportAll, importAll, lockWith, openBackup } from './backup'
@@ -26,7 +27,7 @@ const SAME = 'مفيش جديد من آخر مرة', SAME_MARK = 'NO_CHANGE', AS
 const question = (args: string) => { try { return String(JSON.parse(args).question ?? '').slice(0, 1000) } catch { return '' } }
 /** Tools at hand in small talk, and the one that opens the others. */
 const MORE = 'more_tools', TALK = new Set(['web_search', 'read_page', 'watch_video', 'remember', MORE])
-const WORK = /اعمل|ارسم|صمم|اكتب|ملف|فايل|ابعت|فكرني|ذكرني|احفظ|جدول|لخص|فيديو|صور|موعد|مواعيد|ميعاد|[اإ]يميل|https?:|\b(pdf|word|excel|file|email|mail|remind|schedule|draw|send|make|create|write|build|summar\w*|video|picture|image|photo)\b/i
+const WORK = /اعمل|ارسم|صمم|اكتب|ملف|فايل|ابعت|فكرني|ذكرني|احفظ|جدول|لخص|ترجم|حلل|رتب|فيديو|صور|موعد|مواعيد|ميعاد|[اإ]يميل|https?:|\b(pdf|word|excel|file|email|mail|remind|schedule|draw|send|make|create|write|build|translate|analy[sz]e|plan|summar\w*|video|picture|image|photo)\b/i
 const LESSON = /(الدرس|lesson) \d+|امتحان الوحدة|unit exam/i
 class Stopped extends Error {}
 
@@ -226,7 +227,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const own = agent.provider_id && providers.find(r => r.id === agent.provider_id)
       if (own && agent.model) Object.assign(own, { model: agent.model, auto: false })
       const installed = await q.all<Installed>("select * from tool where mode <> 'deny' order by id")
-      const memories = await q.all('select body from memory where agent_id = ? order by id', agent.id)
+      const memories = await q.all('select body from memory order by id')
       const { past, read } = t.chat_id ? await talkBefore(q, t) : { past: [], read: [] }, course = t.chat_id ? await courseOf(q, t.chat_id) : null, role = t.chat_id ? (await q.one('select brief from chat where id = ?', t.chat_id))?.brief as string | null : null
       const recent = t.cron || past.length ? [] : await q.all("select t.title, r.result from run r join task t on t.id = r.task_id where r.status = 'done' and t.agent_id = ? and r.finished_at > ? order by r.finished_at desc limit 3", agent.id, Date.now() - 86_400_000)
       const editions = t.digest ? (await q.all("select result from run where task_id = ? and status = 'done' order by finished_at desc limit 2", taskId)).map(r => String(r.result)) : []
@@ -246,7 +247,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     let steps = await load(db)
     const ctx: RunCtx = { p, db, chatId: t.chat_id, shut: new Map(),
       follow: async (topic, time, sites) => { const d = digestBody.safeParse({ topic, time, sites }); if (!d.success) throw new Error('الموضوع أو الوقت أو الموقع مكتوب غلط'); await db.tx(q => createDigest(q, uid(), d.data, agent.id, run.id)); return `اتعملت. النشرة هتوصل كل يوم الساعة ${d.data.time}.` },
-      images: got.pictures, providers: got.providers, uid, apps: got.apps, folder: got.folder, mail: got.mail, ical: got.ical,
+      images: got.pictures, providers: got.providers, uid, ask: async (kind, messages) => { const r = await router.chat(got.providers, kind, null, messages, []); const out = typeof r.message.content === 'string' ? r.message.content.trim() : ''; if (!out) throw new Error('النموذج ما كتبش رد'); return out }, apps: got.apps, folder: got.folder, mail: got.mail, ical: got.ical,
       hold: async () => { for (let i = 0; phoneRun && phoneRun !== run.id; i++) { if (i > 240 || !x.live) throw new Error('مهمة تانية بتستخدم الموبايل'); await sleep(500) } phoneRun = run.id }, agentId: agent.id, runId: run.id, canSchedule: !t.by_run && !t.cron, seen: [t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))],
       schedule: async n => void await db.tx(q => createTask(q, { id: uid(), title: n.title, prompt: n.prompt, cron: n.cron, runAt: n.runAt, watch: false, agentId: agent.id, telegram: !!t.telegram || !!t.chat_id }, run.id)),
       save: (title, prompt) => saveTask(db, uid(), title, prompt),
@@ -339,7 +340,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
             const args = JSON.parse(JSON.parse(st.input!).args || '{}')
             st.output = (await tool.run(args && typeof args === 'object' ? args : {}, ctx)).slice(0, 15_000); st.status = 'done'
           } catch (e) {
-            if (e instanceof LockedError) { await save(q => q.run("update step set status = 'approved' where id = ?", st.id)); throw e }
+            if (e instanceof LockedError || (tool?.resumes && (e instanceof NetworkError || e instanceof QuotaError))) { await save(q => q.run("update step set status = 'approved' where id = ?", st.id)); throw e }
             if (e instanceof StoppedByUser) await db.run("update task set status = 'cancelled', next_run_at = null, updated_at = ? where id = ?", Date.now(), taskId)
             st.status = 'failed'; st.output = `خطأ: ${errorText(e)}` }
           if (tool?.web && st.status === 'done') ctx.seen.push(st.output)
@@ -811,6 +812,12 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       await audit(q, 'agent_deleted')
     }))],
     ['GET', /^\/memories$/, async (_b, _m, { db }) => db.all('select id, body as text from memory order by id desc')],
+    ['POST', /^\/memories$/, on(z.object({ id: id36, text: z.string().trim().min(2).max(500) }).strict(), (b, _m, { db }) => db.tx(async q => {
+      if (await q.run('update memory set body = ? where id = ?', b.text, b.id)) return
+      const a = await q.one<{ id: string }>('select id from agent order by id limit 1'); if (!a) throw new ApiError(409, 'اربط نموذج الأول من الإعدادات')
+      await remember(q, () => b.id, a.id, b.text).catch(e => { throw new ApiError(409, errorText(e)) })
+    }))],
+    ['DELETE', /^\/memories$/, on(none, (_b, _m, { db }) => db.tx(async q => { await q.run('delete from memory'); await audit(q, 'memory_cleared') }))],
     ['DELETE', new RegExp(`^/memories/${ID}$`), on(none, async (_b, m, { db }) => { await db.run('delete from memory where id = ?', m[1]) })],
     ['GET', /^\/activity$/, async (_b, _m, { db }) => db.all('select id, action, at from audit order by at desc limit 100')],
     ['GET', /^\/apps$/, async (_b, _m, { db }) => ({ ready: !!p.phone?.ready(), allowed: await appsOf(db), installed: await p.phone?.installed() ?? [] })],

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button, Card, Chips, Empty, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { View } from 'react-native'
+import { startChat } from '../../lib/ask'
 import { TimeField } from '../../components/time'
 import { clock, dayName, t, when } from '../../lib/i18n'
 
@@ -13,7 +14,7 @@ const blank = () => ({ id: uuidv7(), title: '', note: '', time: '10:00', day: 0,
 
 export default function Events() {
   const c = useColors(), client = useQueryClient(), q = useApi<Event[]>('/events', 30_000), brief = useApi<{ time: string | null; text: string | null }>('/brief', 60_000)
-  const [f, set] = useState<ReturnType<typeof blank> | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [morning, setMorning] = useState('08:00')
+  const [f, set] = useState<ReturnType<typeof blank> | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [morning, setMorning] = useState('08:00'), [todo, setTodo] = useState(''), [ahead, setAhead] = useState(0)
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const save = () => {
     const hm = clock(f!.time), d = new Date(), date = f!.date.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
@@ -41,6 +42,10 @@ export default function Events() {
       <T w={500} size={14}>{t('التكرار', 'Repeat')}</T><Chips value={f.repeat} onChange={repeat => set({ ...f, repeat })} items={(Object.keys(repeats()) as Repeat[]).map(v => ({ v, label: repeats()[v] }))} />
       <Field multiline label={t('ملاحظات', 'Notes')} maxLength={2000} value={f.note} onChangeText={note => set({ ...f, note })} /></Card> : null}
     {brief.data?.text ? <Card style={{ backgroundColor: c.soft }}><T selectable>{brief.data.text}</T></Card> : null}
+    {f ? null : <Card style={{ gap: 12 }}><T w={700}>{t('رتب يومي', 'Plan my day')}</T>
+      <Field multiline label={t('عايز تعمل إيه؟', 'What do you want to get done?')} placeholder={t('مذاكرة ساعتين، جيم، أكلم المحاسب', 'Study two hours, gym, call the accountant')} value={todo} onChangeText={setTodo} maxLength={2000} />
+      <Chips value={ahead} onChange={setAhead} items={[{ v: 0, label: t('النهارده', 'Today') }, { v: 1, label: t('بكرة', 'Tomorrow') }]} />
+      <Button icon="sparkles" busy={busy === 'plan'} disabled={!!busy || !todo.trim()} title={t('رتبها حوالين مواعيدي', 'Fit them around my events')} onPress={() => act('plan', async () => { const d = new Date(); d.setDate(d.getDate() + ahead); const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; await startChat(t(`رتب لي يوم ${day} حوالين مواعيدي واحفظه بتنبيهات. عايز أعمل: ${todo.trim()}`, `Plan ${day} for me around my events and save it with reminders. I want to: ${todo.trim()}`), t(`خطة ${day}`, `Plan for ${day}`)); setTodo('') })} /></Card>}
     {q.isLoading ? <Skeleton rows={3} /> : <>
       {late.length ? <T w={700}>{t('فات معادها', 'Overdue')}</T> : null}{late.map(e => row(e, true))}
       {next.length ? <T w={700}>{t('الجاية', 'Upcoming')}</T> : !late.length && !f ? <Empty icon="calendar-outline" title={t('مفيش مواعيد', 'No events')} text={t('أضف موعد من هنا، أو قول للوكيل: "فكرني بكرة الساعة 5 أكلم أحمد".', 'Add one here, or tell the agent: "remind me tomorrow at 5 to call Ahmed".')} /> : null}{next.map(e => row(e))}

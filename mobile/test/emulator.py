@@ -12,7 +12,8 @@ def control(req):
     if len(m) > 1 and 'toolstask' in m[1]['content']:
         done = [x['content'] for x in m if x['role'] == 'tool']; native[:] = done
         steps = [('device_health', {}), ('run_code', {'code': "let net='open';try{await fetch('http://127.0.0.1:3001/v1/models')}catch{net='shut'};return 6*7+' '+net+' '+typeof window"}), ('run_code', {'code': 'while(true){}'}),
-          ('make_document', {'name': 'report.pdf', 'content': '# تقرير المبيعات\n\nالمبيعات زادت **20%** عن الشهر اللي فات.\n\n| الصنف | الكمية |\n|---|---|\n' + ''.join(f'| صنف {i} | {i * 10} |\n' for i in range(1, 60))}), ('make_document', {'name': 'report.docx', 'content': '# Report\n\nDone'})]
+          ('make_document', {'name': 'report.pdf', 'content': '# تقرير المبيعات\n\nالمبيعات زادت **20%** عن الشهر اللي فات.\n\n| الصنف | الكمية |\n|---|---|\n' + ''.join(f'| صنف {i} | {i * 10} |\n' for i in range(1, 60)) + '\nKilimanjaro budget 777'}), ('make_document', {'name': 'report.docx', 'content': '# Report\n\nDone'}),
+          ('search_files', {'query': 'Kilimanjaro budget'}), ('write_file', {'name': 'sales.csv', 'content': 'city,amount\nCairo,10\nGiza,5\nCairo,7\n'}), ('analyze_table', {'file': 'sales.csv', 'group_by': 'city', 'value': 'amount', 'chart': 'bar'})]
         if len(done) == len(steps): return {'role': 'assistant', 'content': 'TOOLSDONE'}
         name, args = steps[len(done)]
         return {'role': 'assistant', 'content': None, 'tool_calls': [{'id': f'n{len(done)}', 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(args)}}]}
@@ -115,10 +116,13 @@ adb('shell', 'dumpsys', 'deviceidle', 'whitelist', f'+{APP}'); adb('shell', 'pm'
 
 tap('الشات'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'hellochat'); tap('ابعت الرسالة'); find('ANSWER hellochat'); type_in('اكتب رسالتك', 'secondturn'); tap('ابعت الرسالة'); find('ANSWER secondturn'); type_in('اكتب رسالتك', 'liveturn'); tap('ابعت الرسالة'); find('ANSWER liveturn', wait=60); shot('writing'); assert not rest.is_set(); rest.set(); find('كملت'); print('ok  the answer shows while it is written'); shot('chat'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('chats')
 tap('اتعلم حاجة جديدة'); find('مستواك'); shot('learn'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('أخبار كل يوم', scroll=True); find('هات أول نشرة دلوقتي'); shot('news'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام'); print('ok  chat keeps a conversation')
-type_in('اكتب مهمة سريعة', 'toolstask'); tap('ابعت المهمة'); tap('toolstask', wait=60); find('TOOLSDONE', wait=90); print('\n'.join(native)[:1500])
+type_in('اكتب مهمة سريعة', 'toolstask'); tap('ابعت المهمة'); tap('toolstask', wait=60); find('TOOLSDONE', wait=120); print('\n'.join(native)[:1500])
 if '42 shut undefined' not in native[1]: fail('agent code did not run sealed')
 if 'stopped' not in native[2]: fail('endless agent code was not stopped')
-if not all('تم حفظ' in x for x in native[3:]): fail('documents were not made')
+if not all('تم حفظ' in x for x in native[3:5]): fail('documents were not made')
+if not re.search(r'report\.pdf، صفحة [2-9]', native[5]) or '777' not in native[5]: print(native[5]); fail('a PDF was not searched page by page')
+if 'Cairo | 17 | 2' not in native[7] or 'chart.png' not in native[7]: print(native[7]); fail('the table was not computed and drawn')
+print('ok  finds a page in a PDF, computes a table and draws it')
 print('ok  device health, sealed code, documents'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
 tap('الملفات'); tap('report.pdf'); time.sleep(4); pdf = adb('exec-out', f'cat /data/data/{APP}/cache/shared/report.pdf', raw=True); shot('share')
 open('shot-report.pdf', 'wb').write(pdf)

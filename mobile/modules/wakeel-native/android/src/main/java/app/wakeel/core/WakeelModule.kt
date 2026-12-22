@@ -75,7 +75,7 @@ class WakeelModule : Module() {
     }
     AsyncFunction("pdfText") { data: ByteArray, promise: Promise -> job(promise) {
       PDFBoxResourceLoader.init(context)
-      PDDocument.load(data).use { PDFTextStripper().getText(it) }
+      PDDocument.load(data).use { PDFTextStripper().apply { pageEnd = "\u000c" }.getText(it).removeSuffix("\u000c") }
     } }
     // ---- sealed pages, mail connections, calendar, health, voice, widget
     AsyncFunction("runPage") { html: String, script: String, promise: Promise -> job(promise) { Page.run(context, html, script) } }

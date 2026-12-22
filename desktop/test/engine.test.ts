@@ -21,7 +21,8 @@ import { readIcal } from '../../mobile/engine/calendar'
 import { inside } from '../../mobile/engine/folder'
 import { checkFacts, says } from '../../mobile/engine/facts'
 import { collectNews, feedDate, openStories, parseFeed, trueLinks } from '../../mobile/engine/news'
-import { docx, officeText, pptx, xlsx } from '../../mobile/engine/office'
+import { docx, officeText, pptx, sheetsOf, xlsx } from '../../mobile/engine/office'
+import { crunch, csv, find, num } from '../../mobile/engine/desk'
 import { nextTime } from '../../mobile/engine/planner'
 import { z } from 'zod'
 
@@ -41,6 +42,7 @@ let heavy = false
 let mcpDescription = 'Sends a note', offline = false, quotaOut = false, quota2 = false, hits = 0
 const models: string[] = []
 let watched = 'NO_CHANGE', noTools = false, badKey = false
+const asked2: string[] = []
 const plainAsks: string[] = [], drawn: string[] = []
 const call = (name: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
@@ -50,6 +52,7 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   if (m.length === 1) return say('ok')
   const users = m.filter(x => x.role === 'user').map(x => x.content)
   if (users.length > 1 && !pic && /^(and|open)/.test(users.at(-1)!)) { if (users.at(-1)!.startsWith('open')) return results.length ? say(results[0].content.slice(0, 200)) : call('read_page', { url: 'https://page.test/b' }); return say(`heard ${users.join('|')}`) }
+  if (String(m[0].content).startsWith('Translate every')) { asked2.push(prompt); return say(prompt.replace(/⟦(\d+)⟧ ([^\n]*)/g, (_, i, s) => (s.includes('LOSE') && asked2.length < 3 ? '' : `⟦${i}⟧ ترجمة(${s})`))) }
   if (pic) return say(`saw ${m[1].content[1].image_url.url.slice(0, 22)}`)
   if (String(m[0].content).includes('جزء من مهمة')) return results.length ? say(`${prompt} by ${String(m[0].content).match(/"(.+?)"/)![1]}: ${results[0].content.includes('42')} ${tools!.some(t => ['send_email', 'ask_user', 'ask_team', 'schedule_task', 'remember'].includes(t.function.name))}`) : call('calculate', { expression: '6*7' })
   if (prompt === 'more please') { const has = (n: string) => tools!.some(t => t.function.name === n); return results.length === 0 ? (has('calculate') ? say('too many tools') : call('more_tools', {})) : results.length === 1 ? (has('calculate') && !has('more_tools') ? call('calculate', { expression: '6*7' }) : say('still few')) : say(`opened ${results[1].content.includes('42') ? 42 : ''}`) }
@@ -157,7 +160,7 @@ async function gmail(host: string) {
 }
 const pad2 = (n: number) => String(n).padStart(2, '0'), ymd = (d: Date) => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`, back = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d }
 const ICS = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;TZID=Africa/Cairo:${ymd(back(7))}T235800\r\nDTEND;TZID=Africa/Cairo:${ymd(back(7))}T235900\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:اجتماع\\, أسبوعي\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\nDTSTART;VALUE=DATE:${ymd(new Date())}\r\nSUMMARY:Long \r\n title\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`
-const extra = { folder: { ...folder, pick: async () => ({ root, name: 'docs' }) }, tls: gmail, glance: (t: string, l: string) => void glances.push(`${t}|${l}`), runPage: async (_h: string, s: string) => `ran ${s.includes('1+1')}`, pdf: async (h: string) => bytes(`%PDF-1.7 ${h.length}`), pdfText: async () => 'pdf text' }
+const extra = { folder: { ...folder, pick: async () => ({ root, name: 'docs' }) }, tls: gmail, glance: (t: string, l: string) => void glances.push(`${t}|${l}`), runPage: async (_h: string, s: string) => s.includes('toDataURL') ? 'data:image/png;base64,iVBORw0KGgo=' : `ran ${s.includes('1+1')}`, pdf: async (h: string) => bytes(`%PDF-1.7 ${h.length}`), pdfText: async () => 'pdf text' }
 const start = () => createEngine({ ...nodePlatform(dir, vault, title => notices.push(title), async (url, r, loop) => {
   asked.push(url)
   if (offline) throw new NetworkError('off')
@@ -357,6 +360,31 @@ const md = '# عنوان\nنص **مهم** <x>\n- نقطة\n\n| أ | ب |\n|---|-
 assert.match(officeText(docx(md))!, /نص مهم <x>/); assert.match(officeText(pptx(md))!, /عنوان/); assert.match(officeText(xlsx([{ name: 'a', rows: [['س', 5]] }]))!, /س\t5/)
 const made = await doing([['make_document', { name: 'r.docx', content: md }], ['make_document', { name: 'r.xlsx', sheets: [{ name: 's', rows: [['a', 'b'], [1, '=A2*2']] }] }], ['make_document', { name: 'r.pptx', content: md }], ['make_document', { name: 'r.pdf', content: md }], ['make_document', { name: 'r.exe', content: md }], ['read_file', { name: 'r.docx' }], ['write_project', { name: 'app', files: [{ path: 'src/a.js', content: 'let a=1' }] }], ['read_file', { name: 'app.zip/src/a.js' }], ['write_project', { name: 'bad', files: [{ path: '../a.js', content: '' }] }], ['run_code', { code: 'return 1+1' }]])
 assert.deepEqual(made.files.map((f: any) => f.name).sort(), ['app.zip', 'r.docx', 'r.pdf', 'r.pptx', 'r.xlsx']); assert.match(made.runs[0].result, /نص مهم/); assert.match(made.runs[0].result, /let a=1/); assert.match(made.runs[0].result, /مسار غير صالح/); assert.match(made.runs[0].result, /ran true/); ok('Word, Excel, PowerPoint, PDF, whole programs and running code')
+{ // desk work: find, count, translate, plan, remember
+  assert.deepEqual([num('1,234.5'), num('١٢٣٫٥'), num('$1,000'), num('(500)'), num('12,5'), num('-3%'), num('250 ج.م')], [1234.5, 123.5, 1000, -500, 12.5, -3, 250]); for (const s of ['2026-01-02', 'abc', '', '3 rooms of 4']) assert.ok(Number.isNaN(num(s)), s)
+  assert.deepEqual(csv('\ufeffa;b\r\n"x;""y""";2\r\n'), [['a', 'b'], ['x;"y"', '2']])
+  const table = { name: 's', rows: [['تقرير المبيعات'], ['الفرع', 'التاريخ', 'المبلغ'], ['القاهرة', '2026-01-05', '1,000'], ['الجيزة', '2026-01-09', 500], ['القاهرة', '2026-02-01', '٢٠٠'], ['القاهرة', '2026-02-03', 'لم يدفع']] }
+  const by = crunch(table, { group_by: 'الفرع', value: 'المبلغ' }); assert.deepEqual(by.rows, [['القاهرة', 1200, 2], ['الجيزة', 500, 1]]); assert.equal(by.skipped, 1)
+  assert.deepEqual(crunch(table, { group_by: 'التاريخ', period: 'month', value: 'المبلغ', op: 'avg' }).rows, [['2026-01', 750, 2], ['2026-02', 200, 1]])
+  assert.deepEqual(crunch(table, { group_by: 'الفرع', filters: [{ column: 'التاريخ', is: '>', value: '2026-01-31' }] }).rows, [['القاهرة', 2, 2]]); assert.throws(() => crunch(table, { group_by: 'نوع' }), /الأعمدة/)
+  const hits = find([{ name: 'عقد.pdf', mime: 'application/pdf', pages: ['مقدمة عن الشركة', 'مدة العقد ثلاث سنوات تبدأ من يناير', 'توقيع العقد'] }, { name: 'n.txt', mime: 'text/plain', pages: ['عقد قديم'] }], 'مدة العقد'); assert.deepEqual([hits[0].file, hits[0].at], ['عقد.pdf', 'صفحة 2'])
+  // The same look after translating, right to left where it should be.
+  const { translateOffice } = await import('../../mobile/engine/office'), up = async (l: string[]) => (s: string) => (l.includes(s) ? s.toUpperCase() : s), file = docx('# Title\n\nhello **bold** & <x>\n\n| a | b |\n|---|---|\n| one | two |'), th = officeText(await translateOffice(file, true, up))!
+  assert.match(th, /TITLE/); assert.match(th, /HELLO BOLD & <X>/); assert.match(th, /ONE/); assert.match(officeText(await translateOffice(pptx('# Deck\n\n- point'), true, up))!, /POINT/)
+  const book = await translateOffice(xlsx([{ name: 'a', rows: [['name', 5], ['total', '=B1*2']] }]), true, up); assert.equal(sheetsOf(book, 10)[0].rows[0].join(), 'NAME,5')
+  const put = (name: string, data: Uint8Array) => api('POST', '/files', { name, data })
+  await put('contract.docx', docx('First clause here.\n\nLOSE this one.\n\nThe rent is 5000 pounds monthly.')); await put('sales.csv', bytes('city,amount\ncairo,10\ngiza,5\ncairo,7\n'))
+  const soon = new Date(Date.now() + 86_400_000), day = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`
+  await api('POST', '/events', { id: id(), title: 'meeting', note: '', at: +new Date(`${day}T10:00`), before: 0, repeat: 'none' })
+  const r = await doing([['search_files', { query: 'rent monthly' }], ['analyze_table', { file: 'sales.csv', group_by: 'city', value: 'amount', chart: 'bar' }], ['translate_file', { file: 'contract.docx', to: 'ar' }], ['plan_day', { date: day }], ['plan_day', { date: day, blocks: [{ title: 'clash', at: '10:10', minutes: 30 }] }], ['plan_day', { date: day, blocks: [{ title: 'study', at: '12:00', minutes: 60 }] }], ['plan_day', { date: day, blocks: [{ title: 'gym', at: '9:00', minutes: 45 }] }]]), said = r.runs[0].result.split('====')
+  assert.match(said[0], /contract\.docx/); assert.match(said[0], /5000/); assert.match(said[1], /cairo \| 17 \| 2/); assert.match(said[1], /chart\.png/); assert.match(said[2], /contract-ar\.docx/); assert.doesNotMatch(said[2], /الأصلية/); assert.match(said[3], /10:00 - 10:30 meeting/); assert.match(said[3], /08:00 - 10:00\n10:30 - /); assert.match(said[3], /دوا/); assert.match(said[4], /داخل في meeting/)
+  const days = (await api('GET', '/events')).filter((x: any) => /study|gym/.test(x.title)); assert.deepEqual(days.map((x: any) => x.title), ['gym']); await api('DELETE', `/events/${days[0].id}`)
+  const ar = (await api('GET', '/files')).find((x: any) => x.name === 'contract-ar.docx'), got = await api('GET', `/files/${ar.id}`); assert.match(officeText(got.data)!, /ترجمة\(LOSE this one\.\)/)
+  const times = asked2.length; await doing([['translate_file', { file: 'contract.docx', to: 'ar' }]]); assert.equal(asked2.length, times) // kept, so nothing is paid twice
+  const before = (await api('GET', '/memories')).length, mine = id(); await api('POST', '/memories', { id: mine, text: 'بحب القهوة' }); await api('POST', '/memories', { id: mine, text: 'بحب الشاي' }); await doing([['remember', { fact: 'بحب الشاي' }]]); assert.equal((await api('GET', '/memories')).length, before + 1)
+  await doing([['forget', { fact: 'بحب الشاى' }]]); assert.equal((await api('GET', '/memories')).length, before); await refused(api('POST', '/memories', { id: id(), text: 'xx', agent_id: 'q' }), 400)
+  ok('desk: finds with page numbers, counts exactly, translates whole files, plans around events, remembers and forgets')
+}
 
 // ---- the chosen folder
 writeFileSync(join(root, 'notes.txt'), 'one\ntwo\nthree'); writeFileSync(join(root, '.env'), 'KEY=topsecret'); writeFileSync(join(root, 'app.log'), Array.from({ length: 3000 }, (_, i) => `2026-01-01T00:00:${pad2(i % 60)} ${i % 3 ? 'info ok' : `ERROR db timeout id=${i}`}`).join('\n')); symlinkSync(tmpdir(), join(root, 'out'))

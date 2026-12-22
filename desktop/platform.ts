@@ -151,6 +151,6 @@ export function nodePlatform(dir: string, vault: Vault, notify: Platform['notify
     getSecret: async k => (k in secrets ? vault.decrypt(secrets[k]) : null),
     setSecret: async (k, v) => { secrets[k] = vault.encrypt(v); flush() },
     delSecret: async k => { delete secrets[k]; flush() },
-    async pdfText(data) { return (await extractText(await getDocumentProxy(data), { mergePages: true })).text },
+    async pdfText(data) { return (await extractText(await getDocumentProxy(new Uint8Array(data)), { mergePages: false })).text.join('\f') },
   }
 }

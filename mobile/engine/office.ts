@@ -128,15 +128,53 @@ h1,h2,h3{color:#0f5a43;line-height:1.4;margin:18px 0 8px;break-after:avoid}h1{fo
 /** Text of a Word, Excel or PowerPoint file, or null when the zip is none of these. */
 export function officeText(data: Uint8Array): string | null {
   let total = 0
-  const f = unzipSync(data, { filter: e => { if (!/^(word\/document\.xml|xl\/(sharedStrings|workbook)\.xml|xl\/worksheets\/sheet\d+\.xml|ppt\/slides\/slide\d+\.xml)$/.test(e.name)) return false; total += e.originalSize; if (total > 40_000_000) throw new Error('الملف كبير جداً'); return true } })
-  const plain = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff))).replace(/&amp;/g, '&')
-  const num = (s: string) => +s.match(/(\d+)\.xml$/)![1], list = (p: string) => Object.keys(f).filter(k => k.startsWith(p)).sort((a, b) => num(a) - num(b))
+  const f = unzipSync(data, { filter: e => { if (!/^(word\/document\.xml|xl\/(sharedStrings|workbook|styles)\.xml|xl\/worksheets\/sheet\d+\.xml|ppt\/slides\/slide\d+\.xml)$/.test(e.name)) return false; total += e.originalSize; if (total > 40_000_000) throw new Error('الملف كبير جداً'); return true } })
   if (f['word/document.xml']) return plain(text(f['word/document.xml']).replace(/<\/w:p>\s*<\/w:tc>|<w:tab\/>/g, '\t').replace(/<\/w:(p|tr)>|<w:br[^>]*>/g, '\n')).trim()
-  const slides = list('ppt/slides/')
+  const slides = numbered(f, 'ppt/slides/')
   if (slides.length) return slides.map((k, i) => `--- ${i + 1}\n${plain(text(f[k]).replace(/<\/a:p>/g, '\n'))}`).join('\n')
-  const sheets = list('xl/worksheets/')
-  if (!sheets.length) return null
-  const shared = f['xl/sharedStrings.xml'] ? [...text(f['xl/sharedStrings.xml']).matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => plain(m[1])) : []
+  return Object.keys(f).some(k => k.startsWith('xl/worksheets/')) ? sheetsIn(f, 5000).map(z => `--- ${z.name}\n${z.rows.map(r => r.join('\t')).join('\n')}`).join('\n') : null
+}
+const plain = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff))).replace(/&amp;/g, '&')
+const numbered = (f: Record<string, Uint8Array>, p: string) => { const n = (s: string) => +s.match(/(\d+)\.xml$/)![1]; return Object.keys(f).filter(k => k.startsWith(p)).sort((a, b) => n(a) - n(b)) }
+const open = (data: Uint8Array, want: RegExp, max: number) => { let total = 0; return unzipSync(data, { filter: e => { if (!want.test(e.name)) return false; total += e.originalSize; if (total > max) throw new Error('الملف كبير جداً'); return true } }) }
+/** Excel keeps a date as a day count, and only its style says that it is one. */
+function dateStyles(xml: string) {
+  const own = new Map([...xml.matchAll(/<numFmt [^>]*?numFmtId="(\d+)"[^>]*?formatCode="([^"]*)"/g)].map(m => [+m[1], /[dmy]/i.test(m[2].replace(/\[[^\]]*\]|"[^"]*"|&quot;.*?&quot;|\\./g, ''))])), xfs = xml.match(/<cellXfs[\s\S]*?<\/cellXfs>/)?.[0] ?? ''
+  return new Set([...xfs.matchAll(/<xf [^>]*?numFmtId="(\d+)"/g)].flatMap((m, i) => (own.get(+m[1]) ?? (+m[1] >= 14 && +m[1] <= 22) ? [i] : [])))
+}
+const dated = (n: number) => { const d = new Date(Math.round((n - 25569) * 86_400) * 1000).toISOString(); return n % 1 ? d.slice(0, 16).replace('T', ' ') : d.slice(0, 10) }
+function sheetsIn(f: Record<string, Uint8Array>, most: number): { name: string; rows: string[][] }[] {
+  const shared = f['xl/sharedStrings.xml'] ? [...text(f['xl/sharedStrings.xml']).matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => plain(m[1])) : [], dates = dateStyles(text(f['xl/styles.xml'] ?? bytes('')))
   const names = [...text(f['xl/workbook.xml'] ?? bytes('')).matchAll(/<sheet [^>]*?name="([^"]*)"/g)].map(m => plain(m[1]))
-  return sheets.map((k, i) => `--- ${names[i] ?? i + 1}\n${[...text(f[k]).matchAll(/<row[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)].slice(0, 5000).map(r => { const row: string[] = []; for (const c of (r[1] ?? '').matchAll(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) { const at = c[1].match(/r="([A-Z]+)/)?.[1], n = at ? [...at].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1 : row.length, v = c[2]?.match(/<v>([\s\S]*?)<\/v>/)?.[1]; if (n < 500) { while (row.length < n) row.push(''); row[n] = /t="s"/.test(c[1]) ? shared[+(v ?? -1)] ?? '' : v !== undefined ? plain(v) : plain(c[2]?.match(/<is>([\s\S]*?)<\/is>/)?.[1] ?? '') } } return row.join('\t') }).join('\n')}`).join('\n')
+  return numbered(f, 'xl/worksheets/').map((k, i) => ({ name: names[i] ?? String(i + 1), rows: [...text(f[k]).matchAll(/<row[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)].slice(0, most).map(r => {
+    const row: string[] = []
+    for (const c of (r[1] ?? '').matchAll(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const at = c[1].match(/r="([A-Z]+)/)?.[1], n = at ? [...at].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1 : row.length, v = c[2]?.match(/<v>([\s\S]*?)<\/v>/)?.[1]
+      if (n >= 500) continue
+      while (row.length < n) row.push('')
+      row[n] = /t="s"/.test(c[1]) ? shared[+(v ?? -1)] ?? '' : v === undefined ? plain(c[2]?.match(/<is>([\s\S]*?)<\/is>/)?.[1] ?? '') : !/t="/.test(c[1]) && dates.has(+(c[1].match(/s="(\d+)"/)?.[1] ?? -1)) && +v > 0 && +v < 2_900_000 ? dated(+v) : plain(v)
+    }
+    return row
+  }) }))
+}
+export const sheetsOf = (data: Uint8Array, most: number): Sheet[] => sheetsIn(open(data, /^xl\/((sharedStrings|workbook|styles)\.xml|worksheets\/sheet\d+\.xml)$/, 80_000_000), most)
+
+/** The same file with its words changed. Each paragraph keeps its place and the look of its longest part. */
+export async function translateOffice(data: Uint8Array, rtl: boolean, run: (list: string[]) => Promise<(s: string) => string>) {
+  const f = open(data, /./, 200_000_000), WORD = /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/, SLIDE = /^ppt\/(slides\/slide|notesSlides\/notesSlide)\d+\.xml$/, CELLS = /^xl\/(sharedStrings|worksheets\/sheet\d+)\.xml$/
+  const parts = Object.keys(f).filter(k => WORD.test(k) || SLIDE.test(k) || CELLS.test(k)), xml = new Map(parts.map(k => [k, text(f[k])]))
+  const block = (k: string) => (WORD.test(k) ? /<w:p[ >](?:(?!<w:p[ >])[\s\S])*?<\/w:p>/g : SLIDE.test(k) ? /<a:p[ >][\s\S]*?<\/a:p>/g : /<si>[\s\S]*?<\/si>|<is>[\s\S]*?<\/is>/g), bit = (k: string) => (WORD.test(k) ? /(<w:t(?: [^>]*)?>)([\s\S]*?)(<\/w:t>)/g : SLIDE.test(k) ? /(<a:t>)([\s\S]*?)(<\/a:t>)/g : /(<t(?: [^>]*)?>)([\s\S]*?)(<\/t>)/g)
+  const said = (k: string, s: string) => plain([...s.matchAll(bit(k))].map(m => m[2]).join('')).replace(/\s+/g, ' ').trim()
+  const get = await run([...xml].flatMap(([k, s]) => (s.match(block(k)) ?? []).map(b => said(k, b))))
+  const mirror = (k: string, s: string) => WORD.test(k) ? s.replace(/<w:bidiVisual(?: [^>]*)?\/>/g, '').replace(/<w:tblPr>(<w:tblStyle [^>]*\/>)?(<w:tblpPr [^>]*\/>)?(<w:tblOverlap [^>]*\/>)?/g, m => (rtl ? `${m}<w:bidiVisual/>` : m))
+    : CELLS.test(k) ? s.replace(/(<sheetView\b[^>]*?) rightToLeft="\w+"/g, '$1').replace(/<sheetView\b/g, m => (rtl ? `${m} rightToLeft="1"` : m)) : s
+  for (const [k, s] of xml) f[k] = strToU8(mirror(k, s).replace(block(k), b => {
+    const old = said(k, b), now = get(old); if (!old || now === old) return b
+    const bits = [...b.matchAll(bit(k))], main = bits.reduce((m, z, i) => (z[2].length > bits[m][2].length ? i : m), 0); let i = 0
+    b = b.replace(bit(k), (_, a: string, _t: string, z: string) => `${WORD.test(k) && !a.includes('space') ? '<w:t xml:space="preserve">' : a}${i++ === main ? esc(now) : ''}${z}`)
+    if (WORD.test(k)) { b = b.replace(/<w:bidi(?: [^>]*)?\/>/g, ''); if (rtl) b = /<w:pPr>/.test(b) ? b.replace(/<w:pPr>([\s\S]*?)<\/w:pPr>/, (_, p: string) => { const at = p.search(/<w:(adjustRightInd|snapToGrid|spacing|ind|contextualSpacing|mirrorIndents|suppressOverlap|jc|textDirection|textAlignment|textboxTightWrap|outlineLvl|divId|cnfStyle|rPr|sectPr|pPrChange)\b/), n = at < 0 ? p.length : at; return `<w:pPr>${p.slice(0, n)}<w:bidi/>${p.slice(n)}</w:pPr>` }) : b.replace(/^<w:p(?: [^>]*)?>/, m => `${m}<w:pPr><w:bidi/></w:pPr>`) }
+    if (SLIDE.test(k)) { b = b.replace(/(<a:pPr[^>]*?) rtl="\d"/, '$1'); if (rtl) b = /<a:pPr/.test(b) ? b.replace(/<a:pPr/, '<a:pPr rtl="1"') : b.replace(/^<a:p>/, '<a:p><a:pPr rtl="1"/>') }
+    return b
+  }))
+  return zipSync(f)
 }

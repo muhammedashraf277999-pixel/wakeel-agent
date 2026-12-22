@@ -74,6 +74,12 @@ alter table chat add column brief text;
 create table sync_row (t text not null, id text not null, v integer not null, s integer, gone integer not null, h text not null, primary key (t, id)) without rowid;
 pragma user_version = 6;`
 
+// Made from the files here, so neither is copied to a backup or another device: the words of each file, page by page, and finished parts of a translation.
+const V7 = `
+create table file_text (file_id text primary key references file on delete cascade, body text not null);
+create table translated (k text primary key, v text not null, at integer not null);
+pragma user_version = 7;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
@@ -83,6 +89,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 4) await raw.exec(`begin; ${V4} commit;`)
   if (user_version < 5) await raw.exec(`begin; ${V5} commit;`)
   if (user_version < 6) await raw.exec(`begin; ${V6} commit;`)
+  if (user_version < 7) await raw.exec(`begin; ${V7} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

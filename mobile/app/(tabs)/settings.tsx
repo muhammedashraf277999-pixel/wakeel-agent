@@ -47,7 +47,7 @@ export default function Settings() {
     <T w={700}>{t('الوكلاء', 'Agents')}</T>
     {line(t('إنشاء الصور', 'Making pictures'), t('مجاني: Cloudflare بحسابك، أو من غير مفتاح', 'Free: your Cloudflare account, or without a key'), () => router.push('/images'))}
     {line(t('فريق الوكلاء', 'Agent team'), agents.data?.map(a => a.name).join('، ') || t('وكيل لكل نوع شغل', 'An agent for each kind of work'), () => router.push('/agents'))}
-    {memories.data?.length ? <><T w={700}>{t('ما يتذكره عنك', 'What it remembers')}</T>{memories.data.map(m => <Card key={m.id}><Row><T style={{ flex: 1 }}>{m.text}</T><Button kind="bad" title={t('انسى', 'Forget')} onPress={() => act(m.id, async () => { await api('DELETE', `/memories/${m.id}`); await memories.refetch() })} /></Row></Card>)}</> : null}
+    {line(t('ذاكرتك', 'What it remembers'), memories.data?.length ? t(`فاكر عنك ${memories.data.length}. شوفها وعدلها وامسحها`, `${memories.data.length} things. See, edit or erase them`) : t('لسه مش فاكر عنك حاجة', 'Nothing yet'), () => router.push('/memory'))}
     <T w={700}>{t('بياناتك على كل أجهزتك', 'Your data on every device')}</T>
     {line(t('مزامنة الموبايل والكمبيوتر', 'Phone and computer sync'), t('متشفرة ومن غير سيرفر، على الواي فاي بتاعك', 'Encrypted, no server, over your own Wi-Fi'), () => router.push('/sync'))}
     {line(t('نسخة احتياطية متشفرة', 'Encrypted backup'), t('انقل دروسك ومهامك لموبايل أو كمبيوتر جديد', 'Move your lessons and tasks to a new phone or computer'), () => router.push('/security'), 'backup')}
