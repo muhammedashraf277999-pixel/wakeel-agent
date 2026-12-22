@@ -7,6 +7,7 @@ import { isMedia, saveFile } from './files'
 import { b64 } from './mail'
 import { SEALED } from './page'
 import { nextTime, parseLocal, type Repeat } from './planner'
+import { layDay } from './offline'
 import { bytes, text } from './platform'
 import { hashOf } from './store'
 import { flat } from './study'
@@ -201,6 +202,8 @@ export async function busyOn(x: Pick<RunCtx, 'p' | 'ical' | 'db'>, from: number,
 const plan = tool('ترتيب اليوم', 'plan_day', "Arrange the user's day. First call it with only the date to see what is already booked and the free times. Then call it with blocks to save the plan: hard work first, short breaks, real lengths, nothing in booked times. Each block gets a reminder. Saving again replaces the earlier plan of that day.", { date: S('YYYY-MM-DD'), blocks: { type: 'array', maxItems: 24, items: { type: 'object', required: ['title', 'at', 'minutes'], properties: { title: S('what to do'), at: S('HH:MM, 24-hour'), minutes: { type: 'integer' }, note: S('details') } } } }, ['date'], async (a, x) => {
   const day = need(a, 'date', 10), from = parseLocal(`${day}T00:00`); if (!from) throw new Error('اكتب التاريخ بالشكل YYYY-MM-DD')
   const next = new Date(from); next.setDate(next.getDate() + 1); const busy = await busyOn(x, from, +next)
+  // Plain words instead of blocks: laid out by fixed rules, with no model.
+  let left: string[] = []; if (typeof a.todo === 'string' && a.todo.trim()) { const l = layDay(a.todo.slice(0, 2000), busy, from); if (!l.blocks.length) throw new Error('مفيش وقت فاضي كفاية في اليوم ده'); left = l.left; a = { date: day, blocks: l.blocks } }
   if (!Array.isArray(a.blocks) || !a.blocks.length) {
     const free: string[] = []; let at = Math.max(from + 8 * 60 * MIN, Math.ceil(Date.now() / (15 * MIN)) * 15 * MIN); const end = from + 23 * 60 * MIN
     for (const b of [...busy, { at: end, end, title: '' }]) { if (b.at - at >= 15 * MIN) free.push(`${clock(at)} - ${clock(Math.min(b.at, end))}`); at = Math.max(at, b.end) }
@@ -214,7 +217,7 @@ const plan = tool('ترتيب اليوم', 'plan_day', "Arrange the user's day. 
     await q.run('delete from event where done = 0 and at >= ? and at < ? and note like ?', from, +next, `${PLAN}%`)
     for (const b of list) { const early = b.at - 5 * MIN > Date.now(); await q.run("insert into event (id, title, note, at, before, repeat, alert_at, stage, done, start) values (?,?,?,?,5,'none',?,?,0,?)", x.uid(), b.title, `${PLAN}: ${b.m} دقيقة${b.note ? `. ${b.note}` : ''}`, b.at, early ? b.at - 5 * MIN : b.at, early ? 0 : 1, b.at) }
   })
-  return `اتحفظت خطة ${day}، وهيجيلك تنبيه قبل كل جزء بـ 5 دقايق:\n${md([['من', 'إلى', 'هتعمل إيه'], ...list.map(b => [clock(b.at), clock(b.end), b.title])])}`
+  return `اتحفظت خطة ${day}، وهيجيلك تنبيه قبل كل جزء بـ 5 دقايق:\n${md([['من', 'إلى', 'هتعمل إيه'], ...list.map(b => [clock(b.at), clock(b.end), b.title])])}${left.length ? `\n\nمالهمش مكان في اليوم: ${left.join('، ')}` : ''}`
 })
 
 // ---- what it remembers

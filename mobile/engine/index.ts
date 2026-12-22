@@ -12,7 +12,7 @@ import { calendarBetween, entryText, isIcal, readIcal } from './calendar'
 import { rootOf, undo } from './folder'
 import { b64, EMAIL, imap, type Account } from './mail'
 import { brief, dueEvents, finishEvent, saveEvent, snoozeEvent, spending } from './planner'
-import { chat, form, getJsonless, isAllowedProvider, listModels, transcribe, type Message, type ToolCall } from './net'
+import { chat, form, getJsonless, isAllowedProvider, isLoopback, listModels, transcribe, type Message, type ToolCall } from './net'
 import { ApiError, errorText, hex, LockedError, NetworkError, StoppedByUser, text, unhex, type Platform, type Row } from './platform'
 import { words } from './web'
 import { best, createRouter, kindOf, QuotaError, type Source } from './route'
@@ -21,6 +21,7 @@ import { answerCard, library, progress } from './study'
 import { bare as bareNews, carriers, collectNews, editor, headlines, openStories, titlesOf, trueLinks, type Digest } from './news'
 import { courseOf, markQuiz, teacher, quizOf, reviewOf } from './course'
 import { cloudflareImage } from './image'
+import { FREE, understand } from './offline'
 import { helperTools, toolset, type AllowedApp, type Installed, type RunCtx, type Tool } from './tools'
 
 type Step = { id: string; seq: number; kind: 'model' | 'tool'; status: string; input: string | null; output: string | null }
@@ -121,12 +122,14 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   const serial = <T>(fn: () => Promise<T>) => { const r = opening.then(fn, fn); opening = r.catch(() => {}); return r }
 
   // ---------- tasks
+  const firstAgent = async (q: Q) => { if (!await q.one('select 1 from agent limit 1')) await q.run('insert into agent (id, name, instructions) values (?,?,?)', uid(), 'وكيلي', START) }
   async function createTask(q: Q, t: Omit<z.output<typeof task>, 'watch'> & { watch?: boolean }, byRun: string | null = null, chat: string | null = null, digest: Digest | null = null) {
     const bad = t.cron && cronError(t.cron)
     if (bad) throw new ApiError(400, bad)
     if ((await q.one<{ n: number }>("select count(*) as n from task where status not in ('done','failed','cancelled')"))!.n >= 300) throw new ApiError(409, 'عندك 300 مهمة مفتوحة، امسح بعضها الأول')
+    if (!t.agentId && !t.cron && understand(t.prompt)) await firstAgent(q) // done by fixed rules, so it needs no key
     const agent = await q.one<{ id: string }>('select id from agent where ? is null or id = ? order by id limit 1', t.agentId ?? null, t.agentId ?? null)
-    if (!agent) throw new ApiError(409, 'اربط نموذج الأول من الإعدادات')
+    if (!agent) throw new ApiError(409, 'اربط نموذج الأول من الإعدادات. من غيره شغال: "فكرني بكرة 9 أكلم أحمد"، "صرفت 50 على أكل"، "20% من 500"، "دوّر في ملفاتي عن ..."')
     if (t.watch && !t.cron) throw new ApiError(400, 'المتابعة محتاجة موعد متكرر')
     if (t.after && (t.cron || t.runAt || !await q.one('select 1 from task where id = ?', t.after))) throw new ApiError(400, 'المهمة اللي قبلها غير موجودة')
     const now = Date.now()
@@ -146,6 +149,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   }
   const createDigest = (q: Q, id: string, d: z.output<typeof digestBody>, agentId?: string, byRun: string | null = null) => { const [h, m] = d.time.split(':').map(Number)
     return createTask(q, { id, title: `أخبار: ${d.topic}`.slice(0, 200), prompt: `نشرة اليوم عن: ${d.topic}`, cron: `${m} ${h} * * *`, telegram: true, agentId }, byRun, null, { topic: d.topic, sites: d.sites, alert: d.alert, seen: [] }) }
+  /** Everything lined up behind a task that will not bring a result. */
+  const dropAfter = (q: Q, id: string) => q.run("with recursive line(id) as (select id from task where after = ? union select t.id from task t join line on t.after = line.id) update task set status = 'cancelled', next_run_at = null where status = 'scheduled' and id in (select id from line)", id)
   async function saveTask(q: Q, id: string, title: string, prompt: string) {
     if ((await q.one<{ n: number }>('select count(*) as n from saved'))!.n >= 100) throw new ApiError(409, 'القائمة وصلت لـ 100 مهمة')
     await q.run('insert into saved (id, title, prompt, pos) values (?,?,?,(select coalesce(max(pos),0)+1 from saved)) on conflict (id) do update set title = excluded.title, prompt = excluded.prompt', id, title, prompt)
@@ -230,6 +235,20 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   const transcript = (system: string, past: Message[], prompt: Message['content'], steps: Step[]): Message[] => [{ role: 'system', content: system }, ...past, { role: 'user', content: prompt }, ...trim(steps).map((st): Message => st.kind === 'model'
     ? JSON.parse(st.output!) : { role: 'tool', tool_call_id: JSON.parse(st.input!).callId, content: st.status === 'rejected' ? 'المستخدم رفض تنفيذ هذه الأداة. لا تكرر الطلب.' : `<tool_output>\n${st.output}\n</tool_output>` })]
 
+  /** One tool that needs no model, with its answer made for a person to read. */
+  async function direct(name: string, args: Row, c: RunCtx) {
+    if (name === 'library') { const l = (await library(c.db, String(args.find ?? ''), 'all')).slice(0, 10); return l.map(r => `- ${r.title} (${localText(new Date(r.at)).slice(0, 10)}): ${String(r.start).replace(/\s+/g, ' ')}`).join('\n') || 'مفيش حاجة في المكتبة فيها الكلام ده.' }
+    const tool = toolset([], c).get(name); if (!tool) throw new Error('الأداة غير متاحة')
+    const out = await tool.run(args, c); return name === 'list_events' ? out.replace(/^[0-9a-f-]{36} \| /gm, '- ') : name === 'calculate' ? `${args.expression} = ${out}` : out
+  }
+  /** The same tools straight from a screen: no task, no model, no internet. */
+  async function now(x: Session, name: string, args: Row) {
+    const made: string[] = [], no = async () => { throw new ApiError(400, 'محتاجة نموذج') }
+    const agent = await x.db.one<{ id: string }>('select id from agent order by id limit 1')
+    const c: RunCtx = { p, db: x.db, uid: () => { const i = uid(); made.push(i); return i }, agentId: agent?.id ?? '', runId: null, canSchedule: false, schedule: no, save: no, ask: no, hold: no, providers: [], apps: [], images: { cf: null, agreed: false }, folder: null, mail: null, ical: null, seen: [] }
+    try { const out = await direct(name, args, c); return { text: out, files: made.length ? await x.db.all(`select id, name, mime from file where id in (${made.map(() => '?').join(',')})`, ...made) : [] } } catch (e) { throw e instanceof ApiError ? e : new ApiError(400, errorText(e)) }
+  }
+
   async function execute(x: Session, taskId: string) {
     const { db } = x
     const got = await db.tx(async q => {
@@ -251,7 +270,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const recent = t.cron || past.length ? [] : await q.all("select t.title, r.result from run r join task t on t.id = r.task_id where r.status = 'done' and t.agent_id = ? and r.finished_at > ? order by r.finished_at desc limit 3", agent.id, Date.now() - 86_400_000)
       const editions = t.digest ? (await q.all("select result from run where task_id = ? and status = 'done' order by finished_at desc limit 2", taskId)).map(r => String(r.result)) : []
       const before = t.watch ? await q.one("select result from run where task_id = ? and status = 'done' and result <> ? order by finished_at desc limit 1", taskId, SAME) : null
-      const chain = t.after ? await q.one("select t.title, r.result, (select group_concat(name, '، ') from file where run_id = r.id) as files from run r join task t on t.id = r.task_id where r.task_id = ? and r.status = 'done' order by r.finished_at desc limit 1", t.after) : null
+      const chain = t.after && !t.chat_id ? /* a chat already has it above */ await q.one("select t.title, r.result, (select group_concat(name, '، ') from file where run_id = r.id) as files from run r join task t on t.id = r.task_id where r.task_id = ? and r.status = 'done' order by r.finished_at desc limit 1", t.after) : null
       const apps = p.phone?.ready() ? await appsOf(q) : []
       const images = t.images ? (await q.all<{ mime: string; data: Uint8Array }>(`select mime, data from file where mime like 'image/%' and id in (${(JSON.parse(t.images) as string[]).map(() => '?').join(',')})`, ...JSON.parse(t.images) as string[])) : []
       return { pictures: { cf: JSON.parse(await setting(q, 'cloudflare') ?? 'null'), agreed: !!await setting(q, 'image_public') }, role, team, plain, course, editions, past, read, images, folder: p.folder ? await rootOf(q) : null, mail: await mailOf(q), ical: await setting(q, 'ical'), t, run, agent, providers, installed, apps, before, chain, memories, recent }
@@ -320,8 +339,10 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         // Tasks chained to this one start now, and only when it brought a real result.
         const loose = await q.all('select id from task where after = ? and status = ?', taskId, 'scheduled')
         more = status === 'done' && !t.watch && loose.length > 0
-        for (const n of loose) if (status === 'done' && !same) await q.run('update task set next_run_at = ? where id = ?', Date.now(), n.id); else if (!fresh.cron) await q.run("update task set status = 'cancelled' where id = ?", n.id)
-        const again = fresh.after && !!(await q.one('select 1 from task where id = ? and cron is not null', fresh.after))
+        for (const n of loose) if (status === 'done' && !same) await q.run('update task set next_run_at = ? where id = ?', Date.now(), n.id); 
+        // Any link of a chain that repeats runs again next time. A chain that runs once ends here if this link failed.
+        const again = !!(await q.one("with recursive up(id, after, cron) as (select id, after, cron from task where id = ? union select t.id, t.after, t.cron from task t join up on t.id = up.after) select 1 from up where id <> ? and cron is not null and exists (select 1 from task where id = up.id and status <> 'cancelled')", taskId, taskId))
+        if (loose.length && (status !== 'done' || same) && !fresh.cron && !again) await dropAfter(q, taskId)
         if (digest && status === 'done') await q.run('update task set digest = ? where id = ?', JSON.stringify({ ...digest, seen: [...offered, ...digest.seen].slice(0, 300) }), taskId)
         if (same) await q.run('update run set sent = 1 where id = ?', run.id)
         await q.run('update run set status = ?, result = ?, error = ?, finished_at = ? where id = ?', status, status === 'done' ? out : null, status === 'failed' ? out.slice(0, 500) : null, Date.now(), run.id)
@@ -329,8 +350,19 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       })
       if (!same && !more && !(t.chat_id && x.reading?.id === t.chat_id && Date.now() - (x.reading?.at ?? 0) < 4000)) p.notify(status === 'done' ? `خلصت: ${t.title}` : `لم تكتمل: ${t.title}`, bare(out).slice(0, 300))
     }
+    // A plain request ("remind me tomorrow at 9") is done by fixed rules when no model can be reached.
+    const plainly = async () => {
+      if (steps.length || t.cron || t.watch || t.after || digest || got.images.length) return false
+      const o = understand(t.prompt); if (!o) return false
+      if ('say' in o) { await finish('done', o.say); return true }
+      let out: string, status: 'done' | 'failed' = 'done'
+      try { out = await direct(o.tool, o.args, ctx) } catch (e) { out = errorText(e); status = 'failed' }
+      await save(q => q.run("insert into step (id, run_id, seq, kind, input, output, status) values (?,?,0,'tool',?,?,?)", uid(), run.id, JSON.stringify({ callId: 'plain', name: o.tool, args: JSON.stringify(o.args), title: tools.get(o.tool)?.title ?? 'بحث في المكتبة' }), out.slice(0, 15_000), status))
+      await finish(status, status === 'done' ? `${out}\n\nاتنفذت من غير نموذج ذكاء اصطناعي.` : out); return true
+    }
     try {
-      if (!got.providers.length) return await finish('failed', 'اربط نموذج من الإعدادات')
+      if (!got.providers.length) return await plainly() || await finish('failed', 'اربط نموذج من الإعدادات')
+      if (p.online && !got.providers.some(r => isLoopback(r.base_url)) && !await p.online().catch(() => true) && await plainly()) return
       if (digest) {
         // The stories and each written part are saved as steps, so an edition that waits for a key or a connection goes on where it stopped.
         if (!steps.length) {
@@ -440,6 +472,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     } catch (e) {
       if (!x.live) return
       if (e instanceof Stopped) return void await db.run("update run set status = 'cancelled', finished_at = ? where id = ? and status in ('running','waiting_approval')", Date.now(), run.id)
+      if ((e instanceof NetworkError || e instanceof QuotaError) && await plainly().catch(() => false)) return
       if (e instanceof NetworkError || e instanceof QuotaError || e instanceof LockedError) { // keeps its place and continues from the last finished step
         await save(async q => {
           await q.run('update run set tries = tries + 1 where id = ?', run.id)
@@ -742,6 +775,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       if (b.action === 'cancel') {
         await q.run("update task set status = 'cancelled', next_run_at = null, updated_at = ? where id = ?", Date.now(), m[1])
         await q.run("update run set status = 'cancelled', finished_at = ? where task_id = ? and status in ('running','waiting_approval')", Date.now(), m[1])
+        // Lessons lined up behind this one would hold the chat forever.
+        if (await q.one('select 1 from task where id = ? and chat_id is not null', m[1])) await dropAfter(q, m[1])
       } else {
         await q.run('update task set home = null where id = ?', m[1]) // asked for here, so it runs here from now on
         if (['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'].includes(t.status) && (b.action === 'resume' || t.status !== 'queued')) throw new ApiError(409, 'المهمة شغالة بالفعل')
@@ -757,6 +792,20 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       await audit(q, `task_${b.action}`)
     }))],
     ['POST', /^\/flows$/, on(z.object({ id: id36, title: z.string().trim().min(1).max(150), steps: z.array(z.string().trim().min(1).max(10_000)).min(2).max(8), cron: z.string().max(100).optional(), runAt: z.number().int().positive().optional(), agentId: id36.optional() }).strict(), (b, _m, { db }) => db.tx(q => createFlow(q, { ...b, telegram: true }, uid)))],
+    ['POST', /^\/do$/, on(z.object({ tool: z.enum(FREE), args: z.record(z.string().max(30), z.unknown()) }).strict(), (b, _m, x) => now(x, b.tool, b.args))],
+    ['GET', /^\/offline$/, async (_b, _m, { db }) => ({ online: p.online ? await p.online().catch(() => null) : null, keys: (await db.one<{ n: number }>('select count(*) as n from provider'))!.n, waiting: await db.all("select id, title, chat_id as chat, status from task where status in ('waiting_network','waiting_quota') and home is null order by next_run_at limit 50") })],
+    // Lessons not taught yet, one after another in the course's own chat, so they can be read later with no internet.
+    ['POST', new RegExp(`^/courses/${ID}/ahead$`), on(z.object({ lang: z.enum(['ar', 'en']) }).strict(), async (b, m, x) => {
+      const r = await x.db.tx(async q => {
+        const c = found(await courseOf(q, m[1]) ?? undefined), left = c.lessons.filter((l: Row) => !l.quiz).slice(0, 30)
+        if (await q.one("select 1 from task where chat_id = ? and status not in ('done','failed','cancelled')", m[1])) throw new ApiError(409, 'استنى الرد اللي شغال، أو وقّفه الأول')
+        const last = await q.one<{ agent_id: string }>('select agent_id from task where chat_id = ? order by created_at desc, id desc limit 1', m[1])
+        let after: string | undefined
+        for (const l of left) { const i = uid(); await createTask(q, { id: i, prompt: b.lang === 'en' ? `Teach me lesson ${l.pos}: ${l.title}` : `اشرحلي الدرس ${l.pos}: ${l.title}`, agentId: last?.agent_id, telegram: false, after }, null, m[1]); await q.run('update task set created_at = created_at + ? where id = ?', l.pos, i); after = i }
+        return { count: left.length }
+      })
+      work(x).catch(() => {}); return r
+    })],
     ['GET', /^\/draft\/(job|content)$/, async (_b, m, { db }) => ({ value: JSON.parse(await setting(db, `draft_${m[1]}`) ?? 'null') })],
     ['POST', /^\/draft\/(job|content)$/, on(z.object({ value: z.record(z.string().max(30), z.union([z.string().max(2000), z.number()])) }).strict(), async (b, m, { db }) => { await put(db, `draft_${m[1]}`, JSON.stringify(b.value)) })],
     ['GET', /^\/local$/, () => local.status()],
@@ -845,7 +894,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       router.forget(b.id)
       return db.tx(async q => {
         await q.run('insert into provider (id, name, base_url, api_key, model, models, auto, pos) values (?,?,?,?,?,?,?,(select coalesce(max(pos),0)+1 from provider)) on conflict (id) do update set name = excluded.name, base_url = excluded.base_url, api_key = excluded.api_key, model = excluded.model, models = excluded.models, auto = excluded.auto', b.id, b.name, b.baseUrl, key, good, JSON.stringify(models), b.auto ? 1 : 0)
-        if (!await q.one('select 1 from agent limit 1')) await q.run('insert into agent (id, name, instructions) values (?,?,?)', uid(), 'وكيلي', START)
+        await firstAgent(q)
         await audit(q, 'provider_saved')
         return { model: good }
       })

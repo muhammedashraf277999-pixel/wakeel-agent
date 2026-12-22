@@ -25,6 +25,9 @@ import { checkFacts, says } from '../../mobile/engine/facts'
 import { collectNews, feedDate, openStories, parseFeed, trueLinks } from '../../mobile/engine/news'
 import { docx, officeText, pptx, sheetsOf, xlsx } from '../../mobile/engine/office'
 import { crunch, csv, find, num } from '../../mobile/engine/desk'
+import { layDay, understand } from '../../mobile/engine/offline'
+import { pageList } from '../../mobile/engine/pdf'
+import { PDFDocument } from '../../mobile/node_modules/pdf-lib'
 import { nextTime } from '../../mobile/engine/planner'
 import { z } from 'zod'
 
@@ -587,6 +590,46 @@ for (let i = 0; i < 5; i++) await refused(api('POST', '/login', { id: a.id, pass
 await refused(api('POST', '/login', { id: a.id, password: pw }), 429); ok('five wrong passwords lock the account for a while, even for the right one')
 await refused(api('POST', '/password', { old: 'nope', next: 'jadid-sirr-2027' }), 401); await api('POST', '/password', { old: 'tani-sirr-2026', next: 'jadid-sirr-2027' })
 await api('POST', '/logout'); await refused(api('POST', '/login', { id: b.id, password: 'tani-sirr-2026' }), 401); await api('POST', '/login', { id: b.id, password: 'jadid-sirr-2027' }); ok('password change')
+// ---- no model, no internet
+{
+  const now = new Date(2026, 11, 22, 15, 30), ev = (s: string) => { const o = understand(s, now) as any; assert.equal(o?.tool, 'add_event', s); return [o.args.title, o.args.at.slice(5), o.args.repeat, o.args.before] }
+  assert.deepEqual(ev('فكرني بكرة 9 أكلم أحمد'), ['أكلم أحمد', '12-23T09:00', 'none', 0]); assert.deepEqual(ev('ذكّرني بكره الساعة ٩ ونص بالليل أدفع الفاتورة'), ['أدفع الفاتورة', '12-23T21:30', 'none', 0]); assert.deepEqual(ev('فكرني بعد نص ساعة أطفي الفرن'), ['أطفي الفرن', '12-22T16:00', 'none', 0])
+  assert.deepEqual(ev('فكرني كل جمعة الساعة 12 الضهر أزور جدتي'), ['أزور جدتي', '12-25T12:00', 'weekly', 0]); assert.deepEqual(ev('فكرني النهارده 9 أتصل بعمر'), ['أتصل بعمر', '12-22T21:00', 'none', 0]); assert.deepEqual(ev('فكرني اشتري 3 كيلو لحمة بكرة'), ['اشتري 3 كيلو لحمة', '12-23T09:00', 'none', 0])
+  assert.deepEqual(ev('عندي ميعاد دكتور الأسنان يوم 5/1 الساعة 7 بالليل قبلها ساعة'), ['دكتور الأسنان', '01-05T19:00', 'none', 60]); assert.deepEqual(ev('remind me tomorrow at 5 pm to call Ali'), ['call Ali', '12-23T17:00', 'none', 0]); assert.deepEqual(ev('فكرني 12 بالليل اقفل الباب'), ['اقفل الباب', '12-23T00:00', 'none', 0])
+  const args = (s: string) => (understand(s, now) as any)?.args ?? null
+  assert.ok('say' in understand('فكرني أشتري لبن', now)!); assert.ok('say' in understand('فكرني يوم 31/2 حاجة', now)!); assert.equal(args('20% من 500').expression, '500*20/100'); assert.equal(args('خصم 20% على 500').expression, '500*(1-20/100)'); assert.equal(args('2026-12-22'), null); assert.equal(args('0101-234567'), null)
+  assert.deepEqual(args('صرفت ٥٠ جنيه مواصلات امبارح'), { amount: 50, currency: 'EGP', category: 'مواصلات', note: 'مواصلات', date: '2026-12-21' }); for (const s of ['صرفت 50 أكل و30 مواصلات', 'اشرحلي الجاذبية', 'اعمل لي ملف عن مصر', 'لخص لي أخبار النهارده']) assert.equal(understand(s, now), null, s)
+  const D = +new Date(2026, 11, 23), plan = layDay('مذاكرة ساعتين، جيم ساعة ونص، أكلم المحاسب', [{ at: D + 10 * 3600e3, end: D + 11 * 3600e3 }], D, +now); assert.deepEqual(plan.blocks.map(b => [b.title, b.at, b.minutes]), [['مذاكرة', '11:00', 120], ['جيم', '13:15', 90], ['أكلم المحاسب', '15:00', 45]])
+  assert.deepEqual(pageList('3, 1-2', 5), [2, 0, 1]); for (const s of ['0', '6', '1-9', 'x', '']) assert.throws(() => pageList(s, 5)); ok('plain requests are read by fixed rules, and unclear ones are left alone')
+
+  const d = mkdtempSync(join(tmpdir(), 'wakeel-off-')), tried: string[] = []; let on = false
+  const x = createEngine({ ...nodePlatform(d, vault, () => {}, async (url, r, loop) => { tried.push(url); if (!on) throw new NetworkError('off'); return guardedFetch(url.startsWith('https://') ? url.replace('https://', `${origin}/`) : url, r, true) }), online: async () => on, runPage: async () => 'data:image/png;base64,iVBORw0KGgo=', pdf: async h => bytes(`%PDF-1.7 ${h.length}`) }, { tick: 40, pause: 20, retryNet: 100 })
+  const go = (m: string, u: string, b: unknown = {}) => x.call(m, u, m === 'GET' ? undefined : b) as Promise<any>, free = (tool: string, args: object) => go('POST', '/do', { tool, args })
+  await go('POST', '/accounts', { name: 'أوفلاين', password: 'sirr-kabir-2026' })
+  const tell = async (text: string) => { const c = id(); await go('POST', `/chats/${c}`, { id: id(), text }); return until(text, async () => { const m = (await go('GET', `/chats/${c}`)).messages[0]; return ['done', 'failed'].includes(m.status) && m }) }
+  await refused(go('POST', `/chats/${id()}`, { id: id(), text: 'اشرحلي الجاذبية' }), 409)
+  assert.match((await tell('فكرني بكرة 9 أكلم أحمد')).result, /09:00/); assert.equal((await go('GET', '/events'))[0].title, 'أكلم أحمد'); assert.match((await tell('مواعيدي')).result, /^- .*أكلم أحمد/); assert.match((await tell('صرفت 50 على أكل')).result, /50 EGP/); assert.match((await tell('مصاريفي')).result, /أكل: 50/); assert.match((await tell('20% من 500')).result, /= 100/)
+  await go('POST', '/files', { name: 'عقد.txt', data: bytes('مدة العقد سنتين من تاريخ التوقيع') }); const hit = await tell('دوّر في ملفاتي عن مدة العقد'); assert.match(hit.result, /عقد\.txt[^]*سنتين/); assert.equal(hit.steps[0].name, 'search_files'); assert.equal(tried.length, 0); ok('with no key and no internet: reminders, spending, sums and file search are done in the chat')
+
+  const page = async (n: number) => { const p = await PDFDocument.create(); for (let i = 0; i < n; i++) p.addPage([200 + i, 300]); return p.save() }, sizes = async (f: any) => (await PDFDocument.load((await go('GET', `/files/${f.id}`)).data)).getPages().map(p => p.getWidth())
+  await go('POST', '/files', { name: 'a.pdf', data: await page(3) }); await go('POST', '/files', { name: 'b.pdf', data: await page(1) })
+  assert.deepEqual(await sizes((await free('pdf_tools', { action: 'merge', files: ['b.pdf', 'a.pdf'] })).files[0]), [200, 200, 201, 202]); assert.deepEqual(await sizes((await free('pdf_tools', { action: 'extract', files: ['a.pdf'], pages: '3,1' })).files[0]), [202, 200]); assert.match((await free('pdf_tools', { action: 'split', files: ['a.pdf'] })).files[0].name, /\.zip$/)
+  assert.match((await free('pdf_tools', { action: 'convert', files: ['عقد.txt'], to: 'docx' })).files[0].name, /\.docx$/); await refused(free('pdf_tools', { action: 'convert', files: ['b.pdf'], to: 'txt' }), 400); await refused(free('pdf_tools', { action: 'extract', files: ['a.pdf'], pages: '9' }), 400)
+  await go('POST', '/files', { name: 's.csv', data: bytes('بلد,بيع\nمصر,10\nمصر,5\nالمغرب,7') }); const cut = await free('analyze_table', { file: 's.csv', group_by: 'بلد', value: 'بيع', op: 'sum', chart: 'bar' }); assert.match(cut.text, /مصر \| 15/); assert.equal(cut.files[0].name, 'chart.png')
+  const day = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10); assert.match((await free('plan_day', { date: day, todo: 'مذاكرة ساعتين، جيم' })).text, /مذاكرة/)
+  await refused(free('send_email', {}), 400); await refused(free('run_code', { code: '1' }), 400); await refused(go('POST', '/do', { tool: 'calculate', args: {}, user: 1 }), 400); assert.equal(tried.length, 0); ok('PDF pages, tables with a chart, files and the day are made from the screens with nothing sent out')
+
+  // A request that needs a model waits, and runs once when the internet is back.
+  on = true; await go('POST', '/providers', { id: id(), name: 'x', baseUrl: 'https://llm2.test/v1', apiKey: 'sk-fake', model: '' }); on = false
+  const wait = id(), ch = id(); await go('POST', `/chats/${ch}`, { id: wait, text: 'echo later' }); await until('waiting', async () => (await go('GET', '/offline')).waiting.length === 1); assert.equal((await go('GET', '/offline')).online, false); assert.match((await tell('فكرني بعد ساعة أشرب مية')).result, /اتسجل/)
+  on = true; await until('ran', async () => (await go('GET', `/tasks/${wait}`)).status === 'done'); await sleep(200); assert.equal((await go('GET', `/tasks/${wait}`)).runs.length, 1); assert.equal((await go('GET', '/offline')).waiting.length, 0); ok('what needs a model waits for the internet and runs once')
+
+  // Every lesson ahead of time, in order; stopping one frees the chat.
+  const course = id(); await go('POST', `/chats/${course}`, { id: id(), text: 'teach me Excel, make a course' }); await until('course', async () => (await go('GET', '/courses'))[0] && !(await go('GET', `/courses/${course}`)).live)
+  assert.equal((await go('POST', `/courses/${course}/ahead`, { lang: 'en' })).count, 2); await refused(go('POST', `/courses/${course}/ahead`, { lang: 'en' }), 409)
+  const m = await until('lessons', async () => { const l = (await go('GET', `/chats/${course}`)).messages; return l.length === 3 && l.every((z: any) => z.status === 'done') && l }); assert.deepEqual(m.slice(1).map((z: any) => z.prompt), ['Teach me lesson 1: Cells', 'Teach me lesson 2: Sums'])
+  assert.equal((await go('GET', `/courses/${course}`)).lessons[0].quiz, true); on = false; assert.equal((await go('POST', `/courses/${course}/ahead`, { lang: 'en' })).count, 1); const last = await until('queued', async () => (await go('GET', `/chats/${course}`)).messages[3]); await go('PATCH', `/tasks/${last.id}`, { action: 'cancel' }); assert.equal((await go('GET', `/courses/${course}`)).live, false); await x.close(); ok('course lessons are written ahead, one after another')
+}
 // ---- two devices in step
 {
   const make = async (name: string) => {

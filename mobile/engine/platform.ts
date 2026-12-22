@@ -34,6 +34,8 @@ export interface Platform {
   folder?: { pick(): Promise<{ root: string; name: string } | null>; list(root: string): Promise<{ path: string; size: number; at: number }[]>; read(root: string, path: string, tail?: number): Promise<Uint8Array>; write(root: string, path: string, data: Uint8Array): Promise<void>; remove(root: string, path: string): Promise<void> }
   /** Memory in bytes, where a model can run on the device itself. Absent on a phone. */
   memory?: number
+  /** Whether the device has any connection right now. */
+  online?(): Promise<boolean>
   /** Battery, memory, storage and connection, in words. */
   health?(): Promise<string>
   /** The home screen widget. */

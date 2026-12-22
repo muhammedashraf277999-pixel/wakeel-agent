@@ -17,6 +17,7 @@ import { courseTools } from './course'
 import { makeImage, type Cloudflare } from './image'
 import { checkFacts } from './facts'
 import { cardTool } from './study'
+import { pdfTool } from './pdf'
 import { deepResearch } from './research'
 import { deskTools, readPages, remember } from './desk'
 import type { Kind } from './route'
@@ -31,7 +32,7 @@ export type RunCtx = {
   /** Waits until no other task is using the phone. */
   hold: () => Promise<void>
   folder: Root | null; mail: Account | null; ical: string | null
-  p: Platform; db: Db; uid: () => string; agentId: string; runId: string; canSchedule: boolean
+  p: Platform; db: Db; uid: () => string; agentId: string; /** Absent when the person works straight from a screen. */ runId: string | null; canSchedule: boolean
   schedule: (t: { title: string; prompt: string; cron?: string; runAt?: number }) => Promise<void>
   save: (title: string, prompt: string) => Promise<unknown>
   /** The person's other agents, and how to give them parts of the work. */
@@ -273,7 +274,7 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
     return x.team!.run(jobs)
   } })
   if (x.canSchedule && x.follow) all.push({ title: 'نشرة أخبار يومية', def: def('daily_news', 'Send the user a daily news digest on a topic at a fixed time, from large newspapers and the sites they name, with links and dates and no repeats. Use it instead of schedule_task when they ask to follow news.', { topic: S('the topic in their language, then a comma and the same in English'), time: S('HH:MM, 24-hour, default 08:00'), sites: { type: 'array', items: { type: 'string' }, description: 'addresses of sites they named' } }, ['topic']), run: a => x.follow!(str(a, 'topic', 200), typeof a.time === 'string' ? a.time : '08:00', (Array.isArray(a.sites) ? a.sites : []).map(String)) })
-  all.push(...deskTools, cardTool, ...courseTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
+  all.push(...deskTools, pdfTool, cardTool, ...courseTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
   if (x.p.health) all.push({ title: 'صحة الجهاز', def: def('device_health', 'Battery, memory, storage and connection of this device, and how the agent itself is doing.', {}), run: async () => {
     const since = Date.now() - 86_400_000, r = await x.db.all("select status, count(*) as n from run where started_at > ? group by status", since), bad = await x.db.all("select t.title, r.error from run r join task t on t.id = r.task_id where r.status = 'failed' and r.started_at > ? order by r.started_at desc limit 5", since)
     return `${await x.p.health!()}\n\nمهام آخر 24 ساعة: ${r.map(z => `${z.status} ${z.n}`).join('، ') || 'لا يوجد'}${bad.length ? `\nاللي فشل:\n${bad.map(z => `- ${z.title}: ${z.error}`).join('\n')}` : ''}`
