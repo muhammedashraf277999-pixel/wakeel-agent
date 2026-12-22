@@ -1,0 +1,33 @@
+name: emulator
+on: { push: { branches: [main], paths: ["mobile/**", ".github/workflows/emulator.yml"] }, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults: { run: { working-directory: mobile } }
+    env: { EXPO_PUBLIC_ALLOW_HTTP: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: npm ci
+      # Test build only: plain http to the fake server on this machine. The real app refuses it.
+      - run: sed -i 's/"usesCleartextTraffic":false/"usesCleartextTraffic":true/; s/"usesCleartextTraffic": false/"usesCleartextTraffic": true/' app.json && npx expo prebuild -p android --no-install
+      - run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
+        working-directory: mobile/android
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          working-directory: mobile
+          script: python3 test/emulator.py android/app/build/outputs/apk/release/app-release.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: emulator-shots, path: "mobile/shot-*.png" }
