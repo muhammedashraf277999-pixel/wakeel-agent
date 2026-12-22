@@ -79,7 +79,12 @@ def schedule(text, minutes):
     at = time.localtime(int(adb('shell', 'date', '+%s').strip()) + minutes * 60)
     zone = adb('shell', 'date', '-d', f'@{int(time.mktime(at))}', '+%H:%M').strip()
     tap('مهمة جديدة'); type_in('عايز الوكيل يعمل إيه؟', text); tap('مرة واحدة'); tap('النهارده'); adb('shell', 'input', 'swipe', '540', '1500', '540', '500', '400'); time.sleep(1.5); f = find('الساعة (24 ساعة)', edit=True)
-    adb('shell', 'input', 'tap', *map(str, f)); time.sleep(3); shot('time'); [adb('shell', 'input', 'keyevent', '123', *['67'] * 6)]; time.sleep(1); adb('shell', 'input', 'text', zone); hide_keyboard()
+    adb('shell', 'input', 'tap', *map(str, f)); time.sleep(3); shot('time'); clock = lambda: [n[0] for n in nodes() if n[2] == 'الساعة (24 ساعة)']
+    adb('shell', 'input', 'keyevent', '123', *['67'] * 6); time.sleep(1.5); print('after fast deletes', clock())
+    for _ in range(8):
+        if clock() == ['']: break
+        adb('shell', 'input', 'keyevent', '123'); adb('shell', 'input', 'keyevent', '67'); time.sleep(.7); print('after one delete', clock())
+    adb('shell', 'input', 'text', zone); time.sleep(1.5); print('after typing', zone, clock()); shot('typed'); hide_keyboard()
     if not any(zone == n[0] for n in nodes()): fail(f'the time field did not take {zone}')
     tap('احفظ الموعد'); time.sleep(2)
     if any(n[0] == 'احفظ الموعد' for n in nodes()): fail('the schedule was not saved')
