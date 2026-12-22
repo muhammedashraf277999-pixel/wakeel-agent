@@ -1,6 +1,7 @@
 // The desktop app stays next to the clock and does this itself.
 export const hasBackground = false
 export const backgroundOn = async () => true
+export const hasControl = false
 export const unrestricted = () => true
 export const openControlSettings = () => {}
 export const openAppInfo = () => {}

@@ -56,7 +56,7 @@ export const engine = createEngine({
   runPage: (h, s) => net(Native.runPage(h, s)), pdf: h => net(Native.pdf(h)), health: Native.health, folder, glance: Native.widget,
   async tls(host, port) { const id = await net(Native.wireOpen(host, port)); return { write: b => net(Native.wireWrite(id, b)), read: () => net(Native.wireRead(id)), close: () => Native.wireClose(id) } },
   calendar: { ready: Native.calendarReady, read: (a, b) => net(Native.calendarRead(a, b)), add: (t, n, a, b) => net(Native.calendarAdd(t, n, a, b)) },
-  phone: { allow: Native.allowApps, ready: Native.canControl, installed: () => Native.installedApps(), open: a => phone(Native.openApp(a)), screen: () => phone(Native.readScreen()), about: i => phone(Native.aboutItem(i)), act: (k, i, x) => phone(Native.act(k, i, x)) },
+  phone: !Native.hasControl() ? undefined : { allow: Native.allowApps, ready: Native.canControl, installed: () => Native.installedApps(), open: a => phone(Native.openApp(a)), screen: () => phone(Native.readScreen()), about: i => phone(Native.aboutItem(i)), act: (k, i, x) => phone(Native.act(k, i, x)) },
   async fetch(url, r, loopback = false) {
     try { return await Native.fetch(url, r.method ?? 'GET', r.headers ?? {}, r.body === undefined ? null : typeof r.body === 'string' ? bytes(r.body) : r.body, r.timeout ?? 25_000, r.max ?? 5_000_000, loopback) } catch (e) {
       const { code, message } = e as { code?: string; message: string }

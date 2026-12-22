@@ -21,6 +21,8 @@ export default requireNativeModule<{
   shrinkPhoto(data: Uint8Array): Promise<Uint8Array>
   listen(language: string): Promise<string | null>
   allowApps(apps: string[]): void
+  /** False in the store version, which has no way to use other apps. */
+  hasControl(): boolean
   canControl(): boolean
   installedApps(): Promise<{ id: string; name: string }[]>
   openApp(app: string): Promise<string>

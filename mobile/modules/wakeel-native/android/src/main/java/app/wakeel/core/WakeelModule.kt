@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.MediaStore
@@ -97,6 +98,7 @@ class WakeelModule : Module() {
     } }
     // ---- using other apps
     Function("allowApps") { apps: List<String> -> Control.allowed = apps.toSet() }
+    Function("hasControl") { try { context.packageManager.getServiceInfo(ComponentName(context, ControlService::class.java), 0); true } catch (_: PackageManager.NameNotFoundException) { false } }
     Function("canControl") { Control.service != null }
     AsyncFunction("installedApps") { promise: Promise -> job(promise) { Control.installed(context) } }
     AsyncFunction("openApp") { app: String, promise: Promise -> job(promise) { Control.open(app) } }

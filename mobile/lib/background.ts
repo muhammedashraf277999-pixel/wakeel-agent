@@ -12,6 +12,7 @@ AppRegistry.registerHeadlessTask('WakeelEngine', () => async () => {
 })
 export const hasBackground = true
 export const backgroundOn = async () => (await getSecret('background')) !== '0'
+export const hasControl = Native.hasControl()
 export const unrestricted = () => Native.unrestricted()
 export const openControlSettings = () => { Native.openControlSettings() }
 export const openAppInfo = () => { Native.openAppInfo() }

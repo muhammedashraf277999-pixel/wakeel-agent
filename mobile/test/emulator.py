@@ -129,17 +129,23 @@ for line in adb('shell', 'am', 'stack', 'list').splitlines():
 if not service(): fail('swiping the app away stopped the service')
 assert model_gets('swipetask', 200) == 1; print('ok  runs after the app is swiped away')
 
-launch(); find('swipetask'); tap('الأدوات'); tap('استخدام تطبيقات موبايلك'); find('أضف تطبيق', scroll=True); type_in('دوّر في تطبيقاتك', 'Clock'); tap('Clock', scroll=True); find('فاضل تفعيل الإذن', scroll=True); shot('apps')
-adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام')
-adb('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', f'{APP}/app.wakeel.core.ControlService'); adb('shell', 'settings', 'put', 'secure', 'accessibility_enabled', '1')
-schedule('apptask', 2); adb('shell', 'input', 'keyevent', '3') # nothing here may read the screen until it is done: the test tool switches such services off
-end = time.time() + 240
-while time.time() < end and len(screens) < 2 and screens != ['NO APP TOOLS']: time.sleep(1)
-time.sleep(2); shot('control')
-if len(screens) < 2 or '[0]' not in screens[1]: print(screens); fail('could not use the chosen app')
-print('ok  opens the chosen app and presses a button in it'); print(screens[1][:600])
+package = adb('shell', 'dumpsys', 'package', APP)
+if 'ControlService' in package:
+    launch(); find('swipetask'); tap('الأدوات'); tap('استخدام تطبيقات موبايلك'); find('أضف تطبيق', scroll=True); type_in('دوّر في تطبيقاتك', 'Clock'); tap('Clock', scroll=True); find('فاضل تفعيل الإذن', scroll=True); shot('apps')
+    adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام')
+    adb('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', f'{APP}/app.wakeel.core.ControlService'); adb('shell', 'settings', 'put', 'secure', 'accessibility_enabled', '1')
+    schedule('apptask', 2); adb('shell', 'input', 'keyevent', '3') # nothing here may read the screen until it is done: the test tool switches such services off
+    end = time.time() + 240
+    while time.time() < end and len(screens) < 2 and screens != ['NO APP TOOLS']: time.sleep(1)
+    time.sleep(2); shot('control')
+    if len(screens) < 2 or '[0]' not in screens[1]: print(screens); fail('could not use the chosen app')
+    print('ok  opens the chosen app and presses a button in it'); print(screens[1][:600])
+else:
+    bad = [p for p in ('BIND_ACCESSIBILITY', 'BIND_NOTIFICATION_LISTENER', 'READ_SMS', 'RECEIVE_SMS', 'QUERY_ALL_PACKAGES', 'SYSTEM_ALERT_WINDOW', 'REQUEST_INSTALL_PACKAGES', 'MANAGE_EXTERNAL_STORAGE') if p in package]
+    if bad: fail(f'the store version asks for {bad}')
+    print('ok  asks for nothing that Google blocks')
 
-launch(); find('apptask'); schedule('boottask', 4)
+launch(); find('swipetask'); schedule('boottask', 4)
 subprocess.run(['adb', 'reboot']); time.sleep(20); subprocess.run(['adb', 'wait-for-device'], timeout=200)
 for _ in range(120):
     if adb('shell', 'getprop', 'sys.boot_completed').strip() == '1': break

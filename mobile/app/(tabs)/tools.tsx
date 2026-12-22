@@ -3,7 +3,7 @@ import { router } from 'expo-router'
 import { useDeferredValue, useState } from 'react'
 import { Button, Card, Chips, Empty, Field, Note, Row, Screen, Skeleton, T } from '../../components/ui'
 import { api, useApi } from '../../lib/api'
-import { hasBackground } from '../../lib/background'
+import { hasControl } from '../../lib/background'
 import { t } from '../../lib/i18n'
 
 type Installed = { id: string; source: string; title: string; description: string | null; tools: string[] | null; mode: 'auto' | 'ask' | 'deny' }
@@ -36,7 +36,7 @@ function Mine() {
       {i.source !== 'skill' ? <Chips value={i.mode} onChange={mode => act(api('PATCH', `/tools/${i.id}`, { mode }))} items={[{ v: 'ask', label: t('استأذنّي', 'Ask me') }, { v: 'auto', label: t('مسموح دايماً', 'Always allow') }, { v: 'deny', label: t('ممنوع', 'Off') }]} /> : null}
       <Button kind="bad" title={t('إزالة', 'Remove')} onPress={() => act(api('DELETE', `/tools/${i.id}`))} />
     </Card>)}
-    {hasBackground ? <Card label={t('استخدام تطبيقات موبايلك', 'Use apps on your phone')} onPress={() => router.push('/apps')}><T w={700}>{t('استخدام تطبيقات موبايلك', 'Use apps on your phone')}</T><T size={13} dim>{t('الوكيل يفتح ويضغط ويكتب في التطبيقات اللي تختارها إنت بس.', 'The agent opens, presses and types only in the apps you choose.')}</T></Card> : null}
+    {hasControl ? <Card label={t('استخدام تطبيقات موبايلك', 'Use apps on your phone')} onPress={() => router.push('/apps')}><T w={700}>{t('استخدام تطبيقات موبايلك', 'Use apps on your phone')}</T><T size={13} dim>{t('الوكيل يفتح ويضغط ويكتب في التطبيقات اللي تختارها إنت بس.', 'The agent opens, presses and types only in the apps you choose.')}</T></Card> : null}
     <T w={700}>{t('جاهزة مع الوكيل', 'Built in')}</T>
     {builtin().map(([a, b]) => <Card key={a} style={{ paddingVertical: 12, gap: 0 }}><T w={500}>{a}</T><T size={13} dim>{b}</T></Card>)}
   </>

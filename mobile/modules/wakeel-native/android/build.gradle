@@ -7,6 +7,7 @@ version = '1.0.0'
 android {
   namespace "app.wakeel.core"
   defaultConfig { consumerProguardFiles 'proguard-rules.pro' }
+  if (System.getenv('WAKEEL_CONTROL') == '1') sourceSets.release.manifest.srcFile 'src/control/AndroidManifest.xml'
 }
 dependencies {
   implementation 'com.facebook.react:react-android'
