@@ -18,10 +18,10 @@ const builtin = () => [
   [t('الذاكرة', 'Memory'), t('يفتكر تفضيلاتك', 'Remembers your preferences')], [t('الحساب', 'Calculator'), t('عمليات دقيقة', 'Exact arithmetic')],
 ]
 export default function Tools() {
-  const [tab, setTab] = useState<'mine' | 'registry' | 'skills' | 'url'>('mine')
+  const [tab, setTab] = useState<'mine' | 'need' | 'registry' | 'skills' | 'url'>('mine')
   return <Screen title={t('الأدوات', 'Tools')}>
-    <Chips value={tab} onChange={setTab} items={[{ v: 'mine', label: t('أدواتي', 'Mine') }, { v: 'registry', label: t('متجر MCP', 'MCP store') }, { v: 'skills', label: t('مهارات GitHub', 'GitHub skills') }, { v: 'url', label: t('رابط مباشر', 'By link') }]} />
-    {tab === 'mine' ? <Mine /> : tab === 'registry' ? <Registry /> : tab === 'skills' ? <Skills /> : <ByUrl />}
+    <Chips value={tab} onChange={setTab} items={[{ v: 'mine', label: t('أدواتي', 'Mine') }, { v: 'need', label: t('مناسب لشغلي', 'For my work') }, { v: 'registry', label: t('متجر MCP', 'MCP store') }, { v: 'skills', label: t('مهارات GitHub', 'GitHub skills') }, { v: 'url', label: t('رابط مباشر', 'By link') }]} />
+    {tab === 'mine' ? <Mine /> : tab === 'need' ? <Need /> : tab === 'registry' ? <Registry /> : tab === 'skills' ? <Skills /> : <ByUrl />}
   </Screen>
 }
 const open = (item: object) => router.push({ pathname: '/install', params: { item: JSON.stringify(item) } })
@@ -39,6 +39,25 @@ function Mine() {
     {hasControl ? <Card label={t('استخدام تطبيقات موبايلك', 'Use apps on your phone')} onPress={() => router.push('/apps')}><T w={700}>{t('استخدام تطبيقات موبايلك', 'Use apps on your phone')}</T><T size={13} dim>{t('الوكيل يفتح ويضغط ويكتب في التطبيقات اللي تختارها إنت بس.', 'The agent opens, presses and types only in the apps you choose.')}</T></Card> : null}
     <T w={700}>{t('جاهزة مع الوكيل', 'Built in')}</T>
     {builtin().map(([a, b]) => <Card key={a} style={{ paddingVertical: 12, gap: 0 }}><T w={500}>{a}</T><T size={13} dim>{b}</T></Card>)}
+  </>
+}
+type Found = { own: { title: string; description: string; body: string }[]; skills: { repo: string; sha: string; path: string; name: string }[]; tools: StoreItem[] }
+let kept: { need: string; found: Found | null } = { need: '', found: null } // still here after coming back from a review
+function Need() {
+  const [need, setNeed] = useState(kept.need), [found, setFound] = useState(kept.found), [busy, setBusy] = useState(false), [error, setError] = useState(''), mine = useApi<Installed[]>('/tools').data ?? []
+  const go = async () => { setBusy(true); setError(''); try { const f = await api<Found>('POST', '/store/suggest', { need: need.trim() }); kept = { need, found: f }; setFound(f) } catch (e) { setError((e as Error).message) } setBusy(false) }
+  const item = (key: string, title: string, sub: string, what: object) => <Card key={key} label={title} onPress={() => open(what)}><Row><T w={700} style={{ flex: 1 }}>{title}</T>{mine.some(m => m.title === title) ? <T size={12} dim>{t('متثبتة', 'Installed')}</T> : null}</Row><T size={13} dim lines={3}>{sub}</T></Card>
+  return <>
+    <Field multiline label={t('إيه نوع الشغل اللي بتعمله أو عايزه؟', 'What kind of work do you do or want?')} placeholder={t('بعمل محتوى لصفحة مطعم، وبتابع المنافسين، وبجهز تقرير مبيعات كل أسبوع', 'I write posts for a restaurant page, follow competitors, and make a weekly sales report')} value={need} onChangeText={setNeed} maxLength={2000} />
+    <Button icon="sparkles" busy={busy} disabled={busy || need.trim().length < 3} title={t('اقترح لي مهارات', 'Suggest skills')} onPress={go} />
+    <T size={13} dim>{t('مفيش حاجة بتتثبت لوحدها. افتح كل اقتراح، اقراه كامل، وثبّت اللي يعجبك.', 'Nothing installs by itself. Open each suggestion, read all of it, and install what you like.')}</T>
+    {error ? <Note bad text={error} /> : null}{busy ? <Skeleton rows={3} /> : null}
+    {found && !busy ? <>
+      {found.own.length ? <T w={700}>{t('مكتوبة لشغلك', 'Written for your work')}</T> : null}{found.own.map(s => item(`o${s.title}`, s.title, s.description, { kind: 'own', ...s }))}
+      {found.skills.length ? <T w={700}>{t('مهارات من Anthropic', 'Skills by Anthropic')}</T> : null}{found.skills.map(s => item(s.path, s.name, `${s.repo}`, { kind: 'skill', repo: s.repo, sha: s.sha, path: s.path, title: s.name }))}
+      {found.tools.length ? <><T w={700}>{t('خدمات خارجية', 'Outside services')}</T><T size={13} dim>{t('بتشتغل على سيرفرات أصحابها، وممكن تطلب حساب أو تكون مدفوعة. ثبّت من جهات تعرفها.', 'They run on their owners\u2019 servers and may need an account or payment. Install from sources you know.')}</T></> : null}{found.tools.map(i => item(i.ref, i.title, i.description, { kind: 'mcp', ...i }))}
+      {!found.own.length && !found.skills.length && !found.tools.length ? <Empty icon="search-outline" title={t('مفيش اقتراحات', 'No suggestions')} text={t('وضّح شغلك أكتر وجرّب تاني.', 'Describe your work in more detail.')} /> : null}
+    </> : null}
   </>
 }
 function Registry() {

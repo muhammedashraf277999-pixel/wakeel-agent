@@ -11,7 +11,7 @@ import { brief, dueEvents, finishEvent, saveEvent, snoozeEvent, spending } from 
 import { chat, form, getJsonless, isAllowedProvider, listModels, transcribe, type Message, type ToolCall } from './net'
 import { ApiError, errorText, hex, LockedError, NetworkError, StoppedByUser, text, unhex, type Platform, type Row } from './platform'
 import { best, createRouter, kindOf, QuotaError, type Source } from './route'
-import { inspect, listSkills, searchRegistry, source } from './store'
+import { inspect, listSkills, searchRegistry, source, suggest } from './store'
 import { cloudflareImage } from './image'
 import { helperTools, toolset, type AllowedApp, type Installed, type RunCtx, type Tool } from './tools'
 
@@ -140,6 +140,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     }
   }
 
+  const sources = (rows: Row[]): Source[] => rows.map(r => ({ id: r.id, name: r.name, base_url: r.base_url, api_key: r.api_key, model: r.model, models: JSON.parse(r.models), auto: !!r.auto }))
   /** One agent doing a part of another's task. Kept in memory: if the app closes midway, the part is reported as cut off. */
   async function helper(x: Session, taskId: string, a: Row, all: Source[], installed: Installed[], main: RunCtx, job: string) {
     const providers = all.map(r => (r.id === a.provider_id && a.model ? { ...r, model: a.model, auto: false } : r)), own = providers.find(r => r.id === a.provider_id)
@@ -200,7 +201,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const agent = (await q.one('select * from agent where id = ?', t.agent_id))!
       const rows = await q.all('select * from provider order by pos')
       // A model fixed on the agent goes first; everything else is chosen by what the task needs.
-      const providers: Source[] = rows.map(r => ({ id: r.id, name: r.name, base_url: r.base_url, api_key: r.api_key, model: r.model, models: JSON.parse(r.models), auto: !!r.auto }))
+      const providers = sources(rows)
       const team = await q.all('select id, name, instructions, provider_id, model from agent where id <> ? order by id limit 12', agent.id), plain = providers.map(r => ({ ...r }))
       const own = agent.provider_id && providers.find(r => r.id === agent.provider_id)
       if (own && agent.model) Object.assign(own, { model: agent.model, auto: false })
@@ -677,6 +678,11 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     ['DELETE', /^\/telegram$/, on(none, (_b, _m, { db }) => db.tx(async q => { for (const k of ['tg_token', 'tg_chat', 'tg_code', 'tg_offset']) await put(q, k, null); await audit(q, 'telegram_unlinked') }))],
     ['POST', /^\/store\/registry$/, on(z.object({ q: z.string().max(100) }).strict(), b => searchRegistry(p, b.q))],
     ['POST', /^\/store\/skills$/, on(z.object({ repo: z.string().max(200) }).strict(), b => listSkills(p, b.repo))],
+    ['POST', /^\/store\/suggest$/, on(z.object({ need: z.string().trim().min(3).max(2000) }).strict(), async (b, _m, { db }) => {
+      const all = sources(await db.all('select * from provider order by pos'))
+      if (!all.length) throw new ApiError(409, 'اربط نموذج الأول من الإعدادات')
+      return suggest(p, b.need, async ask => { try { const r = await router.chat(all, 'deep', null, [{ role: 'user', content: ask }], []); return typeof r.message.content === 'string' ? r.message.content : '' } catch (e) { throw e instanceof QuotaError ? new ApiError(429, e.message) : e } })
+    })],
     ['POST', /^\/tools\/inspect$/, on(source, b => inspect(p, b))],
     ['GET', /^\/tools$/, async (_b, _m, { db }) => (await db.all('select id, source, title, manifest, mode from tool order by id desc')).map(({ manifest, ...r }) => { const m = JSON.parse(manifest); return { ...r, description: m.description, tools: m.tools?.map((z: { name: string }) => z.name) ?? null } })],
     ['POST', /^\/tools$/, on(z.object({ id: id36, hash: z.string().length(64), item: source }).strict(), async ({ id, hash, item }, _m, { db }) => {
@@ -685,7 +691,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const mc = item.source === 'mcp'
       // Installing again replaces the version and returns the tool to "ask me first".
       await db.run("insert into tool (id, source, ref, title, version, hash, manifest, endpoint, headers) values (?,?,?,?,?,?,?,?,?) on conflict (ref) do update set title = excluded.title, version = excluded.version, hash = excluded.hash, manifest = excluded.manifest, endpoint = excluded.endpoint, headers = excluded.headers, mode = 'ask'",
-        id, item.source, mc ? item.ref : `${item.repo}:${item.path}`, m.title, mc ? item.version : item.sha, hash, JSON.stringify(m), mc ? item.url : null, mc ? JSON.stringify(item.headers) : null)
+        id, mc ? 'mcp' : 'skill', mc ? item.ref : item.source === 'own' ? `own:${item.title}` : `${item.repo}:${item.path}`, m.title, mc ? item.version : item.source === 'own' ? '1' : item.sha, hash, JSON.stringify(m), mc ? item.url : null, mc ? JSON.stringify(item.headers) : null)
       await audit(db, 'tool_installed', m.title)
     })],
     ['PATCH', new RegExp(`^/tools/${ID}$`), on(z.object({ mode: z.enum(['auto', 'ask', 'deny']) }).strict(), async (b, m, { db }) => { if (!await db.run('update tool set mode = ? where id = ?', b.mode, m[1])) throw new ApiError(404, 'غير موجود'); await audit(db, 'tool_mode', b.mode) })],

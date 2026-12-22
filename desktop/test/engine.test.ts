@@ -43,6 +43,7 @@ const call = (name: string, args: object) => ({ role: 'assistant', content: null
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   const pic = Array.isArray(m[1]?.content), prompt: string = pic ? m[1].content[0].text : m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
   const say = (content: string) => ({ role: 'assistant', content })
+  if (m.length === 1 && String(m[0].content).includes('<need>')) return say('Here: ' + JSON.stringify({ own: [{ title: 'تقرير مبيعات', description: 'كل أسبوع', body: 'خطوة 1' }], skills: ['nope'], search: ['notes'] }))
   if (m.length === 1) return say('ok')
   const users = m.filter(x => x.role === 'user').map(x => x.content)
   if (users.length > 1 && !pic && /^(and|open)/.test(users.at(-1)!)) { if (users.at(-1)!.startsWith('open')) return results.length ? say(results[0].content.slice(0, 200)) : call('read_page', { url: 'https://page.test/b' }); return say(`heard ${users.join('|')}`) }
@@ -356,6 +357,10 @@ assert.equal((await api('GET', '/tasks')).length, tasksBefore); assert.equal((aw
 assert.equal(youtubeFeed('https://www.youtube.com/playlist?list=PLabc_1-2'), 'playlist_id=PLabc_1-2'); assert.equal(youtubeFeed('https://www.youtube.com/watch?v=abcdefghijk&list=PL1'), null)
 assert.match(feedText('<feed><title>Course</title><entry><yt:videoId>abcdefghijk</yt:videoId><title>One</title><published>2026-01-02T00:00:00</published><media:group><media:description>about</media:description></media:group></entry></feed>'), /Course\n\nOne\nhttps:\/\/www\.youtube\.com\/watch\?v=abcdefghijk\n2026-01-02 about/)
 assert.match(closedSite('https://m.facebook.com/groups/1')!, /تسجيل دخول/); assert.match(closedSite('https://www.youtube.com/@x')!, /site:youtube/); assert.match(closedSite('https://www.coursera.org/learn/a')!, /شروط/); assert.equal(closedSite('https://ocw.mit.edu/courses/a'), null); assert.equal(closedSite('https://notx.com/a'), null); ok('course playlists are listed, and sites that need a login are named instead of guessed')
+
+// ---- skills for the person's own work
+const sg = await api('POST', '/store/suggest', { need: 'sales report' }), own = { source: 'own', ...sg.own[0] }; assert.equal(sg.own[0].title, 'تقرير مبيعات'); assert.deepEqual(sg.skills, []); assert.ok(sg.tools.some((z: any) => z.ref === 'test/notes')); assert.ok(!(await api('GET', '/tools')).some((z: any) => z.title === 'تقرير مبيعات'))
+const sv = await api('POST', '/tools/inspect', own); await refused(api('POST', '/tools', { id: id(), hash: sv.hash, item: { ...own, body: 'changed' } }), 409); await api('POST', '/tools', { id: id(), hash: sv.hash, item: own }); assert.match(await said([['use_skill', { name: 'تقرير مبيعات' }]]), /خطوة 1/); ok('suggests skills for the described work and installs only what was reviewed')
 
 // ---- pictures
 const draw = ['make_image', { prompt: 'a red fox', name: 'fox', shape: 'wide' }] as [string, object], p1 = await doing([draw], 'waiting_approval'); assert.equal(drawn.length, 0); assert.match(p1.steps.at(-1).title, /Pollinations/)
