@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ActivityIndicator, Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
+import { ActivityIndicator, Animated, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { getLang, statusText, t, useTheme } from '../lib/i18n'
 
@@ -17,7 +17,8 @@ const font = { 400: 'Plex_400', 500: 'Plex_500', 700: 'Plex_700' } as const
 export function T({ children, size = 15, w = 400, dim, color, style, lines, selectable }: { children: ReactNode; size?: number; w?: 400 | 500 | 700; dim?: boolean; color?: string; style?: StyleProp<TextStyle>; lines?: number; selectable?: boolean }) {
   const c = useColors()
   const ar = getLang() === 'ar'
-  return <Text numberOfLines={lines} selectable={selectable} style={[{ fontFamily: font[w], fontSize: size, lineHeight: size * 1.6, color: color ?? (dim ? c.dim : c.text), textAlign: ar ? 'right' : 'left', writingDirection: ar ? 'rtl' : 'ltr' }, style]}>{children}</Text>
+  // On phones 'left' means the start of the line, so Arabic is already on the right.
+  return <Text numberOfLines={lines} selectable={selectable} style={[{ fontFamily: font[w], fontSize: size, lineHeight: size * 1.6, color: color ?? (dim ? c.dim : c.text), textAlign: ar && Platform.OS === 'web' ? 'right' : 'left', writingDirection: ar ? 'rtl' : 'ltr' }, style]}>{children}</Text>
 }
 export const Icon = ({ name, size = 20, color }: { name: IconName; size?: number; color?: string }) => <Ionicons name={name} size={size} color={color ?? useColors().text} />
 export const Row = ({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) => <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 10 }, style]}>{children}</View>
@@ -98,7 +99,7 @@ export const Empty = ({ icon, title, text, children }: { icon: IconName; title: 
 
 export function Screen({ title, back, wide, action, children, onRefresh, refreshing, footer }: { title: string; back?: boolean; /** Uses the width of a tablet or a large window. */ wide?: boolean; action?: ReactNode; children: ReactNode; onRefresh?: () => void; refreshing?: boolean; footer?: ReactNode }) {
   const c = useColors(), inset = useSafeAreaInsets()
-  return <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: inset.top }}>
+  return <KeyboardAvoidingView behavior="padding" enabled={Platform.OS !== 'web'} style={{ flex: 1, backgroundColor: c.bg, paddingTop: inset.top }}>
     <LinearGradient pointerEvents="none" colors={[c.glow, c.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 260 }} />
     <Row style={{ paddingHorizontal: 16, minHeight: 56 }}>
       {back ? <Pressable accessibilityRole="button" accessibilityLabel={t('رجوع', 'Back')} hitSlop={12} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}><Icon name={getLang() === 'ar' ? 'chevron-forward' : 'chevron-back'} size={26} /></Pressable> : null}
@@ -107,5 +108,5 @@ export function Screen({ title, back, wide, action, children, onRefresh, refresh
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12, paddingBottom: 32, width: '100%', maxWidth: wide ? 1040 : 720, alignSelf: 'center' }}
       refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={c.accent} colors={[c.accent]} /> : undefined}>{children}</ScrollView>
     {footer ? <View style={{ padding: 16, paddingBottom: 16 + (back ? inset.bottom : 0), width: '100%', maxWidth: 720, alignSelf: 'center' }}>{footer}</View> : null}
-  </View>
+  </KeyboardAvoidingView>
 }

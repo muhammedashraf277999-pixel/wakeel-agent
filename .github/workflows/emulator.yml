@@ -9,18 +9,21 @@ jobs:
     defaults: { run: { working-directory: mobile } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # The same app is built once, however many times its test changes.
+      - uses: actions/cache@v4
+        id: apk
+        with: { path: mobile/app.apk, key: "apk-${{ hashFiles('mobile/**', '!mobile/test/**') }}" }
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
-      - uses: actions/setup-java@v4
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17, cache: gradle }
-      - run: npm ci
-      - run: npx expo prebuild -p android --no-install
-      - run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
-        working-directory: mobile/android
+      - if: steps.apk.outputs.cache-hit != 'true'
+        run: npm ci && npx expo prebuild -p android --no-install && cd android && ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64 && cp app/build/outputs/apk/release/app-release.apk ../app.apk
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       # The runner's disk is nearly full after the build, and the emulator image is large.
       - run: |
-          cp android/app/build/outputs/apk/release/app-release.apk app.apk
           rm -rf android node_modules
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk ~/.gradle/caches/*/transforms
           df -h /
