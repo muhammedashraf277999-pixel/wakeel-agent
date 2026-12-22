@@ -4,14 +4,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP = 'app.wakeel.mobile'
 asked = []
+screens = []
+def control(req):
+    """Plays a model that opens the allowed app and presses one of its tabs."""
+    m = req['messages']
+    if len(m) < 2 or 'apptask' not in m[1]['content']: return None
+    tools = {t['function']['name']: t['function'] for t in req.get('tools', [])}; done = [x['content'] for x in m if x['role'] == 'tool']; screens[:] = done
+    def call(name, **a): return {'role': 'assistant', 'content': None, 'tool_calls': [{'id': f'c{len(done)}', 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(a)}}]}
+    if 'app_open' not in tools: screens[:] = ['NO APP TOOLS']; return None
+    if not done: return call('app_open', app=tools['app_open']['parameters']['properties']['app']['enum'][0])
+    if len(done) == 1:
+        hit = re.search(r'\[(\d+)\] button [^\n]*Stopwatch', done[0])
+        if hit: return call('app_tap', item=int(hit[1]))
+    return {'role': 'assistant', 'content': 'CONTROLLED'}
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def reply(self):
         body = self.rfile.read(int(self.headers.get('content-length') or 0))
         if self.path == '/v1/models': out = {'data': [{'id': 'auto'}]}
         else:
-            text = json.loads(body)['messages'][-1]['content']; asked.append((time.time(), text))
-            out = {'model': 'auto', 'choices': [{'message': {'role': 'assistant', 'content': 'ANSWER ' + text}}]}
+            req = json.loads(body); text = req['messages'][-1]['content']; asked.append((time.time(), text))
+            out = {'model': 'auto', 'choices': [{'message': control(req) or {'role': 'assistant', 'content': 'ANSWER ' + text}}]}
         data = json.dumps(out).encode()
         self.send_response(200); self.send_header('content-type', 'application/json'); self.send_header('content-length', str(len(data))); self.end_headers(); self.wfile.write(data)
     do_GET = do_POST = reply
@@ -84,7 +97,17 @@ for line in adb('shell', 'am', 'stack', 'list').splitlines():
 if not service(): fail('swiping the app away stopped the service')
 assert model_gets('swipetask', 200) == 1; print('ok  runs after the app is swiped away')
 
-launch(); find('swipetask'); schedule('boottask', 4)
+launch(); find('swipetask'); tap('الأدوات'); tap('استخدام تطبيقات موبايلك'); find('أضف تطبيق', scroll=True); type_in('دوّر في تطبيقاتك', 'Clock'); tap('Clock', scroll=True); find('فاضل تفعيل الإذن', scroll=True); shot('apps')
+adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام')
+adb('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', f'{APP}/app.wakeel.core.ControlService'); adb('shell', 'settings', 'put', 'secure', 'accessibility_enabled', '1')
+schedule('apptask', 2); adb('shell', 'input', 'keyevent', '3') # nothing here may read the screen until it is done: the test tool switches such services off
+end = time.time() + 240
+while time.time() < end and len(screens) < 2 and screens != ['NO APP TOOLS']: time.sleep(1)
+time.sleep(2); shot('control')
+if len(screens) < 2 or '[0]' not in screens[1]: print(screens); fail('could not use the chosen app')
+print('ok  opens the chosen app and presses a button in it'); print(screens[1][:600])
+
+launch(); find('apptask'); schedule('boottask', 4)
 subprocess.run(['adb', 'reboot']); time.sleep(20); subprocess.run(['adb', 'wait-for-device'], timeout=200)
 for _ in range(120):
     if adb('shell', 'getprop', 'sys.boot_completed').strip() == '1': break
