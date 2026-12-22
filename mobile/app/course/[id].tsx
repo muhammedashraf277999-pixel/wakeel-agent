@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react'
 import { Linking, Pressable, View } from 'react-native'
 import { Button, Card, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, useApi, uuidv7 } from '../../lib/api'
-import { t, when } from '../../lib/i18n'
+import { getLang, t, when } from '../../lib/i18n'
 
 type Lesson = { id: string; pos: number; unit: string | null; title: string; aim: string; sources: { title: string; url: string }[]; score: number | null; passed: boolean; tries: number; task: string | null; quiz: boolean; weak: number }
 
@@ -18,6 +18,7 @@ export default function Course() {
     setBusy('')
   }
   const review = async () => { setBusy('review'); setError(''); try { router.push(`/quiz/${(await api<{ id: string }>('POST', `/courses/${id}/review`)).id}`) } catch (e) { setError((e as Error).message) } setBusy('') }
+  const ahead = async () => { setBusy('ahead'); setError(''); try { await api('POST', `/courses/${id}/ahead`, { lang: getLang() }); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const teach = (l: Lesson) => ask(l, t(`اشرحلي الدرس ${l.pos}: ${l.title}`, `Teach me lesson ${l.pos}: ${l.title}`))
   if (!d) return <Screen back title={t('الكورس', 'Course')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton />}</Screen>
   return <Screen back title={d.title} onRefresh={() => q.refetch()} action={<Pressable accessibilityRole="button" accessibilityLabel={t('كلّم الأستاذ', 'Talk to the teacher')} hitSlop={12} onPress={() => router.push(`/chat/${id}`)}><Icon name="chatbubbles" color={c.accent} /></Pressable>}>
@@ -25,6 +26,8 @@ export default function Course() {
       <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: d.lessons.length, now: passed }} style={{ height: 8, borderRadius: 4, backgroundColor: c.soft, overflow: 'hidden' }}><View style={{ width: `${d.lessons.length ? (100 * passed) / d.lessons.length : 0}%`, height: 8, backgroundColor: c.accent }} /></View></Card>
     {error ? <Note bad text={error} /> : null}
     {d.live ? <Note text={t('الأستاذ بيكتب دلوقتي. افتح الشات وتابعه.', 'The teacher is writing now. Open the chat to follow.')} /> : null}
+    {!d.live && d.lessons.some(l => !l.quiz) ? <Card style={{ gap: 10 }}><Row><Icon name="cloud-download" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('الدروس من غير إنترنت', 'Lessons without internet')}</T></Row><T size={14} dim>{t('الأستاذ يكتب كل الدروس الباقية واختباراتها دلوقتي، وتقراها وتسمعها وتمتحن فيها بعدين من غير نت. بتاخد وقت ومن حصة المفاتيح.', 'The teacher writes every remaining lesson and its quiz now, to read, hear and take later with no internet. It takes time and key quota.')}</T>
+      <Button kind="soft" icon="cloud-download" busy={busy === 'ahead'} disabled={!!busy} title={t(`نزّل ${d.lessons.filter(l => !l.quiz).length} درس`, `Get ${d.lessons.filter(l => !l.quiz).length} lessons`)} onPress={ahead} /></Card> : null}
     {d.due ? <Card label={t('مراجعة سريعة', 'Quick review')} onPress={review} style={{ borderColor: c.accent }}><Row><Icon name="refresh-circle" color={c.accent} /><View style={{ flex: 1 }}><T w={700}>{t('مراجعة سريعة', 'Quick review')}</T><T size={13} dim>{t('أسئلة من دروس فاتت، علشان تثبت.', 'Questions from earlier lessons, so they stay.')}</T></View></Row></Card> : d.next ? <T size={13} dim>{t(`المراجعة الجاية: ${when(d.next)}`, `Next review: ${when(d.next)}`)}</T> : null}
     {d.lessons.map((l, i) => { const on = open ? open === l.id : l === next, begun = l.quiz, last = l.unit && d.lessons[i + 1]?.unit !== l.unit, exam = d.exams.find(e => e.unit === l.unit), ready = d.lessons.every(z => z.unit !== l.unit || z.passed); return <Fragment key={l.id}>{l.unit && l.unit !== d.lessons[i - 1]?.unit ? <T w={700} style={{ marginTop: 8 }}>{l.unit}</T> : null}<Card label={`${t('الدرس', 'Lesson')} ${l.pos}: ${l.title}`} onPress={() => setOpen(on ? 'none' : l.id)}>
       <Row><View style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: l.passed ? c.accent : c.soft }}>{l.passed ? <Icon name="checkmark" size={18} color={c.onAccent} /> : <T w={700} size={14}>{l.pos}</T>}</View>

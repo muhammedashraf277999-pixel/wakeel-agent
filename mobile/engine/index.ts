@@ -239,7 +239,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   async function direct(name: string, args: Row, c: RunCtx) {
     if (name === 'library') { const l = (await library(c.db, String(args.find ?? ''), 'all')).slice(0, 10); return l.map(r => `- ${r.title} (${localText(new Date(r.at)).slice(0, 10)}): ${String(r.start).replace(/\s+/g, ' ')}`).join('\n') || 'مفيش حاجة في المكتبة فيها الكلام ده.' }
     const tool = toolset([], c).get(name); if (!tool) throw new Error('الأداة غير متاحة')
-    const out = await tool.run(args, c); return name === 'list_events' ? out.replace(/^[0-9a-f-]{36} \| /gm, '- ') : name === 'calculate' ? `${args.expression} = ${out}` : out
+    const out = await tool.run(args, c); return name === 'list_events' ? out.replace(/^[0-9a-f-]{36} \| /gm, '- ') : name === 'add_event' ? `${out}\n${args.title}${args.repeat && args.repeat !== 'none' ? ` (${{ daily: 'كل يوم', weekly: 'كل أسبوع', monthly: 'كل شهر' }[args.repeat as string]})` : ''}` : name === 'calculate' ? `${args.expression} = ${out}` : out
   }
   /** The same tools straight from a screen: no task, no model, no internet. */
   async function now(x: Session, name: string, args: Row) {

@@ -4,12 +4,12 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, Share, TextInput, View } from 'react-native'
 import { Asks } from '../../components/asks'
 import { Picture } from '../../components/picture'
-import { Trouble } from '../../components/trouble'
+import { Trouble, Waiting } from '../../components/trouble'
 import { Rich } from '../../components/rich'
 import { Button, Card, Chips, Icon, Note, Press, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
 import { Call, Mic, Speak } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
-import { getLang, statusText, t } from '../../lib/i18n'
+import { getLang, t } from '../../lib/i18n'
 import { openFile, pickAndUpload, pickPhoto } from '../../lib/transfer'
 
 type Message = { id: string; prompt: string; status: string; images: number; quiz: string | null; result: string | null; error: string | null; files: { id: string; name: string }[]; steps: { id: string; name: string; title: string; status: string; args: string | null }[] }
@@ -80,7 +80,7 @@ export default function Chat() {
         {m.files.map(f => <Card key={f.id} label={f.name} onPress={() => act(() => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
         {m.quiz ? <Button icon="checkbox" title={m.steps.some(s => s.name === 'make_quiz' && /مستوى|level/i.test(m.prompt)) && !q.data?.course ? t('ابدأ اختبار المستوى', 'Start the level test') : t('اختبر نفسك في الدرس', 'Take the lesson quiz')} onPress={() => router.push(`/quiz/${m.quiz}`)} /> : m.steps.some(s => s.name === 'make_cards' && s.status === 'done') ? <Button icon="albums" title={t('افتح الكروت', 'Open the cards')} onPress={() => router.push('/cards')} /> : m.steps.some(s => s.name === 'set_lessons' && s.status === 'done') ? <Button icon="school" title={t('افتح الكورس', 'Open the course')} onPress={() => router.push(`/course/${id}`)} /> : null}
         {m === newest && m.result ? <Row><Speak text={m.result} /><Button style={{ flex: 1 }} kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => { Share.share({ message: m.result! }).catch(() => {}) }} /></Row> : null}
-      </> : m.status === 'waiting_approval' ? null : <Saying chat={id} id={m.id} onEnd={fresh}><Row><ActivityIndicator color={c.accent} /><T size={14} dim style={{ flex: 1 }}>{m.status.startsWith('waiting') ? statusText(m.status) : step && step.status !== 'done' ? step.title : step ? t(`خلّص: ${step.title}، وبيكمّل`, `Finished: ${step.title}, continuing`) : t('بيفكر', 'Thinking')}</T></Row></Saying>}
+      </> : m.status === 'waiting_approval' ? null : <Saying chat={id} id={m.id} onEnd={fresh}><Waiting status={m.status} /><Row><ActivityIndicator color={c.accent} /><T size={14} dim style={{ flex: 1 }}>{m.status === 'scheduled' ? t('في الدور', 'In line') : m.status.startsWith('waiting') ? t('محفوظ، وهيكمل لوحده', 'Saved, and goes on by itself') : step && step.status !== 'done' ? step.title : step ? t(`خلّص: ${step.title}، وبيكمّل`, `Finished: ${step.title}, continuing`) : t('بيفكر', 'Thinking')}</T></Row></Saying>}
     </View> })}
   </Screen>
 }

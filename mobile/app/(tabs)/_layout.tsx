@@ -30,6 +30,8 @@ function Side({ state }: Bar) {
     {link('git-network', t('مهام متسلسلة', 'Task chain'), () => router.push('/flow'))}
     {link('briefcase', t('وكيل الشغل', 'Job agent'), () => router.push('/job'))}
     {link('megaphone', t('وكيل المحتوى', 'Content agent'), () => router.push('/content'))}
+    {link('cloud-offline', t('من غير إنترنت', 'Without internet'), () => router.push('/offline'))}
+    {link('document-attach', t('أدوات PDF', 'PDF tools'), () => router.push('/pdf'))}
     {link('library', t('مكتبتي', 'My library'), () => router.push('/library'))}
     {link('people', t('فريق الوكلاء', 'Agent team'), () => router.push('/agents'))}
     {link('bookmark', t('قائمتي الثابتة', 'My list'), () => router.push('/saved'))}

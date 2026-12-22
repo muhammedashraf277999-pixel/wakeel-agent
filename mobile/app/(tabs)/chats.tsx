@@ -4,7 +4,7 @@ import { Button, Card, Empty, Icon, Note, Rise, Row, Screen, Skeleton, T, useCol
 import { useApi, uuidv7 } from '../../lib/api'
 import { t, when } from '../../lib/i18n'
 
-const does = (): [IconName, string, '/learn' | '/news' | '/research' | '/flow' | '/job' | '/content'][] => [['school', t('اتعلم حاجة جديدة', 'Learn something new'), '/learn'], ['newspaper', t('أخبار كل يوم', 'Daily news'), '/news'], ['telescope', t('بحث عميق', 'Deep research'), '/research'], ['git-network', t('مهام متسلسلة', 'Task chain'), '/flow'], ['briefcase', t('وكيل الشغل', 'Job agent'), '/job'], ['megaphone', t('وكيل المحتوى', 'Content agent'), '/content']]
+const does = (): [IconName, string, '/learn' | '/news' | '/research' | '/flow' | '/job' | '/content' | '/offline' | '/templates'][] => [['school', t('اتعلم حاجة جديدة', 'Learn something new'), '/learn'], ['newspaper', t('أخبار كل يوم', 'Daily news'), '/news'], ['telescope', t('بحث عميق', 'Deep research'), '/research'], ['git-network', t('مهام متسلسلة', 'Task chain'), '/flow'], ['briefcase', t('وكيل الشغل', 'Job agent'), '/job'], ['megaphone', t('وكيل المحتوى', 'Content agent'), '/content'], ['cloud-offline', t('من غير إنترنت', 'Without internet'), '/offline'], ['documents', t('قوالب ملفات', 'File templates'), '/templates']]
 export default function Chats() {
   const wide = useWindowDimensions().width >= 600, c = useColors(), q = useApi<{ id: string; title: string; updated_at: number; last: string | null; live: number }[]>('/chats', d => (d?.some(x => x.live) ? 3000 : 20_000)), list = q.data ?? []
   return <Screen title={t('الشات', 'Chat')} onRefresh={() => q.refetch()} refreshing={q.isRefetching && !q.isLoading && !list.some(x => x.live)}>

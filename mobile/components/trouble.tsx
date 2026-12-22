@@ -30,5 +30,6 @@ export function Waiting({ status }: { status: string }) {
   if (!quota && status !== 'waiting_network') return null
   return <Card style={{ backgroundColor: c.warnSoft, borderColor: c.warn }}><Row><Icon name={quota ? 'battery-charging-outline' : 'cloud-offline-outline'} color={c.warn} /><T w={500} color={c.warn} style={{ flex: 1 }}>{quota ? t('المفاتيح المجانية خلصت حصتها دلوقتي', 'The free keys are used up for now') : t('مفيش إنترنت', 'No internet')}</T></Row>
     <T size={14}>{quota ? `${t('هكمل لوحدي من نفس المكان', 'I will go on by myself from the same place')}${back.length ? ` ${t('حوالي', 'around')} ${when(Math.min(...back))}` : ''}. ${t('مفتاح مجاني من موقع تاني يخليني أكمل حالاً.', 'A free key from another site lets me go on right away.')}` : t('هكمل لوحدي من نفس المكان أول ما النت يرجع.', 'I will go on by myself from the same place when it returns.')}</T>
-    {quota ? <Button kind="soft" icon="add" title={t('إضافة مفتاح', 'Add key')} onPress={() => router.push('/provider')} /> : null}</Card>
+    {quota ? <Button kind="soft" icon="add" title={t('إضافة مفتاح', 'Add key')} onPress={() => router.push('/provider')} /> : null}
+    <Button kind="soft" icon="cloud-offline-outline" title={t('اللي شغال من غير إنترنت', 'What works without internet')} onPress={() => router.push('/offline')} /></Card>
 }
