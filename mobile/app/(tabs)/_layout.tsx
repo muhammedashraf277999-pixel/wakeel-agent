@@ -9,10 +9,10 @@ import { Icon, Press, Row, T, useColors, type IconName } from '../../components/
 import { useApi } from '../../lib/api'
 import { t, useLang } from '../../lib/i18n'
 import { setMenu, useMenu } from '../../lib/menu'
-import { mainTools } from '../../lib/tools'
+import { sections } from '../../lib/tools'
 
 type Bar = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0]
-const pages: Record<string, [IconName, () => string]> = { chats: ['chatbubbles', () => t('الشات', 'Chat')], index: ['checkmark-done', () => t('المهام', 'Tasks')], events: ['calendar', () => t('المواعيد', 'Calendar')], tools: ['apps', () => t('الأدوات', 'Tools')], settings: ['settings', () => t('الإعدادات', 'Settings')] }
+const pages: Record<string, [IconName, () => string]> = { chats: ['chatbubbles', () => t('الشات', 'Chat')], index: ['checkmark-done', () => t('المهام', 'Tasks')], events: ['calendar', () => t('المواعيد', 'Calendar')], tools: ['apps', () => t('الأقسام', 'Sections')], settings: ['settings', () => t('الإعدادات', 'Settings')] }
 
 /** On a computer or a wide tablet: everything one press away, with what is running now. */
 function Side({ state, onGo, width = 264 }: { state?: Bar['state']; /** Closes the menu of a phone. */ onGo?: () => void; width?: number }) {
@@ -28,7 +28,8 @@ function Side({ state, onGo, width = 264 }: { state?: Bar['state']; /** Closes t
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 2 }} showsVerticalScrollIndicator={false}>
     {state ? <>{state.routes.map((r, i) => pages[r.name] ? link(pages[r.name][0], pages[r.name][1](), () => { router.navigate(r.name === 'index' ? '/' : `/${r.name}` as '/events'); if (i === state.index) client.invalidateQueries() }, i === state.index, r.name === 'index' ? live.length : 0) : null)}
     <View style={{ height: 1, backgroundColor: c.line, marginVertical: 10 }} /></> : null}
-    {mainTools().map(g => <View key={g.title} style={{ gap: 2, marginBottom: 8 }}><T size={12} dim style={{ paddingHorizontal: 12 }}>{g.title}</T>{g.list.map(([icon, title, to]) => link(icon, title, () => router.push(to)))}</View>)}
+    {sections().map(s => link(s.icon, s.title, () => router.push(`/section/${s.id}`)))}
+    {link('mic', t('كلّمه بصوتك', 'Talk to it'), () => router.push('/talk'))}
     {state ? null : link('apps', t('كل الأدوات', 'All tools'), () => router.navigate('/tools'))}
     </ScrollView>
     {live.length ? <View style={{ gap: 6, marginBottom: 10 }}><T size={12} dim style={{ paddingHorizontal: 6 }}>{t('شغال دلوقتي', 'Running now')}</T>{live.map(x => <Pressable key={x.id} accessibilityRole="button" accessibilityLabel={`${t('افتح', 'Open')} ${x.title}`} onPress={() => { onGo?.(); router.push(`/task/${x.id}`) }} style={{ flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: 6, minHeight: 30 }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: x.status === 'waiting_approval' ? c.warn : c.accent2 }} /><T size={13} lines={1} style={{ flex: 1 }}>{x.title}</T></Pressable>)}</View> : null}

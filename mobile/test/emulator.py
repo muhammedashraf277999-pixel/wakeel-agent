@@ -82,12 +82,17 @@ def model_gets(text, wait):
         if n: time.sleep(4); return n
         time.sleep(1)
     fail(f'the model never got: {text}')
-def all_tools():
-    """The tools screen from its top, once it has stopped moving."""
-    tap('الأدوات')
-    for _ in range(3): adb('shell', 'input', 'swipe', '540', '900', '540', '1900', '400'); time.sleep(1)
-    time.sleep(1.5)
-def tool(name): all_tools(); tap(name, scroll=True)
+IN = {'ملفاتي': 'المساعد الشخصي', 'من غير إنترنت': 'المساعد الشخصي', 'مهام متسلسلة': 'المساعد الشخصي', 'أدواتي الخاصة': 'المساعد الشخصي', 'وكيل الشغل': 'التسويق والبيزنس', 'وكيل المحتوى': 'التسويق والبيزنس', 'اعمل ملف أو صورة': 'الاستوديو', 'المتابعة اليومية': 'البحث العميق', 'ابحث في النت': 'البحث العميق', 'كلّمه بصوتك': 'المساعد الشخصي'}
+def tabs():
+    """Back until the tabs show."""
+    for _ in range(6):
+        if any(t == 'الأقسام' or d == 'الأقسام' for t, _, d, *_ in nodes()): return
+        adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
+def tool(name):
+    """Opens a tool through its section, from the top of the list."""
+    tabs(); tap('الأقسام')
+    for _ in range(2): adb('shell', 'input', 'swipe', '540', '900', '540', '1900', '400'); time.sleep(1)
+    time.sleep(1.5); tap(IN[name], scroll=True); tap(name, scroll=True)
 def service(): return 'AgentService' in adb('shell', 'dumpsys', 'activity', 'services', APP)
 def schedule(text, minutes):
     """Writes a one-time task a few minutes ahead through the form."""
@@ -125,7 +130,7 @@ if not service(): fail('the background service is not running')
 adb('shell', 'dumpsys', 'deviceidle', 'whitelist', f'+{APP}'); adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS')
 
 tap('الشات'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'hellochat'); tap('ابعت الرسالة'); find('ANSWER hellochat'); type_in('اكتب رسالتك', 'secondturn'); tap('ابعت الرسالة'); find('ANSWER secondturn'); type_in('اكتب رسالتك', 'liveturn'); tap('ابعت الرسالة'); find('ANSWER liveturn', wait=60); shot('writing'); assert not rest.is_set(); rest.set(); find('كملت'); print('ok  the answer shows while it is written'); shot('chat'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('chats')
-tap('اتعلم حاجة جديدة'); find('مستواك'); [find(x) for x in ('صوّر مسألة', 'كروت المراجعة', 'مدرس لغات', 'مكتبتي')]; shot('learn'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('أخبار كل يوم', scroll=True); find('هات أول نشرة دلوقتي'); shot('news'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام'); print('ok  chat keeps a conversation')
+tap('التعلم', scroll=True); shot('learning'); tap('اتعلم حاجة جديدة', scroll=True); find('مستواك'); [find(x) for x in ('صوّر مسألة', 'كروت المراجعة', 'مدرس لغات', 'مكتبتي')]; shot('learn'); tool('المتابعة اليومية'); find('ابدأ المتابعة'); shot('news'); tool('كلّمه بصوتك'); time.sleep(4); shot('talk'); tabs(); tap('المهام'); print('ok  chat keeps a conversation')
 type_in('اكتب مهمة سريعة', 'toolstask'); tap('ابعت المهمة'); tap('toolstask', wait=60); find('TOOLSDONE', wait=120); print('\n'.join(native)[:1500])
 if '42 shut undefined' not in native[1]: fail('agent code did not run sealed')
 if 'stopped' not in native[2]: fail('endless agent code was not stopped')
@@ -134,7 +139,7 @@ if not re.search(r'report\.pdf، صفحة [2-9]', native[5]) or '777' not in nat
 if 'Cairo | 17 | 2' not in native[7] or 'chart.png' not in native[7]: print(native[7]); fail('the table was not computed and drawn')
 print('ok  finds a page in a PDF, computes a table and draws it')
 print('ok  device health, sealed code, documents'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
-tap('الأدوات'); time.sleep(1); shot('tools'); tool('ملفاتي'); tap('report.pdf', scroll=True); time.sleep(4); pdf = adb('exec-out', f'cat /data/data/{APP}/cache/shared/report.pdf', raw=True); shot('share')
+tap('الأقسام'); time.sleep(1); shot('tools'); tool('ملفاتي'); tap('report.pdf', scroll=True); time.sleep(4); pdf = adb('exec-out', f'cat /data/data/{APP}/cache/shared/report.pdf', raw=True); shot('share')
 open('shot-report.pdf', 'wb').write(pdf)
 if b'/ToUnicode' not in pdf: fail('the PDF is a picture, its words cannot be searched')
 if not pdf.startswith(b'%PDF'): fail('the PDF did not come out')
@@ -159,23 +164,24 @@ adb('forward', 'tcp:47831', 'tcp:47831'); peer = subprocess.run(['node', '../des
 if peer.returncode: fail('sync with a computer failed')
 time.sleep(4); shot('synced'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المواعيد'); find('frompc', scroll=True); print('ok  syncs with a computer, both ways'); tap('المهام')
 # The screens behind the hub.
-tap('الشات'); tap('اتعلم حاجة جديدة', scroll=True); tap('مدرس لغات', scroll=True); find('الموقف', scroll=True); shot('tutor'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('hub'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام'); find('مهمة جديدة'); print('ok  language tutor')
+tap('الشات'); tap('التعلم', scroll=True); tap('اتعلم حاجة جديدة', scroll=True); tap('مدرس لغات', scroll=True); find('الموقف', scroll=True); shot('tutor'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('hub'); tabs(); tap('المهام'); find('مهمة جديدة'); print('ok  language tutor')
 def back(): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
-tap('الشات'); time.sleep(1); shot('home'); tap('ابحث في النت', scroll=True); type_in('الموضوع', 'coffee'); shot('research'); tap('ابدأ البحث'); find('ANSWER', wait=60); back(); back(); print('ok  deep research starts')
+tap('الشات'); time.sleep(1); shot('home'); tool('ابحث في النت'); type_in('الموضوع', 'coffee'); shot('research'); tap('ابدأ البحث'); find('ANSWER', wait=60); print('ok  deep research starts')
+tabs(); tap('الأقسام'); tap('التسويق والبيزنس', scroll=True); type_in('الموضوع', 'cafe%splan'); shot('section'); tap('ابدأ', scroll=True); model_gets('cafe plan', 60); find('ANSWER', wait=60); shot('wrong'); print('ok  a section starts its request')
 tool('وكيل الشغل'); type_in('الوظيفة اللي عايزها', 'accountant'); find('اعمل سيرة ذاتية', scroll=True); shot('job'); back()
 tool('وكيل المحتوى'); type_in('الموضوع', 'offer'); shot('content'); back()
-tool('مهام متسلسلة'); tap('مقال كامل'); find('الخطوة 1'); shot('flow'); back(); tool('أدواتي الخاصة'); find('اعملها'); shot('gadgets'); back(); tap('المهام'); print('ok  job, content and chain screens')
+tool('مهام متسلسلة'); tap('مقال كامل'); find('الخطوة 1'); shot('flow'); back(); tool('أدواتي الخاصة'); find('اعملها'); shot('gadgets'); tabs(); tap('المهام'); print('ok  job, content and chain screens')
 # No connection at all, and no model asked.
 adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable'); time.sleep(3); before = len(asked)
 tool('من غير إنترنت'); find('مفيش إنترنت دلوقتي', wait=40); shot('offline')
 tap('أدوات PDF', scroll=True); tap('صفحات معينة'); tap('report.pdf', scroll=True); type_in('الصفحات', '1'); tap('خد الصفحات دي'); find('افتح report-pages.pdf', scroll=True, wait=60); shot('pdf'); back()
 tap('تحليل جدول', scroll=True); tap('sales.csv', scroll=True); tap('احسب وارسم', wait=40); find('افتح chart.png', scroll=True, wait=60); shot('table'); back()
-tap('قوالب ملفات', scroll=True); tap('إيصال استلام'); type_in('المستلم', 'Mona'); type_in('استلم من', 'Ali'); type_in('المبلغ والعملة', '1500'); type_in('مقابل', 'rent'); tap('اعمل الملف'); find('افتح إيصال استلام.pdf', scroll=True, wait=60); shot('template'); back(); back()
+tap('قوالب ملفات', scroll=True); tap('إيصال استلام'); type_in('المستلم', 'Mona'); type_in('استلم من', 'Ali'); type_in('المبلغ والعملة', '1500'); type_in('مقابل', 'rent'); tap('اعمل الملف'); find('افتح إيصال استلام.pdf', scroll=True, wait=60); shot('template'); tabs()
 # The side menu, then a design from the person's own words.
-tap('الشات'); tap('القائمة'); find('اقفل القائمة'); shot('menu'); tap('اقفل القائمة'); tap('القائمة'); tap('اعمل ملف أو صورة'); tap('بوستر أو بوست'); type_in('كلامك أو الموضوع', 'Friday%scoffee%soffer'); tap('أزرق'); shot('make'); tap('نسّق كلامي')
+tap('الشات'); tap('القائمة'); find('اقفل القائمة'); shot('menu'); tap('اقفل القائمة'); tap('القائمة'); tap('الاستوديو'); tap('اعمل ملف أو صورة', scroll=True); tap('بوستر أو بوست'); type_in('كلامك أو الموضوع', 'Friday%scoffee%soffer'); tap('أزرق'); shot('make'); tap('نسّق كلامي')
 find('Friday coffee offer.png', scroll=True, wait=90); shot('design'); back(); print('ok  the side menu, and a design with no connection')
 if len(asked) != before: fail('a model was asked while offline')
-adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable'); time.sleep(8); all_tools(); type_in('دوّر على أداة', 'invoice'); find('قوالب ملفات')
+adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable'); time.sleep(8); tabs(); tap('الأقسام'); type_in('دوّر على أداة', 'invoice'); find('قوالب ملفات')
 if any(n[0] == 'مدرس لغات' for n in nodes()): fail('the tool search did not narrow the list')
 shot('tools-find'); tap('المهام'); print('ok  PDF pages, a table and a template with no connection')
 
@@ -197,7 +203,7 @@ assert model_gets('swipetask', 200) == 1; print('ok  runs after the app is swipe
 
 package = adb('shell', 'dumpsys', 'package', APP)
 if 'ControlService' in package:
-    launch(); find('swipetask'); tap('الأدوات'); type_in('دوّر على أداة', 'control'); tap('تطبيقات الموبايل'); find('أضف تطبيق', scroll=True); type_in('دوّر في تطبيقاتك', 'Clock'); tap('Clock', scroll=True); find('فاضل تفعيل الإذن', scroll=True); shot('apps')
+    launch(); find('swipetask'); tap('الأقسام'); type_in('دوّر على أداة', 'control'); tap('تطبيقات الموبايل'); find('أضف تطبيق', scroll=True); type_in('دوّر في تطبيقاتك', 'Clock'); tap('Clock', scroll=True); find('فاضل تفعيل الإذن', scroll=True); shot('apps')
     adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام')
     adb('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', f'{APP}/app.wakeel.core.ControlService'); adb('shell', 'settings', 'put', 'secure', 'accessibility_enabled', '1')
     schedule('apptask', 2); adb('shell', 'input', 'keyevent', '3') # nothing here may read the screen until it is done: the test tool switches such services off

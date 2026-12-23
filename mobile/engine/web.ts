@@ -4,7 +4,7 @@ import { getJson, type Provider } from './net'
 import { NetworkError, text, type Platform } from './platform'
 
 /** Names this app, and the browser engine it is built on, so sites answer with a normal page. */
-export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/3.9 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
+export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/3.10 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
 export type Hit = { title: string; url: string; note: string }
 const clean = (s = '') => s.replace(/\s+/g, ' ').trim()
 const web = (u: string) => /^https?:\/\//.test(u)

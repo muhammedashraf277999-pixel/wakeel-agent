@@ -5,53 +5,79 @@ import { t } from './i18n'
 
 /** Icon, name, screen, and other words a person may search by. */
 export type Tool = [IconName, string, Href & string, string]
-/** Every screen of the app that does something, in one place. */
-export const tools = (): { title: string; list: Tool[]; /** Also in the settings, so shown on request. */ setup?: boolean }[] => [
-  { title: t('تعليم', 'Learning'), list: [
-    ['school', t('اتعلم حاجة جديدة', 'Learn something new'), '/learn', 'كورس كورسات دروس مذاكرة شرح مادة امتحان مسألة course lesson study exam'],
-    ['albums', t('كروت المراجعة', 'Study cards'), '/cards', 'حفظ فلاش flashcards review'],
-    ['language', t('مدرس لغات', 'Language tutor'), '/tutor', 'إنجليزي محادثة نطق english speaking'],
-    ['library', t('مكتبتي', 'My library'), '/library', 'محفوظ إجابات بحث saved answers'],
-    ['trophy', t('تقدمي', 'My progress'), '/progress', 'هدف نقط أيام goal streak'],
-  ] },
-  { title: t('أخبار وبحث', 'News and research'), list: [
-    ['newspaper', t('المتابعة اليومية', 'Daily follow-up'), '/news', 'أخبار كل يوم نشرة جرايد مواقع صفحات أسعار متابعة مراقب ملخص brief papers news watch prices'],
-    ['telescope', t('ابحث في النت', 'Search the web'), '/research', 'بحث عميق تقرير مصادر مواقع مقارنة deep research report sources'],
-  ] },
-  { title: t('ملفات', 'Files'), list: [
-    ['color-wand', t('اعمل ملف أو صورة', 'Make a file or picture'), '/make', 'إنشاء مستند عرض بوستر شهادة رسم بياني تصميم وورد بوربوينت word powerpoint poster design chart certificate'],
-    ['folder', t('ملفاتي', 'My files'), '/files', 'رفع تلخيص ترجمة وورد صور upload summarize'],
-    ['document-attach', t('أدوات PDF', 'PDF tools'), '/pdf', 'دمج تقسيم تحويل وورد صفحات بي دي اف merge split convert word'],
-    ['bar-chart', t('تحليل جدول', 'Analyze a table'), '/table', 'إكسل اكسيل رسم بياني أرقام excel csv chart'],
-    ['documents', t('قوالب ملفات', 'File templates'), '/templates', 'فاتورة سيرة ذاتية خطاب إجازة إيصال ميزانية invoice cv letter receipt budget'],
-    ['folder-open', t('فولدر الشغل', 'Work folder'), '/folder', 'ملفات الجهاز device'],
-  ] },
-  { title: t('شغل ومهام', 'Work and tasks'), list: [
-    ['briefcase', t('وكيل الشغل', 'Job agent'), '/job', 'وظيفة وظائف سيرة ذاتية مقابلة cv interview'],
-    ['megaphone', t('وكيل المحتوى', 'Content agent'), '/content', 'بوست منشور سكريبت فيديو إعلان post script ad'],
-    ['git-network', t('مهام متسلسلة', 'Task chain'), '/flow', 'خطوات سلسلة steps'],
-    ['bookmark', t('قائمتي الثابتة', 'My list'), '/saved', 'مهام متكررة محفوظة repeat saved'],
-    ['construct', t('أدواتي الخاصة', 'My own tools'), '/gadgets', 'اعمل أداة حاسبة محول مولد create calculator converter'],
-    ['people', t('فريق الوكلاء', 'Agent team'), '/agents', 'وكيل مبرمج مترجم coder translator'],
-  ] },
-  { title: t('يومك', 'Your day'), list: [
-    ['mic', t('كلّمه بصوتك', 'Talk to it'), '/talk', 'صوت مكالمة محادثة صوتية أوامر اتكلم voice call speak command'],
-    ['calendar', t('المواعيد والتذكير', 'Calendar and reminders'), '/events', 'تذكير تنبيه جدول ترتيب اليوم reminder plan'],
-    ['wallet', t('المصاريف', 'Spending'), '/expenses', 'فلوس حساب صرفت ميزانية money budget'],
-    ['cloud-offline', t('من غير إنترنت', 'Without internet'), '/offline', 'اوفلاين نت مقطوع offline'],
-  ] },
-  { title: t('ظبط الوكيل', 'Set up the agent'), setup: true, list: [
-    ['extension-puzzle', t('الإضافات والمهارات', 'Add-ons and skills'), '/store', 'أدوات متجر تنزيل تثبيت mcp github store install'],
-    ['key', t('مفتاح جديد', 'New key'), '/provider', 'إضافة ربط مفاتيح نموذج موديل جوجل راوتر api gemini groq openrouter model'],
-    ['speedometer', t('اختبار الجودة', 'Quality test'), '/quality', 'قارن موديل موديلات أحسن أدق سرعة تقييم compare models accuracy benchmark'],
-    ['image', t('إنشاء الصور', 'Making pictures'), '/images', 'صورة رسم cloudflare draw'],
-    ['mail', t('Gmail وتقويم جوجل', 'Gmail and Calendar'), '/google', 'إيميل بريد جيميل email'],
-    ['bulb', t('ذاكرتك', 'What it remembers'), '/memory', 'فاكر معلومات تفضيلات memory'],
-    ['sync', t('مزامنة الأجهزة', 'Device sync'), '/sync', 'موبايل كمبيوتر ربط phone computer'],
-    ['shield-checkmark', t('الأمان والنسخ', 'Security and backup'), '/security', 'قفل بصمة كلمة المرور نسخة احتياطية حذف الحساب lock password delete'],
-    ...(hasControl ? [['phone-portrait', t('تطبيقات الموبايل', 'Phone apps'), '/apps', 'تحكم control'] as Tool] : []),
-  ] },
+/** A request the section writes well for the person: they give the subject only. */
+export type Start = { label: string; hint: string; want: string }
+export type Section = { id: string; icon: IconName; title: string; about: string; starts: Start[]; lists: { title: string; list: Tool[] }[] }
+const cite = 'كل رقم ومعلومة برابط مصدرها، واللي مش متأكد منه قول إنه تقدير وإزاي حسبته.'
+/** The parts of the app. Every tool lives in one of them. */
+export const sections = (): Section[] => [
+  { id: 'learn', icon: 'school', title: t('التعلم', 'Learning'), about: t('كورسات وشرح ومراجعة ولغات', 'Courses, lessons, review and languages'), starts: [
+    { label: t('اشرحلي', 'Explain'), hint: t('الفرق بين الـ API والـ database', 'The difference between an API and a database'), want: 'اشرح لي الموضوع ده من الصفر كأنك أستاذ شاطر: الفكرة بكلام بسيط، ومثال من الحياة، ومثال عملي، والأخطاء المشهورة، وفي الآخر 3 أسئلة تتأكد بيهم إني فهمت.' },
+    { label: t('خطة مذاكرة', 'Study plan'), hint: t('ثانوية عامة فيزياء، فاضل 60 يوم، 3 ساعات في اليوم', 'Physics, 60 days left, 3 hours a day'), want: 'اعمل لي خطة مذاكرة في جدول أسبوع بأسبوع: هذاكر إيه، وأراجع إمتى، وأختبر نفسي إزاي. لو ناقص معلومة تفرق اسألني قبل ما تبدأ.' },
+    { label: t('لخص فيديو', 'Summarize a video'), hint: t('الصق رابط الفيديو', 'Paste the video link'), want: 'اتفرج على الفيديو ده بـ watch_video، ولخصه شرح وافي: الفكرة، وأهم النقاط بتوقيتها، والخطوات العملية، واللي أعمله بعده.' },
+  ], lists: [{ title: t('الأدوات', 'Tools'), list: [
+      ['school', t('اتعلم حاجة جديدة', 'Learn something new'), '/learn', 'كورس كورسات دروس مذاكرة شرح مادة امتحان مسألة course lesson study exam'],
+      ['albums', t('كروت المراجعة', 'Study cards'), '/cards', 'حفظ فلاش flashcards review'],
+      ['language', t('مدرس لغات', 'Language tutor'), '/tutor', 'إنجليزي محادثة نطق english speaking'],
+      ['library', t('مكتبتي', 'My library'), '/library', 'محفوظ إجابات بحث saved answers'],
+      ['trophy', t('تقدمي', 'My progress'), '/progress', 'هدف نقط أيام goal streak'],
+  ] }] },
+  { id: 'research', icon: 'telescope', title: t('البحث العميق', 'Deep research'), about: t('النت كله، ومتابعة يومية، وتأكيد المعلومات', 'The whole web, a daily follow-up and fact checking'), starts: [
+    { label: t('قارن', 'Compare'), hint: t('أحسن 3 موبايلات تحت 15 ألف', 'The best three phones under $300'), want: `ابحث بـ read_web وقارن لي في جدول، وبعده ترشيحك وليه، ولمين الاختيار التاني أنسب. ${cite}` },
+    { label: t('اتأكد من معلومة', 'Check a fact'), hint: t('هل القهوة بترفع الضغط؟', 'Does coffee raise blood pressure?'), want: 'اتأكد من الكلام ده بـ check_facts من أكتر من مصدر: مؤكد ولا غلط ولا مختلف عليه، ومين قال إيه بالروابط.' },
+    { label: t('آخر المستجدات', 'What is new'), hint: t('الطاقة الشمسية في مصر', 'Solar power in Egypt'), want: `ابحث بـ read_web عن آخر المستجدات في الموضوع ده، ورتبها من الأحدث بالتواريخ، وقول إيه اللي اتغير ومعناه إيه بالنسبة لي. ${cite}` },
+  ], lists: [{ title: t('الأدوات', 'Tools'), list: [
+      ['telescope', t('ابحث في النت', 'Search the web'), '/research', 'بحث عميق تقرير مصادر مواقع مقارنة deep research report sources'],
+      ['newspaper', t('المتابعة اليومية', 'Daily follow-up'), '/news', 'أخبار كل يوم نشرة جرايد مواقع صفحات أسعار متابعة مراقب ملخص brief papers news watch prices'],
+      ['bar-chart', t('تحليل جدول', 'Analyze a table'), '/table', 'إكسل اكسيل رسم بياني أرقام excel csv chart'],
+  ] }] },
+  { id: 'business', icon: 'trending-up', title: t('التسويق والبيزنس', 'Marketing and business'), about: t('دراسة سوق ومنافسين وخطط ومحتوى وشغل', 'Markets, competitors, plans, content and jobs'), starts: [
+    { label: t('دراسة جدوى', 'Feasibility'), hint: t('مغسلة عربيات في طنطا بـ 300 ألف', 'A car wash with a $10,000 budget'), want: `اعمل دراسة جدوى مبدئية: ابحث بـ read_web عن الأسعار والمنافسين والتراخيص، واحسب بـ calculate تكاليف البداية والشهر ونقطة التعادل في جدول، وبعدها 3 سيناريوهات والمخاطر، وقرارك: يستاهل ولا لأ وليه. ${cite}` },
+    { label: t('المنافسين', 'Competitors'), hint: t('محلات القهوة المختصة في المنصورة', 'Specialty coffee shops in my city'), want: `ابحث بـ read_web عن المنافسين في المجال ده، وحطهم في جدول: بيقدموا إيه، وبكام، وقوتهم، وضعفهم، وبعده الفرصة اللي محدش واخدها. ${cite}` },
+    { label: t('خطة تسويق', 'Marketing plan'), hint: t('متجر هدوم أطفال أونلاين، ميزانية 5 آلاف في الشهر', 'An online kids clothes shop, $200 a month'), want: 'اعمل خطة تسويق 30 يوم: الجمهور، والرسالة، والقنوات وليه، وجدول أسبوع بأسبوع، وتوزيع الميزانية، و3 أرقام أقيس بيهم. لو ناقص معلومة تفرق اسألني قبل ما تبدأ، وما تخترعش أرقام سوق.' },
+    { label: t('طوّر شغلي', 'Improve my business'), hint: t('كافيه صغير، الزباين بتقل بعد الساعة 6', 'A small café that empties after 6 pm'), want: 'شخّص الحالة دي زي مستشار: الأسباب المحتملة وإزاي أتأكد من كل واحد، وبعدها 5 حلول مرتبة بالأثر والتكلفة، وأول خطوة أعملها الأسبوع ده.' },
+  ], lists: [{ title: t('الأدوات', 'Tools'), list: [
+      ['megaphone', t('وكيل المحتوى', 'Content agent'), '/content', 'بوست منشور سكريبت فيديو إعلان post script ad'],
+      ['briefcase', t('وكيل الشغل', 'Job agent'), '/job', 'وظيفة وظائف سيرة ذاتية مقابلة cv interview'],
+      ['documents', t('قوالب ملفات', 'File templates'), '/templates', 'فاتورة سيرة ذاتية خطاب إجازة إيصال ميزانية invoice cv letter receipt budget'],
+  ] }] },
+  { id: 'assistant', icon: 'person-circle', title: t('المساعد الشخصي', 'Personal assistant'), about: t('مواعيد ومهام ومصاريف وملفات وأوامر بالصوت', 'Calendar, tasks, spending, files and voice'), starts: [
+    { label: t('رتب يومي', 'Plan my day'), hint: t('عندي اجتماع 11 وعايز أخلص التقرير وأروح الجيم', 'A meeting at 11, a report to finish and the gym'), want: 'شوف مواعيدي بـ list_events، ورتب لي اليوم ده بالساعات مع وقت راحة، وقول إيه يتأجل لو الوقت ضيق. ما تضيفش مواعيد غير لما أوافق.' },
+    { label: t('اكتب رسالة', 'Write a message'), hint: t('اعتذار للمدير عن تأخير التقرير يومين', 'An apology to my manager for a late report'), want: 'اكتب لي الرسالة دي جاهزة للنسخ، بنسختين: واحدة رسمية وواحدة ودودة. قصيرة ومن غير كلام محفوظ. ما تبعتهاش.' },
+    { label: t('خطة', 'A plan'), hint: t('أنقل شقة خلال شهر', 'Move to a new flat within a month'), want: 'اعمل لي خطة تنفيذ خطوة بخطوة بمواعيد في جدول، واللي محتاجه لكل خطوة، وإيه ممكن يعطلها. لو ناقص معلومة تفرق اسألني قبل ما تبدأ.' },
+  ], lists: [{ title: t('يومك ومهامك', 'Your day and tasks'), list: [
+      ['mic', t('كلّمه بصوتك', 'Talk to it'), '/talk', 'صوت مكالمة محادثة صوتية أوامر اتكلم voice call speak command'],
+      ['calendar', t('المواعيد والتذكير', 'Calendar and reminders'), '/events', 'تذكير تنبيه جدول ترتيب اليوم reminder plan'],
+      ['wallet', t('المصاريف', 'Spending'), '/expenses', 'فلوس حساب صرفت ميزانية money budget'],
+      ['bookmark', t('قائمتي الثابتة', 'My list'), '/saved', 'مهام متكررة محفوظة repeat saved'],
+      ['git-network', t('مهام متسلسلة', 'Task chain'), '/flow', 'خطوات سلسلة steps'],
+      ['cloud-offline', t('من غير إنترنت', 'Without internet'), '/offline', 'اوفلاين نت مقطوع offline'],
+  ] }, { title: t('ملفاتك', 'Your files'), list: [
+      ['folder', t('ملفاتي', 'My files'), '/files', 'رفع تلخيص ترجمة وورد صور upload summarize'],
+      ['document-attach', t('أدوات PDF', 'PDF tools'), '/pdf', 'دمج تقسيم تحويل وورد صفحات بي دي اف merge split convert word'],
+      ['folder-open', t('فولدر الشغل', 'Work folder'), '/folder', 'ملفات الجهاز device'],
+  ] }, { title: t('فريقك وأدواتك', 'Your team and tools'), list: [
+      ['people', t('فريق الوكلاء', 'Agent team'), '/agents', 'وكيل مبرمج مترجم coder translator'],
+      ['construct', t('أدواتي الخاصة', 'My own tools'), '/gadgets', 'اعمل أداة حاسبة محول مولد create calculator converter'],
+  ] }] },
+  { id: 'studio', icon: 'videocam', title: t('الاستوديو', 'Studio'), about: t('سكريبتات فيديو وصور وتصميمات', 'Video scripts, pictures and designs'), starts: [
+    { label: t('سكريبت بالمشاهد', 'A script in scenes'), hint: t('فيديو دقيقة عن فوايد المشي', 'A one-minute video on the benefits of walking'), want: 'اكتب سكريبت فيديو بالعامية المصرية، أول 3 ثواني جملة تشد، وبعدها جدول بأعمدة: المشهد، الثواني، اللي بيتقال، اللي بيظهر، زاوية الكاميرا وحركتها، المكتوب على الشاشة. الكلام زي ما الناس بتتكلم، ولو فيه معلومة علمية أو رقم اتأكد منها بـ check_facts واذكر المصدر بعد الجدول.' },
+    { label: t('أفكار فيديوهات', 'Video ideas'), hint: t('قناة طبخ لطلبة الجامعة', 'A cooking channel for students'), want: 'هات 10 أفكار فيديو مختلفة فعلاً عن بعض في جدول: العنوان، وأول جملة، وليه هيتشاف، وأسهل طريقة أصوره بيها. وفي الآخر أنهي 3 أبدأ بيهم.' },
+    { label: t('حلل فيديو', 'Study a video'), hint: t('الصق رابط الفيديو', 'Paste the video link'), want: 'اتفرج على الفيديو ده بـ watch_video، وحلله كصانع محتوى: البداية بتشد إزاي، وترتيب المشاهد بالتوقيت، وإيه اللي ناجح فيه، وإزاي أعمل واحد بفكرتي من غير ما أنقله.' },
+  ], lists: [{ title: t('الأدوات', 'Tools'), list: [
+      ['color-wand', t('اعمل ملف أو صورة', 'Make a file or picture'), '/make', 'إنشاء مستند عرض بوستر شهادة رسم بياني تصميم وورد بوربوينت word powerpoint poster design chart certificate'],
+  ] }] },
 ]
-const MAIN = ['/talk', '/research', '/news', '/learn', '/tutor', '/library', '/make', '/files', '/pdf', '/table', '/templates', '/content', '/job', '/flow', '/saved', '/gadgets', '/agents', '/expenses', '/offline']
-/** The ones for the side menu, in the same groups. */
-export const mainTools = () => tools().map(g => ({ ...g, list: g.list.filter(x => MAIN.includes(x[2])) })).filter(g => g.list.length)
+export const setup = (): Tool[] => [
+  ['extension-puzzle', t('الإضافات والمهارات', 'Add-ons and skills'), '/store', 'أدوات متجر تنزيل تثبيت mcp github store install'],
+  ['key', t('مفتاح جديد', 'New key'), '/provider', 'إضافة ربط مفاتيح نموذج موديل جوجل راوتر api gemini groq openrouter model'],
+  ['speedometer', t('اختبار الجودة', 'Quality test'), '/quality', 'قارن موديل موديلات أحسن أدق سرعة تقييم compare models accuracy benchmark'],
+  ['image', t('إنشاء الصور', 'Making pictures'), '/images', 'صورة رسم cloudflare draw'],
+  ['mail', t('Gmail وتقويم جوجل', 'Gmail and Calendar'), '/google', 'إيميل بريد جيميل email'],
+  ['bulb', t('ذاكرتك', 'What it remembers'), '/memory', 'فاكر معلومات تفضيلات memory'],
+  ['sync', t('مزامنة الأجهزة', 'Device sync'), '/sync', 'موبايل كمبيوتر ربط phone computer'],
+  ['shield-checkmark', t('الأمان والنسخ', 'Security and backup'), '/security', 'قفل بصمة كلمة المرور نسخة احتياطية حذف الحساب lock password delete'],
+  ...(hasControl ? [['phone-portrait', t('تطبيقات الموبايل', 'Phone apps'), '/apps', 'تحكم control'] as Tool] : []),
+]
+/** Every screen of the app that does something, in one place. */
+export const tools = (): { title: string; list: Tool[] }[] => [...sections().map(s => ({ title: s.title, list: s.lists.flatMap(l => l.list) })), { title: t('ظبط الوكيل', 'Set up the agent'), list: setup() }]
