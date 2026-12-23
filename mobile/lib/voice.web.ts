@@ -1,4 +1,5 @@
 import { api } from './api'
+import { natural } from './natural'
 
 let rec: MediaRecorder | null = null
 /** Ends the recording a moment after the person stops talking, or when nothing is said at all. */
@@ -23,11 +24,22 @@ export async function listen(_voice?: string, handsFree = false): Promise<string
   return (await api<{ text: string }>('POST', '/transcribe', { name: 'voice.webm', data: new Uint8Array(await new Blob(parts).arrayBuffer()) })).text || null
 }
 export const stopListening = () => { if (rec?.state === 'recording') rec.stop() }
-export const stopSpeaking = () => speechSynthesis.cancel()
-export const speaking = () => speechSynthesis.speaking || speechSynthesis.pending
+let playing: HTMLAudioElement | null = null, turn = 0
+export const stopSpeaking = () => { turn++; speechSynthesis.cancel(); playing?.pause(); playing = null }
+export const speaking = () => !!playing || speechSynthesis.speaking || speechSynthesis.pending
 /** `other` is the language of the lines that are not Arabic. */
 export async function speak(text: string, other = 'en-US') {
-  stopSpeaking()
+  stopSpeaking(); const mine = turn, sound = await natural(text, other)
+  if (mine !== turn) return true // stopped while the voice was being made
+  if (sound) {
+    const url = URL.createObjectURL(new Blob([sound as BlobPart], { type: 'audio/wav' })), a = playing = new Audio(url), end = () => { URL.revokeObjectURL(url); if (playing === a) playing = null }
+    a.onended = a.onerror = end; try { await a.play(); return true } catch { end() }
+  }
+  return device(text, other)
+}
+/** The voice of the device, which starts at once and costs nothing. */
+export const speakPlain = (text: string) => { device(text, 'en-US') }
+function device(text: string, other: string) {
   const all = speechSynthesis.getVoices(); let said = false
   for (const line of text.split('\n')) {
     const want = /[\u0600-\u06ff]/.test(line) ? 'ar' : other.slice(0, 2), voice = all.find(v => v.lang === other && want !== 'ar') ?? all.find(v => v.lang.startsWith(want))

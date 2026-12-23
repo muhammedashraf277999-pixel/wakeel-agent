@@ -63,7 +63,7 @@ app.whenReady().then(async () => {
     const real = file.startsWith(web + sep) && existsSync(file) && !file.endsWith(sep) ? file : join(web, 'index.html')
     const r = await net.fetch(pathToFileURL(real).toString()), headers = new Headers(r.headers)
     // The screens talk only to this app; nothing shown on them can reach the internet.
-    headers.set('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    headers.set('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     return new Response(r.body, { headers })
   })
   ipcMain.handle('call', async (e, method: unknown, path: unknown, body: unknown) => {

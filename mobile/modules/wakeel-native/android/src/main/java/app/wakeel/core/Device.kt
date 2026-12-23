@@ -12,7 +12,9 @@ import android.net.NetworkCapabilities
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.media.AudioAttributes
 import android.media.ExifInterface
+import android.media.MediaPlayer
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
@@ -26,6 +28,7 @@ import android.speech.tts.TextToSpeech
 import androidx.core.content.FileProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -109,23 +112,37 @@ object Health {
 
 object Voice {
   private var tts: TextToSpeech? = null
+  private var player: MediaPlayer? = null
   /** Each line in its own language, so a language lesson sounds right in both. False when no voice is installed for any of it. */
   private fun say(t: TextToSpeech, text: String, other: String): Boolean {
     t.stop(); var said = false
     text.lines().filter { it.isNotBlank() }.forEachIndexed { n, line ->
-      if (t.setLanguage(if (Regex("[\\u0600-\\u06FF]").containsMatchIn(line)) Locale("ar") else Locale.forLanguageTag(other)) >= TextToSpeech.LANG_AVAILABLE) {
+      if (t.setLanguage(if (Regex("[\\u0600-\\u06FF]").containsMatchIn(line)) (if (t.isLanguageAvailable(Locale("ar", "EG")) >= TextToSpeech.LANG_COUNTRY_AVAILABLE) Locale("ar", "EG") else Locale("ar")) else Locale.forLanguageTag(other)) >= TextToSpeech.LANG_AVAILABLE) {
         said = true; line.chunked(minOf(TextToSpeech.getMaxSpeechInputLength() - 1, 3000)).forEachIndexed { i, s -> t.speak(s, TextToSpeech.QUEUE_ADD, null, "w$n-$i") }
       }
     }
     return said
   }
-  fun speaking() = tts?.isSpeaking == true
+  fun speaking() = tts?.isSpeaking == true || player != null
+  /** Plays a finished recording. The file is erased as soon as it is open. */
+  fun play(c: Context, sound: ByteArray): Boolean {
+    stop(); val f = File.createTempFile("say", ".wav", c.cacheDir)
+    return try {
+      f.writeBytes(sound)
+      player = MediaPlayer().apply {
+        setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        f.inputStream().use { setDataSource(it.fd) }
+        setOnCompletionListener { end(it) }; setOnErrorListener { p, _, _ -> end(p); true }; prepare(); start()
+      }; true
+    } catch (e: Exception) { player?.let { end(it) }; false } finally { f.delete() }
+  }
+  private fun end(p: MediaPlayer) { if (player === p) player = null; p.release() }
   fun speak(c: Context, text: String, other: String, done: (Boolean) -> Unit) {
     tts?.let { return done(say(it, text, other)) }
     var t: TextToSpeech? = null
     t = TextToSpeech(c.applicationContext) { s -> if (s == TextToSpeech.SUCCESS && t != null) { tts = t; done(say(t!!, text, other)) } else done(false) }
   }
-  fun stop() { tts?.stop() }
+  fun stop() { tts?.stop(); player?.let { end(it) } }
 }
 
 /** Where the camera app leaves a photo for this app. It is erased as soon as it is read. */

@@ -95,6 +95,7 @@ class WakeelModule : Module() {
     AsyncFunction("calendarAdd") { title: String, note: String, at: Double, end: Double, promise: Promise -> job(promise) { Cal.add(context, title, note, at.toLong(), end.toLong()); null } }
     AsyncFunction("health") { promise: Promise -> job(promise) { Health.text(context) } }
     AsyncFunction("speak") { text: String, other: String, promise: Promise -> Voice.speak(context, text, other) { promise.resolve(it) } }
+    AsyncFunction("play") { sound: ByteArray -> Voice.play(context, sound) }.runOnQueue(Queues.MAIN)
     Function("speaking") { Voice.speaking() }
     Function("stopSpeaking") { Voice.stop() }
     Function("widget") { title: String, lines: String -> Widget.show(context, title, lines) }
@@ -103,7 +104,10 @@ class WakeelModule : Module() {
       listening?.resolve(null); listening = promise
       try {
         appContext.throwingActivity.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-          .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language).putExtra(RecognizerIntent.EXTRA_PROMPT, "اتكلم"), LISTEN)
+          .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language).putExtra(RecognizerIntent.EXTRA_PROMPT, "اتكلم").apply {
+            // English words in the middle of Arabic are written as English where the phone can do it.
+            if (Build.VERSION.SDK_INT >= 34 && language.startsWith("ar")) putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED).putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf(language, "en-US"))
+          }, LISTEN)
       } catch (e: ActivityNotFoundException) { listening = null; promise.reject(CodedException("ERR_VOICE", "التعرف على الصوت مش موجود على الموبايل. ثبّت تطبيق Google.", null)) }
     }
     // The camera app takes the picture, so this app never needs the camera.

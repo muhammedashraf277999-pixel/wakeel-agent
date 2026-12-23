@@ -25,6 +25,8 @@ export default requireNativeModule<{
   calendarAdd(title: string, note: string, at: number, end: number): Promise<void>
   health(): Promise<string>
   speak(text: string, other: string): Promise<boolean>
+  /** Plays a WAV recording. False when the phone could not. */
+  play(sound: Uint8Array): Promise<boolean>
   speaking(): boolean
   takeShared(): Promise<{ text: string; name: string | null; mime: string | null; data: Uint8Array | null; error: 'refused' | 'big' | 'read' | null } | null>
   stopSpeaking(): void

@@ -35,6 +35,7 @@ export const tools = (): { title: string; list: Tool[]; /** Also in the settings
     ['people', t('فريق الوكلاء', 'Agent team'), '/agents', 'وكيل مبرمج مترجم coder translator'],
   ] },
   { title: t('يومك', 'Your day'), list: [
+    ['mic', t('كلّمه بصوتك', 'Talk to it'), '/talk', 'صوت مكالمة محادثة صوتية أوامر اتكلم voice call speak command'],
     ['calendar', t('المواعيد والتذكير', 'Calendar and reminders'), '/events', 'تذكير تنبيه جدول ترتيب اليوم reminder plan'],
     ['wallet', t('المصاريف', 'Spending'), '/expenses', 'فلوس حساب صرفت ميزانية money budget'],
     ['cloud-offline', t('من غير إنترنت', 'Without internet'), '/offline', 'اوفلاين نت مقطوع offline'],
@@ -50,6 +51,6 @@ export const tools = (): { title: string; list: Tool[]; /** Also in the settings
     ...(hasControl ? [['phone-portrait', t('تطبيقات الموبايل', 'Phone apps'), '/apps', 'تحكم control'] as Tool] : []),
   ] },
 ]
-const MAIN = ['/research', '/news', '/learn', '/tutor', '/library', '/make', '/files', '/pdf', '/table', '/templates', '/content', '/job', '/flow', '/saved', '/gadgets', '/agents', '/expenses', '/offline']
+const MAIN = ['/talk', '/research', '/news', '/learn', '/tutor', '/library', '/make', '/files', '/pdf', '/table', '/templates', '/content', '/job', '/flow', '/saved', '/gadgets', '/agents', '/expenses', '/offline']
 /** The ones for the side menu, in the same groups. */
 export const mainTools = () => tools().map(g => ({ ...g, list: g.list.filter(x => MAIN.includes(x[2])) })).filter(g => g.list.length)

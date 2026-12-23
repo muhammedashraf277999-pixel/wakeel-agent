@@ -220,7 +220,7 @@ export async function mcp(p: Platform, url: string, headers: Record<string, stri
 }
 
 // ---- speech to text
-const KNOWN: [RegExp, string][] = [[/groq\.com/, 'whisper-large-v3-turbo'], [/openai\.com/, 'whisper-1'], [/mistral\.ai/, 'voxtral-mini-latest']]
+const KNOWN: [RegExp, string][] = [[/groq\.com/, 'whisper-large-v3'], [/openai\.com/, 'whisper-1'], [/mistral\.ai/, 'voxtral-mini-latest']]
 export function form(boundary: string, fields: Record<string, string>, file: { field: string; name: string; data: Uint8Array }) {
   const head = bytes(`${Object.entries(fields).map(([k, v]) => `--${boundary}\r\ncontent-disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`).join('')}--${boundary}\r\ncontent-disposition: form-data; name="${file.field}"; filename="${file.name.replace(/["\r\n]/g, '_')}"\r\ncontent-type: application/octet-stream\r\n\r\n`), tail = bytes(`\r\n--${boundary}--\r\n`)
   const raw = new Uint8Array(head.length + file.data.length + tail.length)
@@ -229,12 +229,13 @@ export function form(boundary: string, fields: Record<string, string>, file: { f
 }
 export const canHear = (all: Provider[]) => all.some(v => KNOWN.some(([r]) => r.test(v.base_url)))
 /** `times` writes the minute before each part, where the provider gives it. */
-export async function transcribe(p: Platform, all: Provider[], name: string, data: Uint8Array, times = false) {
+export async function transcribe(p: Platform, all: Provider[], name: string, data: Uint8Array, times = false, /** Someone talking to the app: words that help it write mixed Arabic and English. */ hint = '') {
   let last: unknown
-  for (const v of all) {
-    const model = KNOWN.find(([r]) => r.test(v.base_url))?.[1]
+  // OpenAI has no free share, so it is asked last.
+  for (const v of [...all].sort((a, b) => Number(/openai\.com/.test(a.base_url)) - Number(/openai\.com/.test(b.base_url)))) {
+    const model = hint && /openai\.com/.test(v.base_url) ? 'gpt-transcribe' : KNOWN.find(([r]) => r.test(v.base_url))?.[1]
     if (!model) continue
-    const f = form(`w${hex(p.random(12))}`, { model, response_format: times && !v.base_url.includes('mistral') ? 'verbose_json' : 'json' }, { field: 'file', name, data })
+    const f = form(`w${hex(p.random(12))}`, { model, ...(hint && !v.base_url.includes('mistral') ? { prompt: hint } : {}), response_format: times && !v.base_url.includes('mistral') ? 'verbose_json' : 'json' }, { field: 'file', name, data })
     try {
       const r = await p.fetch(`${base(v.base_url)}/audio/transcriptions`, { method: 'POST', timeout: times ? 300_000 : 60_000, headers: { 'content-type': f.type, ...auth(v) }, body: f.raw })
       if (r.status !== 200) throw new Error(explain(v, r.status, text(r.body)).message)

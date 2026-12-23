@@ -2,13 +2,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, Share, TextInput, View } from 'react-native'
-import { Asks } from '../../components/asks'
+import { Asks, question } from '../../components/asks'
 import { Picture } from '../../components/picture'
 import { Progress, type Work } from '../../components/progress'
 import { Trouble, Waiting } from '../../components/trouble'
 import { Rich } from '../../components/rich'
 import { Button, Card, Chips, Icon, Note, Press, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
-import { Call, Mic, Speak } from '../../components/voice'
+import { Call, Mic, Speak, type Heed } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, t } from '../../lib/i18n'
 import { openFile, pickAndUpload, pickPhoto } from '../../lib/transfer'
@@ -36,7 +36,9 @@ export default function Chat() {
     await api('POST', `/chats/${id}`, { id: next, text: text.trim() || t('اشرح اللي في الصورة', 'Explain this picture'), ...(images.length ? { images } : {}), ...(agent && !list.length ? { agentId: agent } : {}) })
     setText(''); setImages([]); setNext(uuidv7()); await fresh()
   })
-  const say = async (s: string) => { setError(''); try { await api('POST', `/chats/${id}`, { id: uuidv7(), text: s.slice(0, 20_000), ...(agent && !list.length ? { agentId: agent } : {}) }); await fresh() } catch (e) { setError((e as Error).message); setCall(false) } }
+  const stop = live?.steps.find(s => s.status === 'waiting_approval')
+  const heed: Heed | null = !q.data ? null : stop ? { id: stop.id, kind: stop.name === 'ask_user' ? 'question' : 'allow', text: stop.name === 'ask_user' ? question(stop.args) : t(`محتاج موافقتك على خطوة: ${stop.title}. راجعها على الشاشة واضغط موافق.`, `I need your yes for a step: ${stop.title}. Check it on the screen and press Allow.`) } : live ? null : { id: newest?.id ?? 'new', kind: 'answer', text: newest?.result ?? newest?.error ?? null }
+  const say = async (s: string, to: Heed) => { setError(''); try { if (to.kind === 'question') await api('POST', `/steps/${to.id}/answer`, { text: s.slice(0, 4000) }); else await api('POST', `/chats/${id}`, { id: uuidv7(), spoken: true, text: s.slice(0, 20_000), ...(agent && !list.length ? { agentId: agent } : {}) }); await fresh() } catch (e) { setError((e as Error).message); setCall(false) } }
   const remove = () => {
     const go = () => act(async () => { await api('DELETE', `/chats/${id}`); router.back(); fresh() })
     if (Platform.OS === 'web') return void go()
@@ -48,7 +50,7 @@ export default function Chat() {
     action={list.length ? <Row style={{ gap: 18 }}>{q.data?.course ? <Pressable accessibilityRole="button" accessibilityLabel={t('صفحة الكورس', 'Course page')} hitSlop={12} onPress={() => router.push(`/course/${id}`)}><Icon name="school" color={c.accent} /></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel={t('حذف المحادثة', 'Delete chat')} hitSlop={12} onPress={remove}><Icon name="trash-outline" color={c.dim} /></Pressable></Row> : null}
     footer={<View style={{ gap: 8 }}>
       {error ? <Note bad text={error} /> : null}
-      {call ? <Call voice={voice} last={!q.data || live ? null : { id: newest?.id ?? 'new', text: newest?.result ?? newest?.error ?? null }} onSay={say} onEnd={() => setCall(false)} onError={setError} /> : null}
+      {call ? <Call voice={voice} last={heed} onSay={say} onEnd={() => setCall(false)} onError={setError} /> : null}
       {images.length ? <Row style={{ flexWrap: 'wrap' }}>{images.map((x, n) => <Button key={x} kind="soft" icon="close" title={t(`صورة ${n + 1}`, `Picture ${n + 1}`)} onPress={() => setImages(a => a.filter(y => y !== x))} />)}</Row> : null}
       <View style={{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: 24, padding: 8, boxShadow: '0 10px 30px rgba(3, 30, 20, 0.10)' }}>
         <TextInput accessibilityLabel={t('اكتب رسالتك', 'Write your message')} multiline maxLength={20000} value={text} onChangeText={setText} placeholder={t('اكتب رسالتك...', 'Write your message...')} placeholderTextColor={c.dim}
