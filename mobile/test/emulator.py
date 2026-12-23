@@ -38,6 +38,7 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def reply(self):
         body = self.rfile.read(int(self.headers.get('content-length') or 0))
+        if self.command == 'GET' and self.path != '/v1/models': self.send_response(404); self.send_header('content-length', '0'); self.end_headers(); return
         if self.path == '/v1/models': out = {'data': [{'id': 'auto'}]}
         else:
             req = json.loads(body); text = req['messages'][-1]['content']; check = 'You check an answer' in str(req['messages'][0]['content'])
@@ -190,7 +191,7 @@ time.sleep(4); shot('synced'); adb('shell', 'input', 'keyevent', '4'); time.slee
 tap('الشات'); tap('التعلم', scroll=True); tap('اتعلم حاجة جديدة', scroll=True); tap('مدرس لغات', scroll=True); find('الموقف', scroll=True); shot('tutor'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('hub'); tabs(); tap('المهام'); find('مهمة جديدة'); print('ok  language tutor')
 def back(): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
 tap('الشات'); time.sleep(1); shot('home'); tool('ابحث في النت'); type_in('الموضوع', 'coffee'); shot('research'); tap('ابدأ البحث'); find('ANSWER', wait=60); print('ok  deep research starts')
-tabs(); tap('الأقسام'); tap('التسويق والبيزنس', scroll=True); type_in('الموضوع', 'cafe%splan'); shot('section'); tap('ابدأ', scroll=True); model_gets('cafe plan', 60); find('ANSWER', wait=60); tap('احفظها ملف', scroll=True); tap('PDF', scroll=True); find('افتح cafe', scroll=True, wait=60); shot('wrong'); print('ok  a section starts its request')
+tabs(); tap('الأقسام'); tap('التسويق والبيزنس', scroll=True); type_in('الموضوع', 'cafe%splan'); shot('section'); tap('ابدأ', scroll=True); model_gets('cafe plan', 60); find('ANSWER', wait=60); tap('احفظها ملف', scroll=True); tap('PDF', scroll=True); find('cafe plan.pdf', scroll=True, wait=60); shot('wrong'); print('ok  a section starts its request')
 tool('وكيل الشغل'); type_in('الوظيفة اللي عايزها', 'accountant'); find('اعمل سيرة ذاتية', scroll=True); shot('job'); back()
 tool('وكيل المحتوى'); type_in('الموضوع', 'offer'); shot('content'); back()
 tool('مهام متسلسلة'); tap('مقال كامل'); find('الخطوة 1'); shot('flow'); back(); tool('أدواتي الخاصة'); find('اعملها'); shot('gadgets'); tabs(); tap('المهام'); print('ok  job, content and chain screens')
@@ -204,6 +205,10 @@ def comes(label, wait):
 def top():
     for _ in range(6): adb('shell', 'input', 'swipe', '540', '700', '540', '2000', '150'); time.sleep(0.4)
     time.sleep(1.5)
+# Providers that are not in the list, from half an address and a key, there after the app is closed.
+for name in ('mine1', 'mine2'):
+    tabs(); tap('الإعدادات'); tap('إضافة مفتاح', scroll=True); tap('غيره'); type_in('الاسم', name); type_in('العنوان', 'localhost:3001'); find('المفتاح', edit=True, scroll=True); type_in('المفتاح', 'kkkk'); shot('other'); tap('جرّب الاتصال واحفظ'); find(name, scroll=True)
+shot('providers'); adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8); tabs(); tap('الإعدادات'); find('mine1', scroll=True, wait=60); find('mine2', scroll=True); print('ok  other providers are added and kept')
 # A goal done to its end alone.
 tool('المشاريع والأهداف'); type_in('الهدف', 'open%sa%sshop'); shot('projects'); tap('ابدأ ونفّذ لحد الآخر'); comes('PLANREADY', 120); shot('project'); print('ok  a goal is planned and done to its end by itself')
 # A film made on the phone from a drawn scene and a video of the person's own.

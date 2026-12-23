@@ -15,7 +15,7 @@ import { brief, dueEvents, finishEvent, saveEvent, snoozeEvent, spending } from 
 import { film, keep, makeFilm, peek, plain as soundOf, sayKey, SHAPES, spell, stock, told, wish, writeFilm, type Film, type SayAs, type Studio } from './film'
 import { flat } from './find'
 import { addItems, askFor, brief as goalSoFar, itemsFrom, itemsOf, JUDGE, MOST, next as nextStep, PLANNER, ROUNDS, settle, verdict, type Item, type NewItem, type Project } from './project'
-import { chat, form, getJsonless, isAllowedProvider, isLoopback, listModels, transcribe, type Message, type Provider, type ToolCall } from './net'
+import { chat, form, getJsonless, isAllowedProvider, findModels, isLoopback, places, tidyAddress, transcribe, type Message, type Provider, type ToolCall } from './net'
 import { ApiError, errorText, hex, LockedError, NetworkError, StoppedByUser, text, unhex, type Platform, type Row } from './platform'
 import { hearGemini, sayGemini, SPOKEN, TERMS } from './voice'
 import { hasGemini, isGemini } from './gemini'
@@ -74,8 +74,9 @@ const id36 = z.string().regex(/^[0-9a-f-]{36}$/)
 const talk = z.object({ id: id36, text: z.string().trim().min(1).max(20_000), title: z.string().trim().min(1).max(200).optional(), agentId: id36.optional(), images: z.array(id36).max(5).optional(), /** Said, not typed. */ spoken: z.boolean().optional(), /** Standing instructions, set with the first message. */ brief: z.string().trim().max(3000).optional() }).strict()
 // Copied keys bring spaces, line ends, quotes and hidden direction marks with them.
 const keyText = z.string().max(1000).transform(s => s.replace(/[^\x21-\x7e]/g, '').replace(/^["'`]+|["'`,;]+$/g, '').replace(/^Bearer/i, '')).pipe(z.string().max(500)).optional()
-const address = z.string().trim().max(300).transform(s => s.replace(/\/+(chat\/completions|models)?\/*$/, '')).refine(isAllowedProvider, 'https')
-const provider = z.object({ id: id36, name: z.string().trim().min(1).max(80), baseUrl: address, apiKey: keyText, model: z.string().trim().max(200), auto: z.boolean().default(true) }).strict()
+const address = z.string().max(600).transform(tidyAddress).pipe(z.string().max(300)).refine(u => isAllowedProvider(u) && URL.canParse(u), 'https')
+const modelName = z.string().max(300).transform(s => s.replace(/[^\x20-\x7e]/g, '').replace(/^[\s"'`]+|[\s"'`,;]+$/g, '')).pipe(z.string().max(200))
+const provider = z.object({ id: id36, name: z.string().trim().min(1).max(80), baseUrl: address, apiKey: keyText, model: modelName, auto: z.boolean().default(true), untested: z.boolean().default(false) }).strict()
 const savedBody = z.object({ id: id36, title: z.string().trim().min(1).max(200), prompt: z.string().trim().min(1).max(20_000) }).strict()
 const agentBody = z.object({ id: id36, name: z.string().trim().min(1).max(80), instructions: z.string().trim().min(1).max(10_000), providerId: z.string().max(60).nullish(), model: z.string().trim().max(200).nullish() }).strict()
 const OLD = 'نفّذ المطلوب بدقة، ورتّب النتيجة في نقاط قصيرة وواضحة.', START = 'نفّذ المطلوب للآخر وبدقة، وادّيني نتيجة كاملة ومرتبة أقدر أستخدمها على طول.'
@@ -1103,28 +1104,31 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     ['GET', new RegExp(`^/files/${ID}$`), async (_b, m, { db }) => { const f = found(await db.one('select name, mime, data from file where id = ?', m[1])); await audit(db, 'file_downloaded'); return f }],
     ['DELETE', new RegExp(`^/files/${ID}$`), on(none, async (_b, m, { db }) => { if (!await db.run('delete from file where id = ?', m[1])) throw new ApiError(404, 'غير موجود'); await audit(db, 'file_deleted') })],
     ['GET', /^\/providers$/, async (_b, _m, { db }) => db.all('select id, name, base_url, model, auto from provider order by pos')],
-    ['POST', /^\/providers\/models$/, on(z.object({ id: z.string().optional(), baseUrl: address, apiKey: keyText }).strict(), async (b, _m, { db }) => listModels(p, b.baseUrl, await keyFor(db, b)))],
+    ['POST', /^\/providers\/models$/, on(z.object({ id: z.string().optional(), baseUrl: address, apiKey: keyText }).strict(), async (b, _m, { db }) => findModels(p, b.baseUrl, await keyFor(db, b)))],
     ['POST', /^\/providers$/, on(provider, async (b, _m, { db }) => {
       const key = await keyFor(db, b)
-      let models: string[] = []
-      try { models = await listModels(p, b.baseUrl, key, b.name) } catch (e) { if ((e as { code?: number }).code === 401 || e instanceof NetworkError) throw new ApiError(502, errorText(e)) }
+      let models: string[] = [], at = [b.baseUrl]
+      try { const got = await findModels(p, b.baseUrl, key, b.name); models = got.models; at = [got.baseUrl] } catch (e) {
+        if (!b.untested && ((e as { code?: number }).code === 401 || e instanceof NetworkError)) throw new ApiError(502, errorText(e))
+        at = places(b.baseUrl)
+      }
       // One model may be busy, paid or gone, so a few others are tried before saying no.
       const tries = [...new Set([b.model, ...(b.auto ? best(models, 'fast') : [])])].filter(Boolean).slice(0, 6)
-      if (!tries.length) throw new ApiError(400, 'اكتب اسم النموذج')
-      let good = '', first = ''
-      for (const model of tries) try {
-        await chat(p, [{ name: b.name, base_url: b.baseUrl, api_key: key, model }], [{ role: 'system', content: 'You are a helper.' }, { role: 'user', content: 'Reply with: ok' }], [{ type: 'function', function: { name: 'noop', description: 'Does nothing', parameters: { type: 'object', properties: { note: { type: 'string' } } } } }], 300)
-        good = model; break
+      if (!tries.length) throw new ApiError(400, 'المزود ده ما رجّعش قائمة نماذج. اكتب اسم النموذج في خانة "النموذج" زي ما هو مكتوب في موقعه، أو راجع العنوان.')
+      let good = b.untested ? tries[0] : '', first = '', baseUrl = at[0]
+      if (!good) search: for (const url of at) for (const model of tries) try {
+        await chat(p, [{ name: b.name, base_url: url, api_key: key, model }], [{ role: 'system', content: 'You are a helper.' }, { role: 'user', content: 'Reply with: ok' }], [{ type: 'function', function: { name: 'noop', description: 'Does nothing', parameters: { type: 'object', properties: { note: { type: 'string' } } } } }], 300)
+        good = model; baseUrl = url; break search
       } catch (e) {
         const code = (e as { code?: number }).code
         first ||= errorText(e)
-        if (code === 429) { good = model; break } // the key was accepted; the quota comes back by itself
-        if (code === 401 || e instanceof NetworkError) break
+        if (code === 429) { good = model; baseUrl = url; break search } // the key was accepted; the quota comes back by itself
+        if (code === 401 || e instanceof NetworkError) break search
       }
       if (!good) throw new ApiError(502, first)
       router.forget(b.id)
       return db.tx(async q => {
-        await q.run('insert into provider (id, name, base_url, api_key, model, models, auto, pos) values (?,?,?,?,?,?,?,(select coalesce(max(pos),0)+1 from provider)) on conflict (id) do update set name = excluded.name, base_url = excluded.base_url, api_key = excluded.api_key, model = excluded.model, models = excluded.models, auto = excluded.auto', b.id, b.name, b.baseUrl, key, good, JSON.stringify(models), b.auto ? 1 : 0)
+        await q.run('insert into provider (id, name, base_url, api_key, model, models, auto, pos) values (?,?,?,?,?,?,?,(select coalesce(max(pos),0)+1 from provider)) on conflict (id) do update set name = excluded.name, base_url = excluded.base_url, api_key = excluded.api_key, model = excluded.model, models = excluded.models, auto = excluded.auto', b.id, b.name, baseUrl, key, good, JSON.stringify(models), b.auto ? 1 : 0)
         await firstAgent(q)
         await audit(q, 'provider_saved')
         return { model: good }

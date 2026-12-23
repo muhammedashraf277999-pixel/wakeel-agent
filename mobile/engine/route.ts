@@ -9,8 +9,8 @@ export function kindOf(prompt: string): Kind {
   if (prompt.length > 500 || /\b(research|analy[sz]e|compare|report|plan|study|strategy)\b|ابحث|بحث|حلل|تحليل|قارن|مقارن|تقرير|خطة|دراسة|استراتيج|[اإ]شرح|فهمني|رشح|[اإ]قترح|[اأ]حسن|[اأ]فضل|الفرق|بالتفصيل|معلومات عن|\b(explain|recommend|best|difference)\b/i.test(prompt)) return 'deep'
   return 'fast'
 }
-const sees = /gemini|gpt-4o|gpt-4\.1|gpt-[5-9]|claude|llava|vision|-vl|pixtral|gemma-[3-9]|llama-4|scout|maverick|mistral-(small|medium)|omni/i
-const big = /\bpro\b|large|opus|sonnet|argon|ultra|super|\d{3}b|70b|deepseek|reason|thinking|glm-|kimi|gpt-[5-9]|grok/i, light = /lite|(?<!ge)mini(?!max|stral)|small|haiku|lightning/i, tiny = /nano|tiny|instant|\b[1-9](\.\d)?b\b/i, flash = /flash|turbo/i, coder = /code|coder|codestral|devstral/i
+const sees = /gemini|gpt-4o|gpt-4\.1|gpt-[5-9]|claude|llava|vision|-vl|pixtral|gemma-[3-9]|llama-4|scout|maverick|mistral-(small|medium)|omni|command-a-(plus|vision)|aya-vision/i
+const big = /\bpro\b|large|opus|sonnet|argon|ultra|super|\d{3}b|70b|deepseek|reason|thinking|glm-|kimi|gpt-[5-9]|grok|command-a/i, light = /lite|(?<!ge)mini(?!max|stral)|small|haiku|lightning/i, tiny = /r7b|nano|tiny|instant|\b[1-9](\.\d)?b\b/i, flash = /flash|turbo/i, coder = /code|coder|codestral|devstral/i
 /** Names are the only thing every provider tells us about a model. Small ones lose their way in a task with tools, so they come last. */
 export function fit(model: string, kind: Kind) {
   if (model.startsWith('wakeel-')) return kind === 'see' ? 0 : 0.6 // on this computer: free but weak, so it waits for the others to run out
@@ -29,9 +29,9 @@ export function fit(model: string, kind: Kind) {
   return big.test(model) ? (kind === 'fast' ? 3.5 : kind === 'deep' ? 4 : 3.8) : 2.8
 }
 /** The newer of two of one family first. */
-const age = (m: string) => (m === 'gemini-flash-latest' ? 99 : Number(m.match(/(?:^|\/)(?:gemini-|gpt-|glm-|qwen-?|llama-)(\d+(\.\d+)?)/)?.[1]) || 0)
+const age = (m: string) => (m === 'gemini-flash-latest' || m.startsWith('command-a-plus') ? 99 : Number(m.match(/(?:^|\/)(?:gemini-|gpt-|glm-|qwen-?|llama-)(\d+(\.\d+)?)/)?.[1]) || 0)
 /** Providers that charge for every request. Whether an account has free use is not known, so these come after equals that do not, and as soon as those run out. */
-const PAID = /\/\/api\.(openai|anthropic|deepseek)\.com/, SMALL = /groq\.com|cerebras\.ai/
+const PAID = /\/\/(api\.(openai|anthropic|deepseek|fireworks|deepinfra|together|x|moonshot)\.|dashscope)/, SMALL = /groq\.com|cerebras\.ai/
 export const best = (names: string[], kind: Kind) => names.filter(chats).sort((a, b) => fit(b, kind) - fit(a, kind) || age(b) - age(a))
 /** Free plans take only so much text in one request. Old tool output is cut first, then the tools that most tasks can do without. */
 const tooBig = (e: unknown) => { const { code, why = '' } = e as { code?: number; why?: string }; return code === 413 || ((code === 400 || code === 429) && /too large|context.?(length|window)|maximum context|reduce the length|too many tokens|input token count/i.test(why)) }

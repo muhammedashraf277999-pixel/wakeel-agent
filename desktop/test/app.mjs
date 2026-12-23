@@ -18,6 +18,7 @@ createServer((req, res) => {
   let raw = ''; req.on('data', d => (raw += d)); req.on('end', () => {
     res.setHeader('content-type', 'application/json')
     if (req.url === '/v1/models') return res.end('{"data":[{"id":"auto"}]}')
+    if (req.method === 'GET') { res.statusCode = 404; return res.end('{}') }
     const m = JSON.parse(raw).messages; roles.push(String(m[0]?.content)); if (JSON.stringify(m).includes('hiddentask')) slept++
     const done = m.filter(x => x.role === 'tool'), asked = String(m.findLast(x => x.role === 'user')?.content), list = asked.startsWith('عايز أتعلم') ? [['set_lessons', COURSE]] : asked.startsWith('اشرحلي الدرس') ? [['make_quiz', QUIZ]] : String(m[1]?.content).startsWith('do:') ? JSON.parse(m[1].content.slice(3)) : []
     if (done.length < list.length) return res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: `c${done.length}`, type: 'function', function: { name: list[done.length][0], arguments: JSON.stringify(list[done.length][1]).replace('$URL', String(done.at(-1)?.content).match(/https?:\/\/[^\s"]+/)?.[0] ?? 'none') } }] } }] }))
@@ -130,6 +131,11 @@ try {
     if (g.task.status !== 'done') throw new Error((await call('GET', `/tasks/${id('04')}`)).runs[0].error)
     return Array.from((await call('GET', `/files/${g.file.id}`)).data)
   }, [...readFileSync('../mobile/test/clip.mp4')]); writeFileSync('shot-own.mp4', Buffer.from(own)); assert.ok(own.length > 200_000); console.log('ok  a film with the own clip and voice', own.length)
+  // Providers that are not in the list: half an address and a key are saved with one press, as many as wanted. A wrong one says why.
+  const add = async (address, name) => { await home(); await press('الإعدادات'); await press('إضافة مفتاح'); await w.getByRole('radio', { name: 'غيره' }).click(); await w.getByLabel('الاسم').fill(name); await w.getByLabel('العنوان').fill(address); await w.getByLabel('المفتاح', { exact: true }).fill('k'); await press('جرّب الاتصال واحفظ') }
+  await home(); await press('الإعدادات'); await press('إضافة مفتاح'); await w.getByRole('radio', { name: 'مزودين أكتر…' }).click(); await w.getByRole('radio', { name: 'Cohere' }).click(); await shot('cohere')
+  for (const [address, name] of [['localhost:31415', 'مزودي'], ['http://http://localhost:31415/v1/chat/completions', 'مزود تاني'], ['localhost:31415/v1', 'مزود تالت']]) { await add(address, name); await w.getByText(`🟢 ${name}`).filter({ visible: true }).waitFor() }
+  await shot('providers'); await add('localhost:31415/nowhere/v9', 'غلط'); await w.getByText(/ما رجّعش قائمة نماذج/).filter({ visible: true }).waitFor(); await shot('other'); console.log('ok  other providers are saved from half an address and a key, and a wrong one says why')
   // A narrow window has the phone's menu.
   await home(); await w.setViewportSize({ width: 420, height: 860 }); await w.waitForTimeout(800); await press('القائمة'); await seen('اقفل القائمة').waitFor(); await shot('menu'); await seen('اقفل القائمة').click(); await w.getByRole('button', { name: 'اقفل القائمة' }).waitFor({ state: 'detached' }); await press('القائمة'); await shot('menu'); await seen('كل الأدوات').click(); await w.getByLabel('دوّر على أداة').waitFor(); await shot('sections-narrow'); await w.setViewportSize({ width: 1280, height: 860 }); await w.waitForTimeout(800); console.log('ok  the side menu on a narrow window')
   // Tools that need no model.
@@ -157,6 +163,7 @@ try {
   for (let i = 0; i < 100 && !slept; i++) await new Promise(r => setTimeout(r, 200))
   assert.equal(slept, 1); if (process.platform === 'win32') assert.equal(execFileSync('powershell', ['-Command', `(Get-Process -Id ${app.pid}).MainWindowHandle`]).toString().trim(), '0'); console.log('ok  keeps working after the window is closed')
   await quit(); w = await open(); await w.getByRole('button', { name: 'firsttask', exact: true }).waitFor(); console.log('ok  still signed in after a restart')
+  assert.deepEqual(await w.evaluate(async () => (await window.wakeel.call('GET', '/providers')).value.filter(x => x.base_url === 'http://localhost:31415/v1').map(x => `${x.name} ${x.model}`)), ['مزودي auto', 'مزود تاني auto', 'مزود تالت auto']); console.log('ok  every added provider is there after a restart')
   await quit()
   const files = readdirSync(join(dir, 'data')); assert.ok(files.some(f => /^user-.*\.db$/.test(f)))
   for (const f of files) for (const s of ['SQLite format', 'firsttask', 'test-pass-2026']) assert.ok(!readFileSync(join(dir, 'data', f)).includes(s), `${s} in ${f}`)

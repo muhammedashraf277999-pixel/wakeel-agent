@@ -16,7 +16,7 @@ import { cronError, nextRun } from '../../mobile/engine/cron'
 import { detectMime } from '../../mobile/engine/files'
 import { createEngine, faults } from '../../mobile/engine/index'
 import { bytes, LockedError, NetworkError, StoppedByUser, text, type Phone } from '../../mobile/engine/platform'
-import { chat as ask, listModels } from '../../mobile/engine/net'
+import { chat as ask, listModels, tidyAddress } from '../../mobile/engine/net'
 import { localTag, LOCAL_URL, pullState } from '../../mobile/engine/local'
 import { oddNumbers, renumber } from '../../mobile/engine/research'
 import { createRouter, fit, kindOf } from '../../mobile/engine/route'
@@ -110,6 +110,11 @@ const fake = createServer(async (req, res) => {
   const raw = Buffer.concat(chunks).toString(), url = new URL(req.url!, 'http://x'), p = url.pathname
   if (stumble > Date.now() && p.endsWith('/chat/completions') && raw.includes('You write one section') && raw.includes('فاضل إيه')) { res.setHeader('retry-after', '1'); return json(res, {}, 429) }
   if (p === '/v1/models' || p === '/llm2.test/v1/models') return json(res, { data: p.startsWith('/v1') ? [{ id: 'auto' }, { id: 'text-embedding-1' }] : [{ id: 'mini-8b' }, { id: 'big-70b' }, { id: 'x-coder' }] })
+  if (p === '/api.cohere.com/v1/models') return json(res, { models: [{ name: 'command-r7b-12-2024', endpoints: ['chat'] }, { name: 'command-a-03-2025' }, { name: 'command-a-plus-05-2026' }, { name: 'command-light', is_deprecated: true }] })
+  if (p === '/api.cohere.com/compatibility/v1/chat/completions') return 'tool_choice' in JSON.parse(raw) ? json(res, { message: 'unknown field' }, 422) : json(res, { model: JSON.parse(raw).model, choices: [{ message: { role: 'assistant', content: 'ok' } }] })
+  if (p.startsWith('/api.cohere.com/')) return json(res, { message: 'not found' }, 404)
+  if (p === '/bare.test/v1/models') return json(res, [{ id: 'bare-70b' }, { id: 'bare-embed' }])
+  if (p.startsWith('/nolist.test/')) return p !== '/nolist.test/v1/chat/completions' ? json(res, { error: 'Not Found' }, 404) : JSON.parse(raw).model === 'broken' ? json(res, { error: { message: 'busy' } }, 400) : json(res, { model: 'my-model', choices: [{ message: { role: 'assistant', content: 'ok' } }] })
   if (p === '/v1/chat/completions' || p === '/llm2.test/v1/chat/completions') {
     if (p.startsWith('/v1') && quotaOut) { res.setHeader('retry-after', '1'); return json(res, {}, 429) }
     if (req.headers.authorization !== 'Bearer sk-fake') return json(res, {}, 401)
@@ -326,9 +331,27 @@ const pid = id(), pid2 = id(), base = `${origin}/v1`
 await refused(api('POST', '/providers', { id: pid, name: 'x', baseUrl: 'http://192.168.1.5/v1', apiKey: 'k', model: 'auto' }), 400)
 await refused(api('POST', '/providers', { id: pid, name: 'x', baseUrl: base, apiKey: 'bad', model: 'auto' }), 502)
 await refused(api('POST', '/tasks', { id: id(), prompt: 'x' }), 409)
-assert.deepEqual(await api('POST', '/providers/models', { baseUrl: base, apiKey: 'sk-fake' }), ['auto'])
+assert.deepEqual(await api('POST', '/providers/models', { baseUrl: base, apiKey: 'sk-fake' }), { baseUrl: base, models: ['auto'] })
 await api('POST', '/providers', { id: pid, name: 'FreeLLMAPI', baseUrl: base, apiKey: 'sk-fake', model: 'auto' })
 await refused(api('POST', '/providers/models', { id: pid, baseUrl: 'https://evil.test/v1' }), 400)
+{
+  // Cohere: only the key, with its list taken from its own place.
+  const i = id(); await api('POST', '/providers', { id: i, name: 'Cohere', baseUrl: 'https://api.cohere.com/v1/chat', apiKey: 'sk-fake', model: '' })
+  const got = (await api('GET', '/providers')).find((x: any) => x.id === i); assert.deepEqual([got.base_url, got.model], ['https://api.cohere.com/compatibility/v1', 'command-a-plus-05-2026']); await api('DELETE', `/providers/${i}`); ok('Cohere is connected with its key alone')
+}
+{
+  // Another provider: a messy address, one without its last part, one that gives a bare list, and one with no list at all.
+  assert.deepEqual(['https://https://api.x.test/v1/', ' \u200fapi.x.test/v1/chat/completions\u200e', 'HTTPS://api.x.test/v1/models?a=1', '"https://api.x.test/v1",'].map(tidyAddress), Array(4).fill('https://api.x.test/v1'))
+  assert.equal(tidyAddress('localhost:8080/v1'), 'http://localhost:8080/v1')
+  const other = async (body: object) => { const i = id(); await api('POST', '/providers', { id: i, name: 'Other', apiKey: 'sk-fake', ...body }); const got = (await api('GET', '/providers')).find((x: any) => x.id === i); await api('DELETE', `/providers/${i}`); return [got.base_url, got.model, got.auto] }
+  assert.deepEqual(await api('POST', '/providers/models', { baseUrl: 'llm2.test', apiKey: 'sk-fake' }), { baseUrl: 'https://llm2.test/v1', models: ['mini-8b', 'big-70b', 'x-coder'] })
+  assert.equal((await other({ baseUrl: 'https://https://llm2.test', model: '' }))[0], 'https://llm2.test/v1')
+  assert.deepEqual(await api('POST', '/providers/models', { baseUrl: 'https://bare.test/v1', apiKey: 'sk-fake' }), { baseUrl: 'https://bare.test/v1', models: ['bare-70b'] })
+  await assert.rejects(api('POST', '/providers', { id: id(), name: 'Other', baseUrl: 'https://nolist.test/v1', apiKey: 'sk-fake', model: '' }), /خانة "النموذج"/)
+  assert.deepEqual(await other({ baseUrl: 'https://nolist.test', model: ' \u200fmy-model ', auto: false }), ['https://nolist.test/v1', 'my-model', 0])
+  await refused(api('POST', '/providers', { id: id(), name: 'Other', baseUrl: 'https://nolist.test/v1', apiKey: 'sk-fake', model: 'broken', auto: false }), 502)
+  assert.deepEqual(await other({ baseUrl: 'https://nolist.test/v1', model: 'broken', auto: false, untested: true }), ['https://nolist.test/v1', 'broken', 0]); ok('any other provider: its address is tidied and completed, its models are found, and a typed model is enough')
+}
 assert.ok(!JSON.stringify(await api('GET', '/providers')).includes('sk-fake')); ok('provider is tested before saving; its key is never shown or sent elsewhere')
 await refused(api('POST', '/tasks', { id: id(), prompt: 'x', status: 'done' }), 400); ok('unknown fields rejected')
 await api('POST', '/search-key', { key: 'tv' })

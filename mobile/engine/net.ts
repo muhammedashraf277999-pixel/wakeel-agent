@@ -71,6 +71,7 @@ export function joined(all: any[]) {
 }
 /** What a model turned down, so it is not sent again. */
 export const refuses = new Set<string>()
+const isCohere = (u: string) => /\/\/api\.cohere\.(ai|com)\//.test(u)
 const base = (u: string) => u.replace(/\/+$/, '')
 
 // Some free models refuse tools. They get the tools described in words and answer with one JSON object.
@@ -121,9 +122,9 @@ async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDe
   // Gemini refuses an empty list of parameters.
   const listed = isGemini(v.base_url) ? tools.map(t => (Object.keys((t.function.parameters as { properties?: object }).properties ?? {}).length ? t : { type: t.type, function: { name: t.function.name, description: t.function.description } })) : tools
   const flow = live && !refuses.has(`${lane}|stream`) ? live : undefined
-  // Small talk needs no long thinking.
+  // Small talk needs no long thinking. Cohere does not list `tool_choice` among the fields it takes.
   const think = live?.quick && !refuses.has(`${lane}|think`) && (isGemini(v.base_url) || modern || /gpt-oss/.test(v.model)) ? { reasoning_effort: /2\.5-flash/.test(v.model) ? 'none' : 'low' } : {}
-  const body = modern ? request(v, plain ? inWords(messages, tools) : messages, plain ? [] : tools, { quick: 'reasoning_effort' in think, stream: !!flow, thoughts }) as string : JSON.stringify({ model: v.model, messages: forHost(v, plain ? inWords(messages, tools) : messages), ...(tools.length && !plain ? { tools: listed, tool_choice: 'auto' } : {}), ...think, ...(flow ? { stream: true } : {}) })
+  const body = modern ? request(v, plain ? inWords(messages, tools) : messages, plain ? [] : tools, { quick: 'reasoning_effort' in think, stream: !!flow, thoughts }) as string : JSON.stringify({ model: v.model, messages: forHost(v, plain ? inWords(messages, tools) : messages), ...(tools.length && !plain ? { tools: listed, ...(isCohere(v.base_url) ? {} : { tool_choice: 'auto' }) } : {}), ...think, ...(flow ? { stream: true } : {}) })
   const res = await post(p, `${base(v.base_url)}/${modern ? 'responses' : 'chat/completions'}`, {
     method: 'POST', timeout: onOllama(v.base_url) ? 600_000 : 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', ...auth(v) }, body,
   }, flow, modern ? said : e => { const d = e.choices?.[0]?.delta ?? {}; return d.content ? words(d.content) : d.tool_calls?.length || d.reasoning || d.reasoning_content ? '' : null }, isLoopback(v.base_url))
@@ -164,15 +165,37 @@ export async function chat(p: Platform, providers: Provider[], messages: Message
 /** Models that only draw, listen, rank or call one tool cannot run a task. */
 export const chats = (m: string) => !/embed|whisper|tts|image|imagen|veo|guard|moderation|audio|live|aqa|ocr|transcri|rerank|robotics|computer-use|lyria|banana|decider|toolcall|safety|reward|translate|parakeet|starcoder|gliner|raven-|cyber|rosalind|span-/i.test(m)
 export async function listModels(p: Platform, url: string, key: string, name = 'المزود'): Promise<string[]> {
-  const router = url.includes('//openrouter.ai'), v = { name, base_url: url, api_key: key }
-  let res = await p.fetch(`${base(url)}/models${router ? '?supported_parameters=tools' : ''}`, { timeout: 40_000, max: 12_000_000, headers: auth(v) }, isLoopback(url))
+  const router = url.includes('//openrouter.ai'), cohere = isCohere(url), v = { name, base_url: url, api_key: key }
+  // Cohere keeps its list beside its compatible address, not under it.
+  let res = await p.fetch(cohere ? `${new URL(url).origin}/v1/models?endpoint=chat&page_size=200` : `${base(url)}/models${router ? '?supported_parameters=tools' : ''}`, { timeout: 40_000, max: 12_000_000, headers: auth(v) }, isLoopback(url))
   if (res.status >= 400 && isGemini(url)) res = await p.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { timeout: 40_000, headers: { 'x-goog-api-key': key } })
   if (res.status >= 400) { const told = explain(v, res.status, text(res.body)); throw Object.assign(new ApiError(502, told.message), { code: told.code }) }
-  let r: { data?: Row[]; models?: Row[] }
+  let r: { data?: Row[]; models?: Row[] } | Row[]
   try { r = JSON.parse(text(res.body)) } catch { throw Object.assign(new ApiError(502, 'العنوان ده مش بيرجّع قائمة نماذج'), { code: 404 }) }
-  const all = (r.data ?? r.models ?? []).filter(m => !router || Number(m.pricing?.prompt) === 0).map(m => String(m.id ?? m.name).replace(/^models\//, '')).filter(chats)
+  const list = Array.isArray(r) ? r : r.data ?? r.models // some give the bare list
+  if (!Array.isArray(list)) throw Object.assign(new ApiError(502, 'العنوان ده مش بيرجّع قائمة نماذج'), { code: 404 })
+  const all = list.filter(m => !m.is_deprecated).filter(m => !router || Number(m.pricing?.prompt) === 0).map(m => String(m.id ?? m.name).replace(/^models\//, '')).filter(chats)
   return all.sort((a, b) => Number(b.endsWith(':free')) - Number(a.endsWith(':free'))).slice(0, 200)
 }
+
+/** What people type for a provider's address: with no https, with it twice, with hidden marks from an Arabic keyboard, or the whole path of one call. */
+export function tidyAddress(s: string) {
+  let u = s.replace(/[^\x21-\x7e]/g, '').replace(/^["'`<]+|["'`>,;]+$/g, '')
+  u = u.slice(Math.max(0, u.search(/https?:\/\/(?!.*https?:\/\/)/i))).replace(/^http(s?):/i, (_, x) => `http${x.toLowerCase()}:`)
+  if (u && !/^https?:\/\//.test(u)) u = `${/^(127\.0\.0\.1|localhost)(:|\/|$)/.test(u) ? 'http' : 'https'}://${u}`
+  u = u.replace(/[?#].*$/, '').replace(/\/+(chat\/completions|completions|responses|messages|models)?\/*$/, '')
+  return /\/\/api\.cohere\.(ai|com)(\/v\d)?(\/chat)?$/.test(u) ? 'https://api.cohere.com/compatibility/v1' : u // its own address speaks another language
+}
+/** Finds where a provider really answers when its address was given without the last part. The key goes only to the host that was typed. */
+export async function findModels(p: Platform, url: string, key: string, name?: string): Promise<{ baseUrl: string; models: string[] }> {
+  let first: unknown
+  for (const baseUrl of places(url)) try { const models = await listModels(p, baseUrl, key, name); if (models.length || baseUrl === url) return { baseUrl, models } } catch (e) {
+    first ??= e
+    if (e instanceof NetworkError || [401, 429].includes((e as { code?: number }).code ?? 0)) break
+  }
+  throw first
+}
+export const places = (url: string) => /\/v\d/.test(url) ? [url] : [url, ...['/v1', '/api/v1', '/openai/v1'].map(x => base(url) + x)]
 
 // ---- MCP over streamable HTTP
 export type McpTool = { name: string; description: string; inputSchema: object }
