@@ -45,6 +45,8 @@ export type RunCtx = {
   /** The person's other agents, and how to give them parts of the work. */
   team?: { names: { name: string; about: string }[]; run: (jobs: { agent: string; job: string }[]) => Promise<string> }
   providers: Provider[]
+  /** The person lets file passages go to their provider to be found by meaning. */
+  meaning?: boolean
   /** One question to a model, outside the conversation. */
   ask: (kind: Kind, messages: Message[]) => Promise<string>
   /** The chat this work belongs to, where a course can live. */

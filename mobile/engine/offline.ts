@@ -6,7 +6,7 @@ import { flat } from './study'
 type Args = Record<string, unknown>
 export type Order = { tool: string; args: Args } | /** What to answer when a needed part is missing. */ { say: string }
 /** The tools that need neither a model nor the internet. Only these run straight from the screens. */
-export const FREE = ['calculate', 'add_event', 'list_events', 'add_expense', 'expense_report', 'make_document', 'write_file', 'remember', 'search_files', 'analyze_table', 'plan_day', 'pdf_tools', 'make_design', 'make_chart'] as const
+export const FREE = ['calculate', 'add_event', 'list_events', 'add_expense', 'expense_report', 'make_document', 'write_file', 'remember', 'search_files', 'read_file', 'analyze_table', 'plan_day', 'pdf_tools', 'make_design', 'make_chart'] as const
 
 const DAYS: [RegExp, number][] = [[/(?:ال)?(?:احد|حد)/, 0], [/(?:ال)?(?:اثنين|اتنين)/, 1], [/(?:ال)?(?:ثلاثاء|تلات)/, 2], [/(?:ال)?(?:اربعاء|اربع)/, 3], [/(?:ال)?خميس/, 4], [/(?:ال)?جمعه/, 5], [/(?:ال)?سبت/, 6]]
 const ENGLISH = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], MONTHS = ['يناير', 'فبراير', 'مارس', 'ابريل', 'مايو', 'يونيو', 'يوليو', 'اغسطس', 'سبتمبر', 'اكتوبر', 'نوفمبر', 'ديسمبر']

@@ -44,6 +44,8 @@ export const shrink = (messages: Message[], max: number): Message[] => {
 /** Every key is used up for now. `wait` says for how long. */
 export class QuotaError extends Error { constructor(public wait: number) { super('كل الحصص المجانية خلصت مؤقتاً') } }
 export type Source = Provider & { id: string; models: string[]; auto: boolean }
+/** Whether any key has a model that sees pictures. One that the person fixed is taken at their word. */
+export const canSee = (all: Source[]) => all.some(s => !s.auto || [...s.models, s.model].some(m => fit(m, 'see') > 0))
 type Pick = { v: Provider; key: string; fit: number; fixed: boolean }
 /** `until: null` means the key itself was refused, and stays off until the person saves it again or resets it. */
 type Rest = { until: number | null; times: number; why: number }

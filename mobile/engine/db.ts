@@ -112,6 +112,12 @@ const V11 = `
 alter table run add column used text;
 pragma user_version = 11;`
 
+// Parts fetched for this device only, and passages of the files kept by their meaning. Neither is synced: both can be made again.
+const V12 = `
+create table pack (name text primary key, data blob not null);
+create table passage (file_id text not null references file on delete cascade, page integer not null, at integer not null, model text not null, v blob not null, primary key (file_id, page, at));
+pragma user_version = 12;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
@@ -126,6 +132,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 9) await raw.exec(`begin; ${V9} commit;`)
   if (user_version < 10) await raw.exec(`begin; ${V10} commit;`)
   if (user_version < 11) await raw.exec(`begin; ${V11} commit;`)
+  if (user_version < 12) await raw.exec(`begin; ${V12} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }
