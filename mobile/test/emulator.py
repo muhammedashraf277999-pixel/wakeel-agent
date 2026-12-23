@@ -167,7 +167,7 @@ time.sleep(4); shot('synced'); adb('shell', 'input', 'keyevent', '4'); time.slee
 tap('الشات'); tap('التعلم', scroll=True); tap('اتعلم حاجة جديدة', scroll=True); tap('مدرس لغات', scroll=True); find('الموقف', scroll=True); shot('tutor'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('hub'); tabs(); tap('المهام'); find('مهمة جديدة'); print('ok  language tutor')
 def back(): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
 tap('الشات'); time.sleep(1); shot('home'); tool('ابحث في النت'); type_in('الموضوع', 'coffee'); shot('research'); tap('ابدأ البحث'); find('ANSWER', wait=60); print('ok  deep research starts')
-tabs(); tap('الأقسام'); tap('التسويق والبيزنس', scroll=True); type_in('الموضوع', 'cafe%splan'); shot('section'); tap('ابدأ', scroll=True); model_gets('cafe plan', 60); find('ANSWER', wait=60); shot('wrong'); print('ok  a section starts its request')
+tabs(); tap('الأقسام'); tap('التسويق والبيزنس', scroll=True); type_in('الموضوع', 'cafe%splan'); shot('section'); tap('ابدأ', scroll=True); model_gets('cafe plan', 60); find('ANSWER', wait=60); tap('احفظها ملف', scroll=True); tap('PDF', scroll=True); find('افتح cafe', scroll=True, wait=60); shot('wrong'); print('ok  a section starts its request')
 tool('وكيل الشغل'); type_in('الوظيفة اللي عايزها', 'accountant'); find('اعمل سيرة ذاتية', scroll=True); shot('job'); back()
 tool('وكيل المحتوى'); type_in('الموضوع', 'offer'); shot('content'); back()
 tool('مهام متسلسلة'); tap('مقال كامل'); find('الخطوة 1'); shot('flow'); back(); tool('أدواتي الخاصة'); find('اعملها'); shot('gadgets'); tabs(); tap('المهام'); print('ok  job, content and chain screens')

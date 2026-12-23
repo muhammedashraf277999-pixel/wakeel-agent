@@ -21,6 +21,16 @@ export function blocks(md: string): Block[] {
   }
   return out
 }
+/** A written answer as sheets: each table becomes one, named by the heading over it. Without any table, its lines are listed under their headings. */
+export function sheetsFrom(md: string): Sheet[] {
+  const all = blocks(md), out: Sheet[] = [], bare = (s: string) => s.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1 ($2)').replace(/\*\*|`|__/g, ''), num = (s: string) => { const v = bare(s).trim(), n = v.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/(\d)[,٬](?=\d{3}\b)/g, '$1'); return /^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(n) ? Number(n) : v }
+  let over = ''; const ar = isRtl(md)
+  for (const b of all) if (b.t === 'h') over = bare(b.text); else if (b.t === 'table') { const base = over || `${ar ? 'جدول' : 'Table'} ${out.length + 1}`; let name = base; for (let i = 2; out.some(s => s.name === name); i++) name = `${base.slice(0, 25)} ${i}`; out.push({ name, rows: b.rows.map((r, i) => r.map(c => (i ? num(c) : bare(c)))) }) }
+  if (out.length) return out
+  over = ''; const rows: unknown[][] = [ar ? ['القسم', 'المحتوى'] : ['Section', 'Content']]
+  for (const b of all) if (b.t === 'h') over = bare(b.text); else if ('text' in b && b.t !== 'img') rows.push([over, bare(b.text)])
+  return [{ name: ar ? 'النتيجة' : 'Result', rows }]
+}
 const esc = (s: unknown) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const isRtl = (s: string) => /[\u0590-\u08ff]/.test(s)
 /** Text split at **bold**; other marks are dropped. */

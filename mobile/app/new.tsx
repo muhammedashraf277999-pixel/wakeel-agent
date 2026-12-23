@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Platform, View } from 'react-native'
 import { Button, Card, Chips, Field, Note, Row, Screen, T } from '../components/ui'
+import { asFile, Kinds, type Kind } from '../components/saveas'
 import { TimeField } from '../components/time'
 import { Mic } from '../components/voice'
 import { api, useApi, uuidv7 } from '../lib/api'
@@ -16,7 +17,7 @@ export default function New() {
   const from = useLocalSearchParams<{ prompt?: string; mode?: 'now' | 'daily'; after?: string; afterTitle?: string; talk?: string; photo?: string }>()
   const [prompt, setPrompt] = useState(from.prompt ?? ''), [mode, setMode] = useState<'now' | 'once' | 'daily' | 'weekly' | 'watch'>(from.mode ?? 'now'), [every, setEvery] = useState(3)
   const [time, setTime] = useState('08:00'), [offset, setOffset] = useState(1), [day, setDay] = useState(new Date().getDay())
-  const [agent, setAgent] = useState(''), [telegram, setTelegram] = useState(1)
+  const [agent, setAgent] = useState(''), [telegram, setTelegram] = useState(1), [kind, setKind] = useState<Kind>('')
   const [busy, setBusy] = useState<'send' | 'file' | null>(null), [error, setError] = useState(''), [images, setImages] = useState<{ id: string; name: string }[]>(() => { try { return from.photo ? [JSON.parse(from.photo)] : [] } catch { return [] } })
   const hm = time.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).match(/^([01]?\d|2[0-3]):([0-5]\d)$/)
   const at = () => { const d = new Date(); d.setDate(d.getDate() + offset); d.setHours(+hm![1], +hm![2], 0, 0); return d }
@@ -26,7 +27,7 @@ export default function New() {
     if (mode === 'once' && at() < new Date()) return setError(t('الموعد ده فات', 'That time has passed'))
     setBusy('send')
     try {
-      await api('POST', '/tasks', { id, prompt: prompt.trim() || t('اشرح اللي في الصورة، ولو فاتورة أو مستند طلّع بياناته المهمة.', 'Explain the picture. If it is an invoice or document, list its key data.'), ...(images.length ? { images: images.map(i => i.id) } : {}), telegram: !!telegram,
+      await api('POST', '/tasks', { id, prompt: (prompt.trim() || t('اشرح اللي في الصورة، ولو فاتورة أو مستند طلّع بياناته المهمة.', 'Explain the picture. If it is an invoice or document, list its key data.')) + asFile(kind), ...(images.length ? { images: images.map(i => i.id) } : {}), telegram: !!telegram,
         ...(from.after ? { after: from.after } : {}), ...(mode === 'watch' ? { watch: true, cron: every === 24 ? `${new Date().getMinutes()} ${new Date().getHours()} * * *` : `${new Date().getMinutes()} */${every} * * *` } : {}),
         ...(agent ? { agentId: agent } : {}), ...(mode === 'once' ? { runAt: +at() } : {}),
         ...(mode === 'daily' ? { cron: `${+hm![2]} ${+hm![1]} * * *` } : mode === 'weekly' ? { cron: `${+hm![2]} ${+hm![1]} * * ${day}` } : {}) })
@@ -57,6 +58,7 @@ export default function New() {
     {mode === 'once' ? <Chips value={offset} onChange={setOffset} items={Array.from({ length: 7 }, (_, i) => ({ v: i, label: i === 0 ? t('النهارده', 'Today') : i === 1 ? t('بكرة', 'Tomorrow') : dayName((new Date().getDay() + i) % 7) }))} /> : null}
     {mode === 'weekly' ? <Chips value={day} onChange={setDay} items={[6, 0, 1, 2, 3, 4, 5].map(v => ({ v, label: dayName(v) }))} /> : null}
     {mode !== 'now' && mode !== 'watch' ? <TimeField label={t('الساعة', 'Time')} value={time} onChange={setTime} /> : null}
+    <Kinds value={kind} onChange={setKind} />
     {(agents.data?.length ?? 0) > 1 ? <><T w={500} size={14}>{t('الوكيل', 'Agent')}</T><Chips value={agent || agents.data![0].id} onChange={setAgent} items={agents.data!.map(a => ({ v: a.id, label: a.name }))} /></> : null}
     <T w={500} size={14}>{t('النتيجة توصل فين؟', 'Where should the result go?')}</T>
     <Chips value={telegram} onChange={setTelegram} items={[{ v: 1, label: t('التطبيق وتيليجرام', 'App and Telegram') }, { v: 0, label: t('التطبيق بس', 'App only') }]} />
