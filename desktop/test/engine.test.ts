@@ -64,6 +64,9 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   const say = (content: string) => ({ role: 'assistant', content })
   if (m.length === 1 && String(m[0].content).includes('<need>')) return say('Here: ' + JSON.stringify({ own: [{ title: 'تقرير مبيعات', description: 'كل أسبوع', body: 'خطوة 1' }], skills: ['nope'], search: ['notes'] }))
   const all = m.map(x => String(x.content)).join('\n')
+  // A model that trusts its old memory: it searches only when it is sent back, or never.
+  if (all.includes('latest stubborn')) return say('In 2023 it was 1000')
+  if (all.includes('latest goldx') && prompt) { if (results.length) return say(`GOLD ${String(results[0].content).includes('النهارده 20')}`); return users0(m).includes('مراجعة قبل التسليم') && tools ? call('web_search', { query: 'goldx price 2023' }) : say('In 2023 it was 1000') }
   if (all.includes('You cut a goal into items')) return say('Plan: ' + JSON.stringify({ title: 'متجر هدوم', items: [{ title: 'دراسة السوق', who: 'agent' }, { title: 'اختيار الاسم', who: 'me', gate: true, days: 1 }, { title: 'ملف الخطة', who: 'agent', note: 'ملف واحد' }, { nothing: 1 }] }))
   if (all.includes('You check whether a goal')) { judged.push(prompt); return say(JSON.stringify(judged.length === 1 ? { reached: false, report: 'ناقص', items: [{ title: 'رقم الميزانية', who: 'agent' }] } : { reached: true, report: 'الخطة جاهزة' })) }
   if (all.includes('Split this into')) { planned++; return say('```json\n' + JSON.stringify({ questions: [{ q: 'كام السعر؟', search: ['price', 'سعر'] }, { q: 'إيه العيوب؟', search: ['faults'] }] }) + '\n```') }
@@ -213,7 +216,7 @@ assert.deepEqual(next('*/20 10-11 1 1 *', new Date(2026, 11, 22)), [1, 1, 10, 0]
 assert.deepEqual(parseDuck('<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.com%2Fx&rut=1">A</a><a class="result__snippet">s</a></div><div class="result result--ad"><a class="result__a" href="https://ad.com">Ad</a></div>'), [{ title: 'A', url: 'https://a.com/x', note: 's' }])
 const BING = `<ol><li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;&amp;p=1&amp;u=a1${Buffer.from('https://ar.test/مقال').toString('base64url')}&amp;ntb=1">خبر</a></h2><div class="b_caption"><p>نص</p></div></li></ol>`
 const NEWS = '<rss><channel><title>x</title><link>https://b</link><item><title>عنوان</title><link>http://www.bing.com/news/apiclick.aspx?ref=1&amp;url=https%3a%2f%2fn.test%2fa&amp;c=1</link><description>وصف</description><pubDate>Tue, 22 Dec 2026</pubDate></item></channel></rss>'
-assert.deepEqual(parseBing(BING), [{ title: 'خبر', url: 'https://ar.test/مقال', note: 'نص' }]); assert.deepEqual(parseNews(NEWS), [{ title: 'عنوان', url: 'https://n.test/a', note: 'Tue, 22 Dec 2026 وصف' }]); assert.deepEqual(relevant('طريقة عمل الكشري', [{ title: 'طريقة', url: 'https://a.t', note: 'بيتزا' }, { title: 'عمل كشري مصري', url: 'https://b.t', note: 'طريقه' }]).map(h => h.url), ['https://b.t']); ok('search results from every source')
+assert.deepEqual(parseBing(BING), [{ title: 'خبر', url: 'https://ar.test/مقال', note: 'نص' }]); assert.deepEqual(parseNews(NEWS), [{ title: 'عنوان', url: 'https://n.test/a', note: 'وصف', at: new Date(2026, 11, 22, 12).getTime() }]); assert.deepEqual(relevant('طريقة عمل الكشري', [{ title: 'طريقة', url: 'https://a.t', note: 'بيتزا' }, { title: 'عمل كشري مصري', url: 'https://b.t', note: 'طريقه' }]).map(h => h.url), ['https://b.t']); ok('search results from every source')
 assert.ok(!pageText(`<script>bad()</script><p>${'x'.repeat(100)}</p>`).includes('bad')); assert.throws(() => pageText('<div id=root></div>'))
 const story = pageText(`<nav>MENU</nav><aside>ADS</aside><article>${'<p>جملة من الخبر المهم.</p>'.repeat(30)}</article><footer>FOOT</footer>`); assert.ok(story.includes('الخبر') && !/MENU|ADS|FOOT/.test(story))
 assert.ok(pageText(`<script type="application/ld+json">{"articleBody":"${'كلام '.repeat(60)}"}</script><div>x</div>`).includes('كلام كلام')); ok('page reader')
@@ -245,7 +248,29 @@ assert.equal(youtubeId('https://evil.test/youtube.com/watch?v=dQw4w9WgXcQ'), nul
     assert.equal(passages(`${'a filler line that is long enough to count.\n'.repeat(50)}the wanted solar line is down here, far below.`, ['solar'], 60), 'the wanted solar line is down here, far below.')
     ok('a wide search opens 30 pages and gives the words that speak of the subject')
   }
-  { const n = hits.length, r = await searchAll(p, ['خبر', 'news', 'خبر'], undefined, []); assert.equal(hits.slice(n).filter(h => h.includes('bing.com/search')).length, 2); assert.equal(r.match(/https:\/\/n\.test\S*/g)!.length, new Set(r.match(/https:\/\/n\.test\S*/g)).size); ok('one search asks in several wordings and lists each page once') }
+  {
+    // The reported fault: everything came from 2024. The same search site gives old pages first and one from this month.
+    const F = await import('../../mobile/engine/fresh'), { pageText: read } = await import('../../mobile/engine/web'), { readWide, wideText } = await import('../../mobile/engine/wide'), T = new Date(2026, 11, 23, 12).getTime(), day = (t: number) => new Date(t).toLocaleDateString('en-CA')
+    for (const [s, d] of [['Dec 22, 2026 · x', '2026-12-22'], ['22 ديسمبر 2026', '2026-12-22'], ['٢٢ ديسمبر، ٢٠٢٦', '2026-12-22'], ['22/12/2026', '2026-12-22'], ['3 days ago', '2026-12-20'], ['قبل يومين', '2026-12-21'], ['منذ 3 أسابيع', '2026-12-02'], ['Tue, 22 Dec 2026 10:00:00 GMT', '2026-12-22']] as const) assert.equal(day(F.dateOf(s, T)), d, s)
+    for (const s of ['no date', '40 days of rain', 'opens 1 Jan 2030', '2026-19-45']) assert.equal(F.dateOf(s, T), 0, s)
+    assert.equal(day(F.hitDate({ title: 'Best phones 2024', url: 'https://a.t/x', note: 'Dec 1, 2026 y' }, T)), '2024-12-31'); assert.equal(day(F.hitDate({ title: 'x', url: 'https://a.t/2025/03/04/x', note: '' }, T)), '2025-03-04')
+    const now = new Date(T); assert.equal(F.freshQuery('best phones 2024 price', 'أحسن موبايل', now), 'best phones price'); assert.equal(F.freshQuery('أسعار الذهب ٢٠٢٤', 'سعر الدهب', now), 'أسعار الذهب')
+    for (const [q, said] of [['phones 2026', 'x'], ['egypt election 2024', 'نتيجة انتخابات 2024'], ['gold price 2025', 'سعر الدهب السنة اللي فاتت']] as const) assert.equal(F.freshQuery(q, said, now), q)
+    for (const s of ['الدولار بكام النهارده', 'أحدث موبايلات سامسونج', 'مين رئيس وزراء فرنسا', 'latest iphone price']) assert.ok(F.timely(s), s)
+    for (const s of ['عامل ايه النهارده', 'اكتبلي إعلان بسعر 200 جنيه', 'فكرني اشوف الأخبار', 'اشرح لي الكسور']) assert.ok(!F.timely(s), s)
+    assert.match(read(`<title>t</title><script type="application/ld+json">{"datePublished":"2024-03-01T08:00:00Z","dateModified":"2026-10-05T08:00:00Z"}</script><article>${'<p>كلام كتير عن الموضوع.</p>'.repeat(30)}</article>`), /\[تاريخ: اتنشر 2024-03-01، اتحدّث 2026-10-05\]/)
+    const asked: string[] = [], li = (n: string, note: string) => `<li class="b_algo"><h2><a href="https://${n}.test/p">gold price egypt ${n}</a></h2><div class="b_caption"><p>${note} · gold price egypt</p></div></li>`, page = (d: string) => R(200, `<title>gold price egypt</title><meta property="article:published_time" content="${d}"><article>${'<p>gold price egypt today and tomorrow in full.</p>'.repeat(20)}</article>`, { 'content-type': 'text/html' })
+    const old = '2024-05-01', fresh = day(Date.now() - 86_400_000 * 5); let any = true
+    const w = { fetch: async (u: string) => { asked.push(u); if (u.includes('bing.com/search')) return R(200, u.includes('filters=') ? (any ? li('new', fresh) : '') : li('old', old) + li('old2', old) + li('old3', old)); return u.includes('new.test') ? page(fresh) : u.includes('.test') ? page(old) : R(404) } } as any
+    const s1 = await searchAll(w, ['gold price egypt'], undefined, []); assert.ok(asked.some(u => /filters=ex1%3a%22ez5_\d{5}_\d{5}%22/.test(u))); assert.ok(s1.indexOf('new.test') < s1.indexOf('old.test')); assert.ok(s1.includes(`[تاريخ: ${fresh}]`) && s1.includes(`[تاريخ: ${old}]`) && s1.includes(`أحدث تاريخ في النتايج دي ${fresh}`) && !s1.includes('مالقيناش'))
+    const r1 = wideText(await readWide(w, ['gold price egypt'], undefined, [], 30), ['gold price egypt']); assert.ok(r1.indexOf('new.test') < r1.indexOf('old.test')); assert.ok(r1.includes(`[تاريخ: ${fresh}]`) && r1.includes(`أحدث تاريخ في النتايج دي ${fresh}`))
+    any = false; (await import('../../mobile/engine/wide')).forgetPages(); const s2 = await searchAll(w, ['gold price egypt'], undefined, []); assert.match(s2, /مالقيناش حاجة من آخر سنة[\s\S]*آخر حاجة اتلاقت بتاريخ 2024-05-01/)
+    asked.length = 0; assert.ok(!(await searchAll(w, ['egypt 2011'], undefined, [], true)).includes('مالقيناش')); assert.ok(!asked.some(u => u.includes('filters=')))
+    const sent: any[] = [], tv = { fetch: async (_u: string, r: any) => { sent.push(JSON.parse(r.body)); return R(200, { results: ['a', 'b', 'c'].map(n => ({ title: n, url: `https://${n}.test/`, content: 'x', published_date: fresh })) }) } } as any
+    assert.ok((await searchAll(tv, ['gold'], 'k', [])).includes(`[تاريخ: ${fresh}]`)); assert.deepEqual([sent.length, sent[0].time_range, sent[0].include_published_date], [1, 'year', true])
+    ok('newest results come first with their dates, and old ones are never passed off as new')
+  }
+  { const n = hits.length, r = await searchAll(p, ['خبر', 'news', 'خبر'], undefined, []); assert.equal(hits.slice(n).filter(h => h.includes('bing.com/search')).length, 4); assert.equal(r.match(/https:\/\/n\.test\S*/g)!.length, new Set(r.match(/https:\/\/n\.test\S*/g)).size); ok('one search asks in several wordings and lists each page once') }
   const G = [{ name: 'Gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', api_key: 'k', model: 'x', models: ['gemini-3.8-flash', 'gemini-2.5-flash'] }], Q = [{ name: 'Groq', base_url: 'https://api.groq.com/openai/v1', api_key: 'k', model: 'x' }]
   const db = { one: async (_: string, name: string) => (name === 'v.mp4' ? { data: mp4 } : null) } as any, x = { p, db, providers: G, seen: ['https://youtu.be/dQw4w9WgXcQ https://c.test/a.mp4 https://www.tiktok.com/@a/video/1'], mediaMax: 1000 }
   assert.equal(await watchVideo(x, 'https://youtu.be/dQw4w9WgXcQ', 'لخص', 20, 40), 'SUMMARY'); assert.ok(hits.at(-1)!.includes('"start_offset":"1200s"') && hits.at(-1)!.includes('watch?v=dQw4w9WgXcQ')); assert.ok(!hits.join().includes('key='))
@@ -653,6 +678,11 @@ const c1 = await chatWait(m1); assert.match(c1.result, /RESULT true/); assert.eq
 await api('POST', `/chats/${ch}`, { id: m2, text: 'and then?' }); assert.equal((await chatWait(m2)).result, 'heard research first|and then?'); assert.ok(llm.at(-1)!.some(x => x.role === 'assistant' && String(x.content).includes('report.md')))
 await api('POST', `/chats/${ch}`, { id: m3, text: 'open the link' }); assert.ok(!(await chatWait(m3)).result.includes('افتح فقط')) // a link read earlier in the same chat may be opened
 assert.equal((await api('GET', '/tasks')).length, tasksBefore); assert.equal((await api('GET', '/chats'))[0].last, 'open the link'); await refused(api('POST', `/chats/${ch}`, { id: id(), text: 'x', role: 'admin' }), 400); assert.ok(String(llm.at(-1)![0].content).length < 2000); assert.deepEqual(await api('GET', `/chats/${ch}/live`), { id: null, text: '', work: null })
+{
+  const c = id(), say = async (text: string) => { const m = id(); await api('POST', `/chats/${c}`, { id: m, text }); return until(`chat ${text}`, async () => { const z = (await api('GET', `/chats/${c}`)).messages.find((y: any) => y.id === m); return ['done', 'failed'].includes(z?.status) && z }) }
+  const a = await say('latest goldx price'); assert.equal(a.result, 'GOLD true'); assert.equal(a.steps.filter((s: any) => s.name === 'web_search').length, 1); assert.match((await say('latest stubborn price')).result, /1000\n\n\(الرد ده من غير بحث على النت/); await api('DELETE', `/chats/${c}`)
+  ok('a question about what changes is never answered from old memory as if it were new')
+}
 {
   // The answer is held against the request once, and what was missing is done before it is sent.
   const t = id(); checks.length = 0; await api('POST', '/tasks', { id: t, prompt: 'قارن halfdone في جدول', telegram: false }); const d = await wait(t, 'done')

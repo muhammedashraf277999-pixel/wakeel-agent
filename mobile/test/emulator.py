@@ -1,5 +1,6 @@
 """Drives the release build on an emulator: account, local model, a task, sleep, swipe away, reboot. Needs root adb."""
-import json, re, subprocess, sys, threading, time
+import io, json, re, subprocess, sys, threading, time, zipfile
+import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP = 'app.wakeel.mobile'
@@ -20,7 +21,8 @@ def control(req):
         done = [x['content'] for x in m if x['role'] == 'tool']; native[:] = done
         steps = [('device_health', {}), ('run_code', {'code': "let net='open';try{await fetch('http://127.0.0.1:3001/v1/models')}catch{net='shut'};return 6*7+' '+net+' '+typeof window"}), ('run_code', {'code': 'while(true){}'}),
           ('make_document', {'name': 'report.pdf', 'content': '# تقرير المبيعات\n\nالمبيعات زادت **20%** عن الشهر اللي فات.\n\n| الصنف | الكمية |\n|---|---|\n' + ''.join(f'| صنف {i} | {i * 10} |\n' for i in range(1, 60)) + '\nKilimanjaro budget 777'}), ('make_document', {'name': 'report.docx', 'content': '# Report\n\nDone'}),
-          ('search_files', {'query': 'Kilimanjaro budget'}), ('write_file', {'name': 'sales.csv', 'content': 'city,amount\nCairo,10\nGiza,5\nCairo,7\n'}), ('analyze_table', {'file': 'sales.csv', 'group_by': 'city', 'value': 'amount', 'chart': 'bar'})]
+          ('search_files', {'query': 'Kilimanjaro budget'}), ('write_file', {'name': 'sales.csv', 'content': 'city,amount\nCairo,10\nGiza,5\nCairo,7\n'}), ('analyze_table', {'file': 'sales.csv', 'group_by': 'city', 'value': 'amount', 'chart': 'bar'}),
+          ('make_document', {'name': 'offer.xlsx', 'sheets': [{'name': 'عرض', 'rows': [['الصنف', 'السعر'], ['ساعة', 250], ['شنطة', 400], ['الإجمالي', '=SUM(B2:B3)']]}]}), ('make_document', {'name': 'offer.pptx', 'content': '# عرض المشروع\n\n## الفكرة\n- متجر ساعات\n- توصيل سريع'})]
         if len(done) == len(steps): return {'role': 'assistant', 'content': 'TOOLSDONE'}
         name, args = steps[len(done)]
         return {'role': 'assistant', 'content': None, 'tool_calls': [{'id': f'n{len(done)}', 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(args)}}]}
@@ -167,7 +169,15 @@ tap('الأقسام'); time.sleep(1); shot('tools'); tool('ملفاتي'); tap('
 open('shot-report.pdf', 'wb').write(pdf)
 if b'/ToUnicode' not in pdf: fail('the PDF is a picture, its words cannot be searched')
 if not pdf.startswith(b'%PDF'): fail('the PDF did not come out')
-print('ok  PDF made on the phone', len(pdf)); adb('shell', 'input', 'keyevent', '4'); time.sleep(2); adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
+print('ok  PDF made on the phone', len(pdf)); adb('shell', 'input', 'keyevent', '4'); time.sleep(2)
+for name, inside, word in [('offer.xlsx', 'xl/worksheets/sheet1.xml', '<f'), ('offer.pptx', 'ppt/slides/slide1.xml', 'عرض المشروع')]:
+    tap(name, scroll=True); time.sleep(4); made = adb('exec-out', f'cat /data/data/{APP}/cache/shared/{name}', raw=True)
+    try:
+        z = zipfile.ZipFile(io.BytesIO(made)); bad = z.testzip(); [ET.fromstring(z.read(n)) for n in z.namelist() if n.endswith(('.xml', '.rels'))]
+        if bad or word not in z.read(inside).decode(): fail(f'{name} came out wrong')
+    except (zipfile.BadZipFile, KeyError, ET.ParseError) as x: fail(f'{name} does not open: {x}')
+    print('ok ', name, 'made on the phone', len(made)); adb('shell', 'input', 'keyevent', '4'); time.sleep(2)
+adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
 tap('المواعيد'); shot('events'); find('موعد جديد', scroll=True); tap('الإعدادات'); time.sleep(2); shot('settings')
 if 'app.wakeel.core.Widget' not in adb('shell', 'dumpsys', 'appwidget'): fail('the home screen widget is not offered')
 print('ok  home screen widget is offered')

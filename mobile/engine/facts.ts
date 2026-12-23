@@ -1,3 +1,4 @@
+import { stampOf, unstamped } from './fresh'
 import { openStories, type Story } from './news'
 import type { Provider } from './net'
 import type { Platform } from './platform'
@@ -29,12 +30,12 @@ export async function checkFacts(p: Platform, claims: Claim[], tavily: string | 
     keep(found)
     for (const block of found.split('\n\n')) {
       const m = block.match(/^(.+)\n(https?:\/\/\S+)\n?([\s\S]*)$/m), host = m && m[2].match(/^https?:\/\/(?:www\.)?([^/?#:]+)/)?.[1]
-      if (m && host && !hosts.has(host) && list.length < 6) { hosts.add(host); list.push({ title: m[1], url: m[2], note: m[3], at: 0, from: host }) }
+      if (m && host && !hosts.has(host) && list.length < 6) { hosts.add(host); list.push({ title: m[1], url: m[2], note: unstamped(m[3]), at: 0, from: host }) }
     }
     const yes: { from: string; url: string; text: string }[] = [], other: typeof yes = []
     for (const s of await openStories(p, list)) {
-      const hit = forms.map(f => says(f, `${s.title}\n${s.note}\n${s.body ?? ''}`)).sort((a, b) => Number(b?.ok ?? 0) - Number(a?.ok ?? 0) || Number(!!b) - Number(!!a))[0]
-      if (hit && !(hit.ok && yes.some(y => copy(y.text, hit.text)))) (hit.ok ? yes : other).push({ from: s.from, url: s.url, text: hit.text })
+      const hit = forms.map(f => says(f, `${s.title}\n${s.note}\n${unstamped(s.body ?? '')}`)).sort((a, b) => Number(b?.ok ?? 0) - Number(a?.ok ?? 0) || Number(!!b) - Number(!!a))[0]
+      if (hit && !(hit.ok && yes.some(y => copy(y.text, hit.text)))) (hit.ok ? yes : other).push({ from: s.from, url: `${s.url} ${stampOf(s.body ?? '')}`.trim(), text: hit.text })
     }
     // Forums and personal pages repeat each other, so alone they confirm nothing.
     yes.sort((a, b) => trust(b.url) - trust(a.url)); const firm = yes.filter(y => trust(y.url) > 0)
