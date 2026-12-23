@@ -48,7 +48,7 @@ import { forgetPages, passages, readWide, wideText } from './wide'
 import { helperTools, toolset, type AllowedApp, type Installed, type RunCtx, type Tool } from './tools'
 
 type Step = { id: string; seq: number; kind: 'model' | 'tool'; status: string; input: string | null; output: string | null }
-type Session = { me: Opened; db: Db; live: boolean; busy: Set<string>; /** Answers being written now, by task. */ saying: Map<string, string>; /** How far each running task is. */ work: Map<string, Work>; /** Requests that were said, not typed. */ spoken: Set<string>; sync: ReturnType<typeof syncer>; studying?: boolean; /** The chat on screen, which needs no notification. */ reading?: { id: string; at: number } }
+type Session = { me: Opened; db: Db; live: boolean; busy: Set<string>; /** Answers being written now, by task. */ saying: Map<string, string>; /** How far each running task is. */ work: Map<string, Work>; /** Requests that were said, not typed. */ spoken: Set<string>; /** Requests that a screen wrote from its own form, which has asked already. */ formed: Set<string>; sync: ReturnType<typeof syncer>; studying?: boolean; /** The chat on screen, which needs no notification. */ reading?: { id: string; at: number } }
 const SAME = 'مفيش جديد من آخر مرة', SAME_MARK = 'NO_CHANGE', ASK = '❓'
 /** Steps that wait for words, not for a yes. */
 const ASKS = new Set(['ask_user', PLAN])
@@ -85,7 +85,7 @@ const site = z.string().trim().max(500).transform(s => (/^https?:\/\//i.test(s) 
 const clockText = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/), topicBody = z.object({ topic: z.string().trim().min(2).max(200), sites: z.array(site).max(15).default([]), only: z.boolean().default(false) }).strict()
 const digestBody = topicBody.extend({ time: clockText, alert: z.boolean().default(false) }).strict()
 const id36 = z.string().regex(/^[0-9a-f-]{36}$/)
-const talk = z.object({ id: id36, text: z.string().trim().min(1).max(20_000), title: z.string().trim().min(1).max(200).optional(), agentId: id36.optional(), images: z.array(id36).max(5).optional(), /** Said, not typed. */ spoken: z.boolean().optional(), /** Standing instructions, set with the first message. */ brief: z.string().trim().max(3000).optional(), space: id36.optional() }).strict()
+const talk = z.object({ id: id36, text: z.string().trim().min(1).max(20_000), title: z.string().trim().min(1).max(200).optional(), agentId: id36.optional(), images: z.array(id36).max(5).optional(), /** Said, not typed. */ spoken: z.boolean().optional(), /** The person's own words. Without it a screen wrote them from its form. */ typed: z.boolean().optional(), /** Standing instructions, set with the first message. */ brief: z.string().trim().max(3000).optional(), space: id36.optional() }).strict()
 // Copied keys bring spaces, line ends, quotes and hidden direction marks with them.
 const keyText = z.string().max(1000).transform(s => s.replace(/[^\x21-\x7e]/g, '').replace(/^["'`]+|["'`,;]+$/g, '').replace(/^Bearer/i, '')).pipe(z.string().max(500)).optional()
 const address = z.string().max(600).transform(tidyAddress).pipe(z.string().max(300)).refine(u => isAllowedProvider(u) && URL.canParse(u), 'https')
@@ -134,7 +134,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     if (how !== 'restore') await audit(db, how)
     p.phone?.allow((await appsOf(db)).map(a => a.id))
     router.load(await setting(db, 'lanes'))
-    const mine: Session = s = { me, db, live: true, busy: new Set(), saying: new Map(), work: new Map(), spoken: new Set(), sync: syncer(p, db, uid, (a, d) => audit(db, a, d ?? null)) }
+    const mine: Session = s = { me, db, live: true, busy: new Set(), saying: new Map(), work: new Map(), spoken: new Set(), formed: new Set(), sync: syncer(p, db, uid, (a, d) => audit(db, a, d ?? null)) }
     loop(mine, opt.tick ?? 1000, () => work(mine)); loop(mine, opt.tick ?? 1000, () => deliver(mine)); loop(mine, 50, () => poll(mine)); loop(mine, opt.tick ?? 5000, () => remind(mine)); loop(mine, opt.tick ?? 60_000, () => watchNews(mine)); loop(mine, opt.tick ?? 3000, () => mine.sync.tick()); loop(mine, opt.tick ?? 3000, () => drive(mine))
     return { id: me.id, name: me.name }
   }
@@ -526,7 +526,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         return await finish('done', [got1.map(z => `- **${z.x.topic}**: ${z.stories.length ? `${z.stories.length} جديد` : 'مفيش جديد'}`).join('\n'), ...got1.map(z => [`# ${z.x.topic}`, parts(z.x.id) || 'مفيش جديد النهارده في المصادر اللي بتابعها.', silent(z.missing)].filter(Boolean).join('\n\n')), foot].filter(Boolean).join('\n\n'))
       }
       // A big task starts with two or three questions and a plan the person can change. Spoken ones start at once, since nobody is looking.
-      if (got.manner.plan && !steps.length && !small && !t.cron && !t.by_run && !t.item && !t.watch && !t.after && !got.course && !x.spoken.has(taskId) && isBig(mended)) {
+      if (got.manner.plan && !steps.length && !small && !t.cron && !t.by_run && !t.item && !t.watch && !t.after && !got.course && !x.spoken.has(taskId) && !x.formed.has(taskId) && isBig(mended)) {
         w.label = 'بيجهز الخطة'
         const plan = await router.chat(got.providers, 'fast', lane, [{ role: 'system', content: `${PLAN_FIRST}\nToday: ${nowText()}` }, { role: 'user', content: [got.memories.length ? `<known>\n${got.memories.map(m => `- ${m.body}`).join('\n').slice(0, 3000)}\n</known>` : '', got.past.length ? `<earlier>\n${got.past.slice(-4).map(m => cut(String(m.content), 700)).join('\n')}\n</earlier>` : '', `<request>\n${cut(t.prompt, 6000)}\n</request>`].filter(Boolean).join('\n') }], []).then(r => planFrom(String(r.message.content ?? '')), e => { if (e instanceof NetworkError || e instanceof QuotaError) throw e; return null })
         if (plan) steps = await save(async q => { await q.run("insert into step (id, run_id, seq, kind, input, status) values (?,?,0,'tool',?,'waiting_approval')", uid(), run.id, JSON.stringify({ callId: PLAN, name: PLAN, args: JSON.stringify(plan), title: 'الخطة' })); return load(q) })
@@ -984,7 +984,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         const last = await q.one<{ agent_id: string }>('select agent_id from task where chat_id = ? order by created_at desc, id desc limit 1', m[1])
         return createTask(q, { id: b.id, prompt: b.text, agentId: b.agentId ?? last?.agent_id, images: b.images, telegram: false }, null, m[1])
       })
-      if (b.spoken) x.spoken.add(b.id)
+      if (b.spoken) x.spoken.add(b.id); else if (!b.typed) x.formed.add(b.id)
       work(x).catch(() => {})
       return r
     })],

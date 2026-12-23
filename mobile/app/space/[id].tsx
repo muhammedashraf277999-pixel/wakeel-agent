@@ -15,7 +15,7 @@ export default function SpaceScreen() {
   const act = (k: string, fn: () => Promise<unknown>) => async () => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   if (!d) return <Screen back title={t('المساحة', 'Space')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton />}</Screen>
   const start = act('go', async () => {
-    if (!goal) await startChat(`${text.trim()}${asFile(kind)}`, text.trim().split('\n')[0], { space: id })
+    if (!goal) await startChat(`${text.trim()}${asFile(kind)}`, text.trim().split('\n')[0], { space: id, typed: true })
     else { const p = uuidv7(); await api('POST', '/projects', { id: p, goal: text.trim(), auto: true, space: id }); router.push(`/project/${p}`) }
     setText('')
   })

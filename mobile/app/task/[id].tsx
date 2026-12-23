@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Alert, Platform, Pressable, Share } from 'react-native'
 import { Badge, Button, Card, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
-import { Asks, pretty } from '../../components/asks'
+import { Asks, asksWords, pretty, question } from '../../components/asks'
 import { Picture } from '../../components/picture'
 import { Progress, type Work } from '../../components/progress'
 import { Trouble, Waiting } from '../../components/trouble'
@@ -75,7 +75,7 @@ export default function TaskScreen() {
     {d.steps.some(s => s.kind === 'tool') ? <><T w={700}>{t('خطوات التنفيذ', 'Steps')}</T>
       {d.steps.filter(s => s.kind === 'tool').map(s => <Pressable key={s.id} accessibilityRole="button" accessibilityState={{ expanded: open === s.id }} onPress={() => setOpen(open === s.id ? '' : s.id)} style={{ borderStartWidth: 2, borderColor: s.status === 'failed' ? c.bad : c.accent, paddingStart: 12, paddingVertical: 6 }}>
         <T w={500} size={14}>{s.title}{s.status === 'done' ? '' : ` · ${s.status === 'rejected' ? t('رفضتها', 'Refused') : s.status === 'failed' ? t('لم تنجح', 'Did not work') : statusText(s.status)}`}</T>
-        <T size={13} dim lines={open === s.id ? undefined : 1}>{pretty(s.args)}</T>
+        <T size={13} dim lines={open === s.id ? undefined : 1}>{asksWords(s.name) ? question(s.args) : pretty(s.args)}</T>
         {open !== s.id && s.status === 'failed' && s.output ? <T size={13} color={c.bad} lines={2}>{s.output.replace(/^خطأ: /, '')}</T> : null}
         {open === s.id && s.output ? <T size={13} dim selectable>{s.output}</T> : null}
       </Pressable>)}</> : null}

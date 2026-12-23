@@ -10,7 +10,7 @@ import { sections } from '../../lib/tools'
 export default function SectionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>(), s = sections().find(x => x.id === id), [pick, setPick] = useState(0), [text, setText] = useState(''), [kind, setKind] = useState<Kind>(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   if (!s) return <Redirect href="/tools" />
-  const start = s.starts[pick], go = async () => { setBusy(true); setError(''); try { await startChat(`${start.want}\n\n${text.trim()}${asFile(kind)}`, `${start.label}: ${text.trim()}`); setText('') } catch (e) { setError((e as Error).message) } setBusy(false) }
+  const start = s.starts[pick], go = async () => { setBusy(true); setError(''); try { await startChat(`${start.want}\n\n${text.trim()}${asFile(kind)}`, `${start.label}: ${text.trim()}`, { typed: true }); setText('') } catch (e) { setError((e as Error).message) } setBusy(false) }
   return <Screen back title={s.title}>
     <T dim>{s.about}</T>
     <Card style={{ gap: 12 }}><Chips value={pick} onChange={setPick} items={s.starts.map((x, v) => ({ v, label: x.label }))} />

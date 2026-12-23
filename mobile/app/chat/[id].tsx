@@ -37,7 +37,7 @@ export default function Chat() {
   const fresh = () => client.invalidateQueries()
   const can = !busy && !live && !!(text.trim() || images.length)
   const send = () => can && act(async () => {
-    await api('POST', `/chats/${id}`, { id: next, text: text.trim() || t('اشرح اللي في الصورة', 'Explain this picture'), ...(images.length ? { images } : {}), ...(agent && !list.length ? { agentId: agent } : {}) })
+    await api('POST', `/chats/${id}`, { id: next, typed: true, text: text.trim() || t('اشرح اللي في الصورة', 'Explain this picture'), ...(images.length ? { images } : {}), ...(agent && !list.length ? { agentId: agent } : {}) })
     setText(''); setImages([]); setNext(uuidv7()); await fresh()
   })
   const stop = live?.steps.find(s => s.status === 'waiting_approval')
