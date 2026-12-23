@@ -8,6 +8,7 @@ import { Picture } from '../../components/picture'
 import { Progress, type Work } from '../../components/progress'
 import { Trouble, Waiting } from '../../components/trouble'
 import { Rich } from '../../components/rich'
+import { SaveAs } from '../../components/saveas'
 import { Wrong } from '../../components/wrong'
 import { Speak } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
@@ -49,6 +50,7 @@ export default function TaskScreen() {
       <Rich text={last.result} />
       <Row><Speak text={last.result} /><Button style={{ flex: 1 }} kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => Share.share({ message: last.result! }).catch(() => {})} /></Row>
     </Card> : last && ['failed', 'cancelled'].includes(last.status) && !active ? <Trouble task={id} error={last.error} stopped={last.status === 'cancelled'} /> : null}
+    {last?.result && !active ? <SaveAs title={d.title} text={last.result} /> : null}
     {last?.result && !active ? <Wrong task={id} digest={!!d.digest} onDone={() => client.invalidateQueries()} /> : null}
     <Waiting status={d.status} />
     {d.status === 'running' && d.work ? <Card><Progress work={d.work} /></Card> : null}

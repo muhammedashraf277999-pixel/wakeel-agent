@@ -1,3 +1,4 @@
+import { sheetsFrom } from '../../mobile/engine/office'
 import { scores, TESTS } from '../../mobile/engine/quality'
 import { trust } from '../../mobile/engine/trust'
 import { hearGemini, sayGemini } from '../../mobile/engine/voice'
@@ -569,6 +570,10 @@ await api('PATCH', `/tasks/${dg}`, { action: 'run' }); await until('second editi
   assert.ok(await ok2('code', '```js\nconst total = l => l.reduce((s, x) => s + x.price * x.qty * (1 - (x.off || 0) / 100), 0)\n```') && !await ok2('code', '```js\nfunction total(l){return 0}\n```')); assert.ok(await ok2('tool', '', [{ function: { name: 'add_event', arguments: '{"title":"أكلم أحمد","at":"2027-03-05 09:30"}' } }]) && !await ok2('tool', 'حاضر'))
   const k = (await api('GET', '/quality')).keys[0], m1 = await api('POST', '/quality', { provider: k.id, model: k.models[0], test: 'sum' }); assert.equal(m1.ok, false); assert.ok(Object.values((await api('GET', '/quality')).marks as any).some((z: any) => z.tests.sum)); await refused(api('POST', '/quality', { provider: k.id, model: 'nope', test: 'sum' }), 404)
   assert.deepEqual(scores({ sum: { ok: true, ms: 1, said: '' }, tool: { ok: false, ms: 1, said: '' }, code: { ok: true, ms: 1, said: '' } }), { chat: 0.5, fast: 0.5, code: 1 }); ok('the quality test marks everyday requests by fixed rules')
+  // A written answer becomes a workbook: a sheet for each table, or its lines under their headings.
+  assert.deepEqual(sheetsFrom('# المقارنة\n\n## الأسعار\n\n| الموديل | السعر |\n|---|---|\n| **أ** | 12,500 |\n| ب | ٩٠٠ |\n\n## الأسعار\n\n| س | ص |\n|---|---|\n| 1 | نص |'), [{ name: 'الأسعار', rows: [['الموديل', 'السعر'], ['أ', 12500], ['ب', 900]] }, { name: 'الأسعار 2', rows: [['س', 'ص'], [1, 'نص']] }])
+  assert.deepEqual(sheetsFrom('## الخلاصة\nابدأ **دلوقتي**\n- نقطة'), [{ name: 'النتيجة', rows: [['القسم', 'المحتوى'], ['الخلاصة', 'ابدأ دلوقتي'], ['الخلاصة', 'نقطة']] }])
+  for (const k of ['docx', 'pptx', 'xlsx']) assert.equal((await api('POST', '/do', { tool: 'make_document', args: { name: `نتيجة.${k}`, content: '# عنوان\n\n- نقطة', plain: true } })).files[0].name, `نتيجة.${k}`); ok('any result is saved as Word, PowerPoint or Excel with no model')
   // "This is not right" keeps the reason and does the work again, in the same chat.
   const c = id(), a = id(), b = id(), mem = id(); await api('POST', `/chats/${c}`, { id: a, text: 'اكتب بوست' }); await wait(a, 'done'); const r = await api('POST', `/tasks/${a}/wrong`, { id: b, memory: mem, why: 'طويلة' }); assert.deepEqual(r, { id: b, chat: c }); await wait(b, 'done'); assert.match(JSON.stringify(llm.at(-1)), /مش مظبوطة: طويلة/); assert.ok((await api('GET', '/memories')).some((z: any) => z.id === mem && z.text.includes('طويلة'))); assert.equal((await api('POST', `/tasks/${a}/wrong`, { id: b, memory: mem, why: 'طويلة' })).chat, null); await api('DELETE', `/memories/${mem}`)
   assert.deepEqual(['https://www.mohp.gov.eg/x', 'https://www.bbc.com/a', 'https://shop.test', 'https://www.reddit.com/r/x', 'https://notreuters.com', 'https://cu.edu.eg'].map(trust), [3, 2, 1, 0, 1, 3]); ok('a wrong result is said once, remembered and done again, and sources are ranked')

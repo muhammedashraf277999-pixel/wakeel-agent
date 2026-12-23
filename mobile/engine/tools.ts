@@ -5,7 +5,7 @@ import type { Db } from './db'
 import { calendarBetween, entryText } from './calendar'
 import { change, diff, inside, isText, listFolder, logReport, type Root } from './folder'
 import { draftMail, EMAIL, readMail, searchMail, sendMail, type Account } from './mail'
-import { docx, officeText, pdfPage, picture, picturesIn, pptx, structure, tableOf, xlsx, type Pics, type Sheet } from './office'
+import { docx, officeText, pdfPage, picture, picturesIn, pptx, structure, tableOf, sheetsFrom, xlsx, type Pics, type Sheet } from './office'
 import { themeOf, THEMES } from './themes'
 import { sealedRun, SEALED } from './page'
 import { gadget, runGadget, saveGadget, type Gadget } from './gadget'
@@ -141,7 +141,7 @@ builtin.push(
     const pics: Pics = new Map(); if (ext !== 'xlsx') for (const n of picturesIn(md()).slice(0, 30)) { const f = await x.db.one<{ data: Uint8Array }>('select data from file where name = ? order by created_at desc limit 1', n), z = f && picture(f.data); if (!z) throw new Error(f ? `الصورة ${n} نوعها مش مناسب للمستندات، استخدم PNG أو JPG` : `مفيش صورة اسمها ${n}. اعملها الأول أو شيل سطرها`); pics.set(n, z) }
     let data: Uint8Array
     if (ext === 'xlsx') {
-      const sheets = typeof a.table === 'string' ? [{ name: name.replace(/\.xlsx$/i, ''), rows: tableOf(str(a, 'table', 500_000)) }] : (Array.isArray(a.sheets) ? a.sheets as Sheet[] : []).filter(s => Array.isArray(s?.rows) && s.rows.length)
+      const sheets = a.plain && typeof a.content === 'string' ? sheetsFrom(md()) : typeof a.table === 'string' ? [{ name: name.replace(/\.xlsx$/i, ''), rows: tableOf(str(a, 'table', 500_000)) }] : (Array.isArray(a.sheets) ? a.sheets as Sheet[] : []).filter(s => Array.isArray(s?.rows) && s.rows.length)
       if (!sheets.length || sheets.length > 50 || sheets.some(s => s.rows.length > 20_000 || s.rows.some(r => !Array.isArray(r) || r.length > 200))) throw new Error('اكتب sheets وفيها rows')
       data = xlsx(sheets, theme)
     } else if (ext === 'docx') data = docx(md(), theme, pics); else if (ext === 'pptx') data = pptx(md(), theme, pics)
