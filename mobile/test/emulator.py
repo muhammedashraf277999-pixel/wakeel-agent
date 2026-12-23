@@ -86,14 +86,15 @@ def tool(name): tap('الأدوات'); adb('shell', 'input', 'swipe', '540', '90
 def service(): return 'AgentService' in adb('shell', 'dumpsys', 'activity', 'services', APP)
 def schedule(text, minutes):
     """Writes a one-time task a few minutes ahead through the form."""
-    at = time.localtime(int(adb('shell', 'date', '+%s').strip()) + minutes * 60)
-    zone = adb('shell', 'date', '-d', f'@{int(time.mktime(at))}', '+%H:%M').strip()
     tap('مهمة جديدة'); type_in('عايز الوكيل يعمل إيه؟', text); tap('مرة واحدة'); tap('النهارده'); adb('shell', 'input', 'swipe', '540', '1500', '540', '500', '400'); time.sleep(1.5)
     x1, y1, x2, y2 = next(map(int, n[3:]) for n in nodes() if n[2].startswith('الساعة '))
     adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(3); shot('time')
     keys = [n for n in nodes() if 'text input' in n[2].lower()]
     if not keys: fail('the clock did not open')
     x1, y1, x2, y2 = map(int, keys[0][3:]); adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(2)
+    # Read the clock only now: filling the form on a slow emulator can take a minute.
+    at = time.localtime(int(adb('shell', 'date', '+%s').strip()) + minutes * 60)
+    zone = adb('shell', 'date', '-d', f'@{int(time.mktime(at))}', '+%H:%M').strip()
     for n in range(2):
         x1, y1, x2, y2 = map(int, [e for e in nodes() if 'EditText' in e[1]][n][3:]); adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(1)
         adb('shell', 'input', 'keyevent', '123', '67', '67', '67'); adb('shell', 'input', 'text', zone.split(':')[n]); time.sleep(1)
