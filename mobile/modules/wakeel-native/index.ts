@@ -54,7 +54,7 @@ export default requireNativeModule<{
   /** The phone's own clock. Null when closed without choosing. */
   pickTime(hour: number, minute: number): Promise<string | null>
   hideScreen(on: boolean): Promise<void>
-  stayAwake(on: boolean): Promise<void>
+  stayAwake?(on: boolean): Promise<void>
   notify(title: string, text: string): void
   setBackground(on: boolean): void
   unrestricted(): boolean
