@@ -198,7 +198,7 @@ export async function writeFilm(ask: (m: { role: 'system' | 'user'; content: str
   return filmFrom(raw, { shape: w.shape, voice: { by: 'egypt', man: w.man }, sources: sources.slice(0, 12) }, uid)
 }
 /** What the person is told about a finished film. */
-export const told = (f: Film, r: { name: string; seconds: number; credits: string[] }) => [`الفيديو جاهز: ${r.name} (${Math.round(r.seconds)} ثانية، ${f.scenes.length} مشاهد).`, 'لو كلمة اتنطقت غلط أو مشهد مش عاجبك، افتحه من الاستوديو وعدّله: اللي اتغير بس هو اللي بيتعمل تاني.',
+export const told = (f: Film, r: { name: string; seconds: number; credits: string[] }) => [`الفيديو جاهز: ${r.name} (${Math.round(r.seconds)} ثانية).`, 'لو كلمة اتنطقت غلط أو مشهد مش عاجبك، افتحه من الاستوديو وعدّله: اللي اتغير بس هو اللي بيتعمل تاني.',
   r.credits.length ? `اللقطات الحقيقية من [Pexels](https://www.pexels.com):\n${r.credits.map(c => `- ${c}`).join('\n')}` : '', f.sources.length ? `مصادر المعلومات:\n${f.sources.map(u => `- ${u}`).join('\n')}` : '',
   f.voice.by === 'none' && f.scenes.every(s => s.kind === 'real' || s.kind === 'mine') ? '' : 'لو هتنشره: يوتيوب وفيسبوك وتيك توك ممكن يطلبوا تعلّم إنه فيه محتوى متولد بالذكاء الاصطناعي.'].filter(Boolean).join('\n\n')
 /** What a model wrote, made whole: anything missing or odd gets its usual value. */

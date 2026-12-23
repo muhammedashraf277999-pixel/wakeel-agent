@@ -12,6 +12,7 @@ import { openFile, pickBytes } from '../../lib/transfer'
 import type { Films } from '../studio'
 
 type Got = { film: Film; own: string[]; task: { id: string; status: string } | null; file: { id: string; name: string } | null }
+const count = (n: number) => (n === 1 ? 'مشهد واحد' : n === 2 ? 'مشهدين' : n < 11 ? `${n} مشاهد` : `${n} مشهد`)
 const BUSY = ['queued', 'running', 'waiting_network', 'waiting_quota', 'waiting_phone', 'waiting_approval'], TOPS = ['#2F6FDE', '#0E7A5F', '#C2491D', '#6B4FC8', '#C23B6B', '#F2F2EE', '#23262B']
 /** The storyboard: every scene can be seen and changed before the film is made, and after. */
 export default function FilmScreen() {
@@ -49,7 +50,7 @@ export default function FilmScreen() {
       <T size={13} dim>{t('كلمة اتنطقت غلط؟ افتح مشهدها تحت، وبعدها "الصوت والنطق". لو هتنشره، المنصة ممكن تطلب تعلّم إن فيه محتوى متولد بالذكاء الاصطناعي.', 'A word said wrong? Open its scene below, then "Voice and pronunciation". If you publish it, the platform may ask you to say it has AI content.')}</T></Card> : null}
     {real ? <Note text={t('فيه مشاهد حقيقية ومفيش مفتاح Pexels. ضيفه من شاشة الاستوديو، أو غيّر نوع المشهد.', 'Some scenes are real clips and there is no Pexels key. Add it on the studio screen, or change the kind of scene.')} /> : null}
     {about && !about.egypt && f.voice.by === 'egypt' ? <Note text={t('الصوت المصري بيطلع من مفتاح Gemini المجاني. ضيفه من الإعدادات، أو اختار صوت الجهاز تحت.', 'The Egyptian voice comes from a free Gemini key. Add it in Settings, or choose the device voice below.')} /> : null}
-    <T w={700}>{t(`${f.scenes.length} مشاهد، حوالي ${seconds(f)} ثانية`, `${f.scenes.length} scenes, about ${seconds(f)} seconds`)}</T>
+    <T w={700}>{t(`${count(f.scenes.length)}، حوالي ${seconds(f)} ثانية`, `${f.scenes.length} scenes, about ${seconds(f)} seconds`)}</T>
     {f.scenes.map((s, n) => <SceneCard key={s.id} film={f} id={id} s={s} n={n + 1} own={!!q.data?.own.includes(s.id)} image={seen[s.id]?.uri} looking={looking === s.id} onLook={() => { if (!looking) { setError(''); look(s).catch(e => setError(e.message)) } }} set={p => set(n, p)} flush={flush} onOwn={() => { q.refetch() }}
       onMove={by => change(o => { const l = [...o.scenes]; const [x] = l.splice(n, 1); l.splice(n + by, 0, x); return { ...o, scenes: l } })} onRemove={() => change(o => ({ ...o, scenes: o.scenes.filter(x => x.id !== s.id) }))} onAdd={() => change(o => ({ ...o, scenes: [...o.scenes.slice(0, n + 1), { ...s, id: uuidv7(), say: '', title: '', clip: null, file: null }, ...o.scenes.slice(n + 1)] }))} />)}
     <T w={500} size={14}>{t('الصوت', 'Voice')}</T><Chips value={f.voice.by} onChange={by => change(o => ({ ...o, voice: { ...o.voice, by } }))} items={[{ v: 'egypt', label: t('مصري طبيعي', 'Natural Egyptian') }, { v: 'device', label: t('صوت الجهاز', 'Device voice') }, { v: 'none', label: t('من غير راوي', 'No narrator') }]} />
