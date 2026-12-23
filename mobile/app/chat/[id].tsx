@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, Share, TextInput, View } from 'react-native'
 import { Asks } from '../../components/asks'
 import { Picture } from '../../components/picture'
+import { Progress, type Work } from '../../components/progress'
 import { Trouble, Waiting } from '../../components/trouble'
 import { Rich } from '../../components/rich'
 import { Button, Card, Chips, Icon, Note, Press, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
@@ -18,9 +19,9 @@ const starts = (): [IconName, string][] => [['bulb-outline', t('اشرحلي ب�
 
 /** The answer while it is being written. */
 function Saying({ chat, id, onEnd, children }: { chat: string; id: string; onEnd: () => void; children: ReactNode }) {
-  const now = useApi<{ id: string | null; text: string }>(`/chats/${chat}/live`, 150).data, over = !!now && now.id !== id
+  const now = useApi<{ id: string | null; text: string; work: Work | null }>(`/chats/${chat}/live`, 150).data, over = !!now && now.id !== id
   useEffect(() => { if (over) onEnd() }, [over])
-  return now?.id === id && now.text ? <Rich text={now.text} /> : children
+  return now?.id !== id ? children : now.text ? <Rich text={now.text} /> : now.work ? <Progress work={now.work} /> : children
 }
 
 export default function Chat() {

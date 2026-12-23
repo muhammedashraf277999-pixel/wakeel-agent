@@ -1,0 +1,24 @@
+/** Tools that go with a request only when its words call for them, so each step sends less. `more_tools` opens the rest. */
+const GROUPS: [RegExp, string[]][] = [
+  [/موعد|مواعيد|ميعاد|فكرني|ذكرني|تذكير|تنبيه|تقويم|جدول|كل يوم|يومي|[اأ]سبوع|شهري|بكرة|بكره|النهارده|الساعة|رتب|خطة|تابع|متابعة|remind|calendar|schedule|appointment|every|daily|weekly|tomorrow|today|plan|follow/i, ['add_event', 'list_events', 'finish_event', 'plan_day', 'schedule_task', 'read_calendar', 'add_to_calendar', 'daily_news', 'make_flow']],
+  [/صرف|مصروف|مصاريف|دفعت|اشتريت|ميزانية|فلوس|spen[dt]|expense|budget|paid/i, ['add_expense', 'expense_report']],
+  [/ملف|فايل|مستند|عقد|ترجم|pdf|word|excel|وورد|[اإ]كسيل|[اإ]كسل|csv|شيت|بيانات|رسم بياني|حلل|دمج|قسم|صفح|قايمة|قائمة|file|document|translate|sheet|table|chart|merge|split|data|convert/i, ['list_files', 'search_files', 'translate_file', 'analyze_table', 'pdf_tools', 'write_file']],
+  [/كود|برمج|برنامج|تطبيق|موقع|سكريبت|دالة|خطأ|لعبة|html|css|code|program|app\b|script|function|bug|error|game|website|python|java|sql/i, ['write_project', 'run_code', 'write_file']],
+  [/فولدر|مجلد|لوج|folder|\blogs?\b/i, ['folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_save', 'folder_delete', 'analyze_log', 'write_file']],
+  [/[اإ]يميل|بريد|رسال|جيميل|رد على|ابعت|mail|inbox|reply|send/i, ['search_email', 'read_email', 'draft_email', 'send_email']],
+  [/اتعلم|علمني|كورس|درس|دروس|[اإ]شرح|ذاكر|مذاكرة|امتحان|اختبار|كروت|مادة|learn|course|lesson|study|exam|quiz|cards|teach/i, ['make_cards', 'set_lessons', 'make_quiz']],
+  [/صور|ارسم|رسم|رسمة|لوجو|شعار|بوستر|تصميم|صمم|غلاف|[اإ]علان|بوست|بانر|كارت|عرض|شرائح|picture|image|photo|draw|logo|poster|design|banner|cover|slide|presentation|powerpoint/i, ['make_image', 'make_design', 'make_chart']],
+  [/رسم بياني|بيان|شارت|تقرير|[اإ]حصا|نسب|مبيعات|أرقام|ارقام|عرض|شرائح|chart|graph|report|statistic|sales|figures|slide|presentation/i, ['make_chart', 'analyze_table']],
+  [/بحث|تقرير|دراسة|عميق|شامل|مصادر|قارن|research|report|study|sources|compare/i, ['deep_research']],
+  [/وكيل|وكلاء|فريق|agent|team/i, ['ask_team']],
+  [/احفظ|[اإ]نسى|انسي|قائمتي|مهمة ثابتة|save|forget/i, ['save_task', 'forget']],
+  [/[اأ]داة|[اأ]دوات|مهارة|tool|skill/i, ['find_tool', 'make_tool']],
+  [/الجهاز|البطارية|مساحة|الموبايل|device|battery|storage/i, ['device_health']],
+]
+const LATER = new Set(GROUPS.flatMap(g => g[1]))
+/** Whether a tool is offered now: always, unless it belongs to a group that nothing in the request points to. */
+export function offered(text: string, /** Ways of working, which name their tools. */ how = '') {
+  const on = new Set([...LATER].filter(n => how.includes(n)))
+  for (const n of GROUPS.filter(g => g[0].test(text)).flatMap(g => g[1])) on.add(n)
+  return (name: string) => !LATER.has(name) || on.has(name)
+}

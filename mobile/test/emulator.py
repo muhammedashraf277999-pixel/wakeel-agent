@@ -161,16 +161,19 @@ time.sleep(4); shot('synced'); adb('shell', 'input', 'keyevent', '4'); time.slee
 # The screens behind the hub.
 tap('الشات'); tap('اتعلم حاجة جديدة', scroll=True); tap('مدرس لغات', scroll=True); find('الموقف', scroll=True); shot('tutor'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('hub'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام'); find('مهمة جديدة'); print('ok  language tutor')
 def back(): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
-tap('الشات'); time.sleep(1); shot('home'); tap('بحث عميق', scroll=True); type_in('الموضوع', 'coffee'); shot('research'); tap('ابدأ البحث'); find('ANSWER', wait=60); back(); back(); print('ok  deep research starts')
+tap('الشات'); time.sleep(1); shot('home'); tap('ابحث في النت', scroll=True); type_in('الموضوع', 'coffee'); shot('research'); tap('ابدأ البحث'); find('ANSWER', wait=60); back(); back(); print('ok  deep research starts')
 tool('وكيل الشغل'); type_in('الوظيفة اللي عايزها', 'accountant'); find('اعمل سيرة ذاتية', scroll=True); shot('job'); back()
 tool('وكيل المحتوى'); type_in('الموضوع', 'offer'); shot('content'); back()
-tool('مهام متسلسلة'); tap('مقال كامل'); find('الخطوة 1'); shot('flow'); back(); tap('المهام'); print('ok  job, content and chain screens')
+tool('مهام متسلسلة'); tap('مقال كامل'); find('الخطوة 1'); shot('flow'); back(); tool('أدواتي الخاصة'); find('اعملها'); shot('gadgets'); back(); tap('المهام'); print('ok  job, content and chain screens')
 # No connection at all, and no model asked.
 adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable'); time.sleep(3); before = len(asked)
 tool('من غير إنترنت'); find('مفيش إنترنت دلوقتي', wait=40); shot('offline')
 tap('أدوات PDF', scroll=True); tap('صفحات معينة'); tap('report.pdf', scroll=True); type_in('الصفحات', '1'); tap('خد الصفحات دي'); find('افتح report-pages.pdf', scroll=True, wait=60); shot('pdf'); back()
 tap('تحليل جدول', scroll=True); tap('sales.csv', scroll=True); tap('احسب وارسم', wait=40); find('افتح chart.png', scroll=True, wait=60); shot('table'); back()
 tap('قوالب ملفات', scroll=True); tap('إيصال استلام'); type_in('المستلم', 'Mona'); type_in('استلم من', 'Ali'); type_in('المبلغ والعملة', '1500'); type_in('مقابل', 'rent'); tap('اعمل الملف'); find('افتح إيصال استلام.pdf', scroll=True, wait=60); shot('template'); back(); back()
+# The side menu, then a design from the person's own words.
+tap('الشات'); tap('القائمة'); find('اقفل القائمة'); shot('menu'); tap('اقفل القائمة'); tap('القائمة'); tap('اعمل ملف أو صورة'); tap('بوستر أو بوست'); type_in('كلامك أو الموضوع', 'Friday%scoffee%soffer'); tap('أزرق'); shot('make'); tap('نسّق كلامي')
+find('Friday coffee offer.png', scroll=True, wait=90); shot('design'); back(); print('ok  the side menu, and a design with no connection')
 if len(asked) != before: fail('a model was asked while offline')
 adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable'); time.sleep(8); all_tools(); type_in('دوّر على أداة', 'invoice'); find('قوالب ملفات')
 if any(n[0] == 'مدرس لغات' for n in nodes()): fail('the tool search did not narrow the list')

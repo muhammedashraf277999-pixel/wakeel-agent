@@ -9,7 +9,7 @@ export function kindOf(prompt: string): Kind {
   if (prompt.length > 500 || /\b(research|analy[sz]e|compare|report|plan|study|strategy)\b|ابحث|بحث|حلل|تحليل|قارن|مقارن|تقرير|خطة|دراسة|استراتيج|[اإ]شرح|فهمني|رشح|[اإ]قترح|[اأ]حسن|[اأ]فضل|الفرق|بالتفصيل|معلومات عن|\b(explain|recommend|best|difference)\b/i.test(prompt)) return 'deep'
   return 'fast'
 }
-const sees = /gemini|gpt-4o|gpt-4\.1|gpt-5|claude|llava|vision|-vl|pixtral|gemma-[3-9]|llama-4|scout|maverick|mistral-(small|medium)|omni/i
+const sees = /gemini|gpt-4o|gpt-4\.1|gpt-[5-9]|claude|llava|vision|-vl|pixtral|gemma-[3-9]|llama-4|scout|maverick|mistral-(small|medium)|omni/i
 const big = /\bpro\b|large|opus|sonnet|argon|ultra|super|\d{3}b|70b|deepseek|reason|thinking|glm-|kimi|gpt-[5-9]|grok/i, light = /lite|(?<!ge)mini(?!max|stral)|small|haiku|lightning/i, tiny = /nano|tiny|instant|\b[1-9](\.\d)?b\b/i, flash = /flash|turbo/i, coder = /code|coder|codestral|devstral/i
 /** Names are the only thing every provider tells us about a model. Small ones lose their way in a task with tools, so they come last. */
 export function fit(model: string, kind: Kind) {
@@ -18,6 +18,9 @@ export function fit(model: string, kind: Kind) {
   if (kind === 'see') return sees.test(model) ? (tiny.test(model) || light.test(model) ? 3 : 4) : 0
   if (/preview|exp\b|beta/i.test(model)) return 0.5
   if (tiny.test(model)) return 1
+  if (/(^|\/)gpt-[\d.]+-pro/.test(model)) return 0.4 // not offered where tools and chats are asked for
+  if (/astra/i.test(model)) return kind === 'deep' || kind === 'code' ? 3.7 : 1.5 // the dearest one
+  if (/luna/i.test(model)) return kind === 'chat' || kind === 'fast' ? 3.6 : 2.6
   if (coder.test(model)) return kind === 'code' ? 4 : 1.5
   // Talk wants a quick answer: any able model will do, except those that think for long.
   if (kind === 'chat') return /\bpro\b|opus|ultra|reason|thinking|-r1/i.test(model) ? 2.5 : 4
@@ -25,7 +28,10 @@ export function fit(model: string, kind: Kind) {
   if (flash.test(model)) return kind === 'fast' ? 4 : 3.2
   return big.test(model) ? (kind === 'fast' ? 3.5 : kind === 'deep' ? 4 : 3.8) : 2.8
 }
-const age = (m: string) => (m === 'gemini-flash-latest' ? 99 : Number(m.match(/^gemini-(\d+(\.\d+)?)/)?.[1]) || 0)
+/** The newer of two of one family first. */
+const age = (m: string) => (m === 'gemini-flash-latest' ? 99 : Number(m.match(/(?:^|\/)(?:gemini-|gpt-|glm-|qwen-?|llama-)(\d+(\.\d+)?)/)?.[1]) || 0)
+/** Providers that charge for every request. Whether an account has free use is not known, so these come after equals that do not, and as soon as those run out. */
+const PAID = /\/\/api\.(openai|anthropic|deepseek)\.com/, SMALL = /groq\.com|cerebras\.ai/
 export const best = (names: string[], kind: Kind) => names.filter(chats).sort((a, b) => fit(b, kind) - fit(a, kind) || age(b) - age(a))
 /** Free plans take only so much text in one request. Old tool output is cut first, then the tools that most tasks can do without. */
 const tooBig = (e: unknown) => { const { code, why = '' } = e as { code?: number; why?: string }; return code === 413 || ((code === 400 || code === 429) && /too large|context.?(length|window)|maximum context|reduce the length|too many tokens|input token count/i.test(why)) }
@@ -59,7 +65,9 @@ export function createRouter(p: Platform, pause?: number) {
   return {
     async chat(all: Source[], kind: Kind, first: string | null, messages: Message[], tools: ToolDef[], show?: Live['show']) {
       const now = Date.now(), dead = (x: Pick) => state.rest[x.key.split('|')[0]]?.until === null
-      let list = picks(all, kind).sort((a, b) => Number(b.key === first) - Number(a.key === first) || (kind === 'chat' ? Number(b.fit >= 3) - Number(a.fit >= 3) || speed(a) - speed(b) : 0) || b.fit - a.fit || (used.get(a.key) ?? 0) - (used.get(b.key) ?? 0))
+      // Groq's free share is about 8,000 tokens a minute: a long request would only be cut there, so others get it first.
+      const long = JSON.stringify(messages).length + JSON.stringify(tools).length > 22_000, rank = (x: Pick) => x.fit - (x.fixed ? 0 : (PAID.test(x.v.base_url) ? 1 : 0) + (long && SMALL.test(x.v.base_url) ? 1.5 : 0)), stay = (x: Pick) => Number(x.key === first && !(long && !x.fixed && SMALL.test(x.v.base_url))), cost = (x: Pick) => Number(!x.fixed && PAID.test(x.v.base_url))
+      let list = picks(all, kind).sort((a, b) => stay(b) - stay(a) || (kind === 'chat' ? Number(b.fit >= 3) - Number(a.fit >= 3) || cost(a) - cost(b) || speed(a) - speed(b) : 0) || rank(b) - rank(a) || (used.get(a.key) ?? 0) - (used.get(b.key) ?? 0))
       if (kind === 'see') { list = list.filter(x => x.fit > 0 || x.fixed); if (!list.length) throw new Error('محتاج نموذج بيشوف الصور. أضف مفتاح Gemini مجاني من الإعدادات') }
       list = list.filter(x => !dead(x))
       if (!list.length) throw new Error('كل المفاتيح مرفوضة من مواقعها. راجعها من الإعدادات')

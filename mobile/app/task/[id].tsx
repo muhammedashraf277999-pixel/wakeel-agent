@@ -5,6 +5,7 @@ import { Alert, Platform, Pressable, Share } from 'react-native'
 import { Badge, Button, Card, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { Asks, pretty } from '../../components/asks'
 import { Picture } from '../../components/picture'
+import { Progress, type Work } from '../../components/progress'
 import { Trouble, Waiting } from '../../components/trouble'
 import { Rich } from '../../components/rich'
 import { Speak } from '../../components/voice'
@@ -14,12 +15,12 @@ import { openFile } from '../../lib/transfer'
 
 type Run = { id: string; status: string; result: string | null; error: string | null; started_at: number; finished_at: number | null }
 type Step = { id: string; name: string | null; kind: 'model' | 'tool'; status: string; title: string | null; args: string | null; output: string | null }
-type Task = { id: string; title: string; prompt: string; status: string; cron: string | null; home: string | null; next_run_at: number | null; agent: string; runs: Run[]; steps: Step[]; files: { id: string; run_id: string; name: string }[] }
+type Task = { work: Work | null; id: string; title: string; prompt: string; status: string; cron: string | null; home: string | null; next_run_at: number | null; agent: string; runs: Run[]; steps: Step[]; files: { id: string; run_id: string; name: string }[] }
 
 export default function TaskScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const c = useColors(), client = useQueryClient()
-  const q = useApi<Task>(`/tasks/${id}`, d => (d && ['queued', 'running', 'waiting_network', 'waiting_quota', 'waiting_phone'].includes(d.status) ? 2000 : 15_000))
+  const q = useApi<Task>(`/tasks/${id}`, d => (d && ['queued', 'running', 'waiting_network', 'waiting_quota', 'waiting_phone'].includes(d.status) ? 1000 : 15_000))
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [open, setOpen] = useState(''), [older, setOlder] = useState(''), [savedId] = useState(uuidv7), [kept, setKept] = useState(false)
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key); setError('')
@@ -48,6 +49,7 @@ export default function TaskScreen() {
       <Row><Speak text={last.result} /><Button style={{ flex: 1 }} kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => Share.share({ message: last.result! }).catch(() => {})} /></Row>
     </Card> : last && ['failed', 'cancelled'].includes(last.status) && !active ? <Trouble task={id} error={last.error} stopped={last.status === 'cancelled'} /> : null}
     <Waiting status={d.status} />
+    {d.status === 'running' && d.work ? <Card><Progress work={d.work} /></Card> : null}
     {d.files.filter(f => f.run_id === last?.id && /\.(png|jpe?g|webp)$/i.test(f.name)).map(f => <Picture key={`p${f.id}`} id={f.id} name={f.name} />)}
     {d.files.filter(f => f.run_id === last?.id).map(f => <Card key={f.id} onPress={() => act(f.id, () => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
 

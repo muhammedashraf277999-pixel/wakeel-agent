@@ -63,7 +63,7 @@ object Page {
 
   // Where each printed page starts and ends, moved up so no line of text or table row is cut in two.
   private const val BREAKS = """(h=>{const r=[],w=document.createTreeWalker(document.body,4),g=document.createRange();while(w.nextNode()){g.selectNodeContents(w.currentNode);for(const b of g.getClientRects())r.push([b.top,b.bottom])}
-for(const t of document.querySelectorAll('tr,h1,h2,h3')){const b=t.getBoundingClientRect();r.push([b.top,b.bottom+(t.tagName==='TR'?0:40)])}const all=document.documentElement.scrollHeight,o=[0];
+for(const t of document.querySelectorAll('tr,h1,h2,h3,img,blockquote')){const b=t.getBoundingClientRect();r.push([b.top,b.bottom+(t.tagName==='TR'?0:40)])}const all=document.documentElement.scrollHeight,o=[0];
 while(o[o.length-1]+h<all&&o.length<500){const a=o[o.length-1];let e=a+h;for(let i=0;i<60;i++){const c=r.filter(b=>b[0]<e-.5&&b[1]>e+.5&&b[1]-b[0]<h&&b[0]>a+1);if(!c.length)break;e=Math.min(...c.map(b=>b[0]))}o.push(e)}o.push(all);return o})"""
   private const val W = 595; private const val H = 842; private const val MARGIN = 45 // A4 in points
 

@@ -5,8 +5,10 @@ import type { Db } from './db'
 import { calendarBetween, entryText } from './calendar'
 import { change, diff, inside, isText, listFolder, logReport, type Root } from './folder'
 import { draftMail, EMAIL, readMail, searchMail, sendMail, type Account } from './mail'
-import { docx, officeText, pdfPage, pptx, xlsx, type Sheet } from './office'
+import { docx, officeText, pdfPage, picture, picturesIn, pptx, structure, tableOf, xlsx, type Pics, type Sheet } from './office'
+import { themeOf, THEMES } from './themes'
 import { sealedRun, SEALED } from './page'
+import { gadget, runGadget, saveGadget, type Gadget } from './gadget'
 import { isMedia, saveFile } from './files'
 import { getJson, mcp, type McpTool, type Message, type Provider, type ToolDef } from './net'
 import { parseLocal, saveEvent, finishEvent, spending, type Repeat } from './planner'
@@ -45,6 +47,8 @@ export type RunCtx = {
   chatId?: string | null
   /** Sites that refused in this run, with the reason, so they are not asked again. */
   shut?: Map<string, string>
+  /** Tells how far this step is. `whole` when it is nearly the entire task. */
+  tick?: (label: string, done: number, total: number, o?: { whole?: boolean; kept?: boolean }) => void
   /** Saves tasks that start one after another, each with the result of the one before. */
   flow?: (f: { title: string; steps: string[]; cron?: string; runAt?: number }) => Promise<void>
   /** Starts a daily news task. */
@@ -83,7 +87,7 @@ const asks = (a: Args) => [str(a, 'query', 400), ...(Array.isArray(a.more) ? a.m
 const tavilyKey = async (x: RunCtx) => (await x.db.one<{ v: string }>("select v from setting where k = 'tavily'"))?.v
 const builtin: Tool[] = [
   { title: 'بحث الويب', web: true, def: def('web_search', 'Search the whole live web and news. Put other wordings in more: the same question in English and in Arabic, and from another angle. Returns titles, addresses and snippets. Then open the best results with read_page. To look inside one platform add site:, like site:youtube.com.', { query: S('search words'), more: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'up to 3 other wordings, in both languages' } }, ['query']), run: async (a, x) => searchAll(x.p, asks(a), await tavilyKey(x), x.providers) },
-  { title: 'قراءة واسعة', web: true, def: def('read_web', "Your main way to look something up in depth. Searches in all your wordings, many result pages deep, then opens and reads up to 30 public web pages that mention the subject and returns their own words with addresses. Asks no model, so it costs one step. Use it for any subject, person, product, comparison, explanation or 'tell me everything about'. For one quick fact web_search is faster.", { query: S('the subject in good search words'), more: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'other wordings: the other language, a synonym, another angle' } }, ['query']), run: async (a, x) => { const q = asks(a); return wideText(await readWide(x.p, q, await tavilyKey(x), x.providers, 30), q) } },
+  { title: 'قراءة واسعة', web: true, def: def('read_web', "Your main way to look something up in depth. Searches in all your wordings, many result pages deep, then opens and reads up to 30 public web pages that mention the subject and returns their own words with addresses. Asks no model, so it costs one step. Use it for any subject, person, product, comparison, explanation or 'tell me everything about'. For one quick fact web_search is faster.", { query: S('the subject in good search words'), more: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'other wordings: the other language, a synonym, another angle' } }, ['query']), run: async (a, x) => { const q = asks(a); return wideText(await readWide(x.p, q, await tavilyKey(x), x.providers, 30, 60_000, (n, all) => x.tick?.(`بيقرا الصفحات: ${n} من ${all}`, n, all)), q) } },
   { title: 'مراجعة المعلومات', web: true, def: def('check_facts', 'Check important facts before you give them: prices, figures, dates, health, law, big claims. Counts how many separate sites say the same and returns the verdict with their words. Up to 4 facts.', { facts: { type: 'array', maxItems: 4, items: { type: 'object', required: ['claim', 'also'], properties: { claim: S('one short full sentence with its number or date'), also: S('the same sentence in the other language, English or Arabic') } } } }), run: async (a, x) => {
     const l = (Array.isArray(a.facts) ? a.facts as Args[] : []).filter(f => typeof f?.claim === 'string' && f.claim.trim()).map(f => ({ claim: String(f.claim).trim().slice(0, 300), also: typeof f.also === 'string' ? f.also.trim().slice(0, 300) : undefined }))
     if (!l.length) throw new Error('اكتب facts')
@@ -131,15 +135,16 @@ builtin.push(
     const r = await spending(x.db, m)
     return `${r.totals.map(t => `${t.category}: ${t.total} ${t.currency}`).join('\n') || 'لا توجد مصاريف'}\n\n${r.items.slice(0, 200).map(i => `${localText(new Date(i.at)).slice(0, 10)} ${i.amount} ${i.currency} ${i.category} ${i.note}`).join('\n')}`
   } },
-  { title: 'مستند', def: def('make_document', 'Create a real Word, PowerPoint, Excel or PDF file for the user. The name ending chooses the kind. For .docx and .pdf write `content` in Markdown (headings, lists, tables, **bold**). For .pptx write Markdown where each # or ## heading starts a slide with up to 7 short points. For .xlsx fill `sheets`: rows of cells, first row the headers, numbers as numbers, formulas like =SUM(B2:B9).', { name: S('file name ending in .docx, .pptx, .xlsx or .pdf'), content: S('Markdown, for docx, pdf and pptx'), sheets: { type: 'array', items: { type: 'object', properties: { name: S('sheet name'), rows: { type: 'array', items: { type: 'array', items: {} } } }, required: ['name', 'rows'] } } }, ['name']), run: async (a, x) => {
-    const name = str(a, 'name', 200), ext = name.split('.').at(-1)!.toLowerCase(), md = () => str(a, 'content', 500_000)
+  { title: 'مستند', def: def('make_document', 'Create a real Word, PowerPoint, Excel or PDF file for the user. The name ending chooses the kind. For .docx and .pdf write `content` in Markdown (headings, lists, tables, **bold**). For .pptx write Markdown where each # or ## heading starts a slide with up to 7 short points. For .xlsx fill `sheets`: rows of cells, first row the headers, numbers as numbers, formulas like =SUM(B2:B9). A line starting with > is a highlighted note, and ![caption](file name) alone on a line places a picture or chart you made. The app does the design, headers, page numbers and colors.', { name: S('file name ending in .docx, .pptx, .xlsx or .pdf'), content: S('Markdown, for docx, pdf and pptx'), sheets: { type: 'array', items: { type: 'object', properties: { name: S('sheet name'), rows: { type: 'array', items: { type: 'array', items: {} } } }, required: ['name', 'rows'] } }, theme: { type: 'string', enum: Object.keys(THEMES) } }, ['name']), run: async (a, x) => {
+    const name = str(a, 'name', 200), ext = name.split('.').at(-1)!.toLowerCase(), theme = themeOf(a.theme), md = () => a.plain ? structure(str(a, 'content', 500_000), ext === 'pptx' ? '' : undefined) : str(a, 'content', 500_000)
+    const pics: Pics = new Map(); if (ext !== 'xlsx') for (const n of picturesIn(md()).slice(0, 30)) { const f = await x.db.one<{ data: Uint8Array }>('select data from file where name = ? order by created_at desc limit 1', n), z = f && picture(f.data); if (!z) throw new Error(f ? `الصورة ${n} نوعها مش مناسب للمستندات، استخدم PNG أو JPG` : `مفيش صورة اسمها ${n}. اعملها الأول أو شيل سطرها`); pics.set(n, z) }
     let data: Uint8Array
     if (ext === 'xlsx') {
-      const sheets = (Array.isArray(a.sheets) ? a.sheets as Sheet[] : []).filter(s => Array.isArray(s?.rows) && s.rows.length)
+      const sheets = typeof a.table === 'string' ? [{ name: name.replace(/\.xlsx$/i, ''), rows: tableOf(str(a, 'table', 500_000)) }] : (Array.isArray(a.sheets) ? a.sheets as Sheet[] : []).filter(s => Array.isArray(s?.rows) && s.rows.length)
       if (!sheets.length || sheets.length > 50 || sheets.some(s => s.rows.length > 20_000 || s.rows.some(r => !Array.isArray(r) || r.length > 200))) throw new Error('اكتب sheets وفيها rows')
-      data = xlsx(sheets)
-    } else if (ext === 'docx') data = docx(md()); else if (ext === 'pptx') data = pptx(md())
-    else if (ext === 'pdf' && x.p.pdf) data = await x.p.pdf(pdfPage(md())); else throw new Error('الاسم لازم ينتهي بـ docx أو pptx أو xlsx أو pdf')
+      data = xlsx(sheets, theme)
+    } else if (ext === 'docx') data = docx(md(), theme, pics); else if (ext === 'pptx') data = pptx(md(), theme, pics)
+    else if (ext === 'pdf' && x.p.pdf) data = await x.p.pdf(pdfPage(md(), theme, pics)); else throw new Error('الاسم لازم ينتهي بـ docx أو pptx أو xlsx أو pdf')
     return `تم حفظ ${await saveFile(x.db, x.uid(), name, data, x.runId)}`
   } },
   { title: 'مشروع برمجي', def: def('write_project', 'Create a program of several files, given to the user as one zip. Include a README with how to run it. Send every file complete.', { name: S('project name'), files: { type: 'array', items: { type: 'object', properties: { path: S('e.g. src/index.js'), content: S('full content') }, required: ['path', 'content'] } } }), run: async (a, x) => {
@@ -286,7 +291,14 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
   if (x.p.runPage) all.push({ title: 'تشغيل كود', def: def('run_code', 'Run JavaScript and get what it printed with console.log or returned. Use it to test code you wrote and for data work. No network, no files, no Node modules, 8 seconds.', { code: S('JavaScript; await is allowed') }), run: a => x.p.runPage!(SEALED, sealedRun(str(a, 'code', 200_000))) })
   // Answered by the person, never run here.
   all.push({ title: 'سؤال', ask: true, def: def('ask_user', 'Ask the user one short question, only when a wrong guess would waste the work or cannot be undone.', { question: S('the question') }), run: async () => 'المستخدم لم يكتب إجابة. كمل بأقرب فهم.' })
-  const skills = installed.filter(i => i.source === 'skill').map(i => ({ title: i.title, ...JSON.parse(i.manifest) as { description: string; body: string } }))
+  all.push({ title: 'عمل أداة', def: def('make_tool', 'Make a small reusable tool that stays in the app for the user, when they ask for a tool or calculator to keep. It is tried first, then the user agrees.', { title: S('short name'), description: S('one sentence'), inputs: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', required: ['k', 'label', 'type', 'sample'], properties: { k: S('english key'), label: S('label'), type: { type: 'string', enum: ['text', 'long', 'number', 'choice'] }, options: { type: 'array', items: { type: 'string' } }, sample: S('a realistic value') } } }, body: S('inside of a JavaScript function that gets `input` with these keys and returns a short Markdown string; no network, no DOM') }),
+    ask: async a => `إضافة أداة "${str(a, 'title', 60)}" لأدواتك: ${str(a, 'description', 300)}`, run: async a => {
+      const g = gadget.safeParse({ title: a.title, description: a.description, inputs: a.inputs, body: a.body, kind: 'code' }); if (!g.success) throw new Error('الأداة مش مكتوبة صح: راجع inputs وbody')
+      const out = await runGadget(x.p, g.data, Object.fromEntries(g.data.inputs.map(i => [i.k, i.sample ?? '']))); await saveGadget(x.db, x.uid(), g.data); return `اتضافت في "أدواتي الخاصة". تجربتها طلعت: ${out.slice(0, 1500)}`
+    } })
+  const own = installed.filter(i => i.source === 'skill').map(i => ({ id: i.id, title: i.title, ...JSON.parse(i.manifest) as { description: string; body: string; gadget?: Gadget } }))
+  if (x.p.runPage) for (const { id, gadget: g } of own) if (g?.kind === 'code') all.push({ title: g.title, def: def(`my_${id.slice(-8)}`, `The user's own tool "${g.title}": ${g.description}`, Object.fromEntries(g.inputs.map(i => [i.k, i.type === 'number' ? { type: 'number', description: i.label } : { type: 'string', description: i.label, ...(i.type === 'choice' ? { enum: i.options } : {}) }]))), run: a => runGadget(x.p, g, Object.fromEntries(Object.entries(a).filter((e): e is [string, string | number] => ['string', 'number'].includes(typeof e[1])))) })
+  const skills = own.filter(s => s.gadget?.kind !== 'code').map(s => (s.gadget ? { ...s, body: s.gadget.body } : s))
   if (skills.length) all.push({ title: 'مهارة', def: def('use_skill', `Load written guidance before doing a matching job. Available:\n${skills.map(s => `- ${s.title}: ${s.description}`).join('\n')}`.slice(0, 8000), { name: S('skill name') }),
     run: async a => skills.find(s => s.title === a.name)?.body ?? 'المهارة غير موجودة' })
   return new Map(all.map(t => [t.def.function.name, t]))

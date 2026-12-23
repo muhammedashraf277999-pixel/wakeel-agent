@@ -1,4 +1,5 @@
 import { docx, officeText, sheetsOf, translateOffice, type Sheet } from './office'
+import { themeOf, THEMES } from './themes'
 import { calendarBetween } from './calendar'
 import { localText } from './cron'
 import type { Q } from './db'
@@ -6,6 +7,7 @@ import { hasGemini, native } from './gemini'
 import { isMedia, saveFile } from './files'
 import { b64 } from './mail'
 import { SEALED } from './page'
+import { designScript, SHAPES, type Design } from './design'
 import { nextTime, parseLocal, type Repeat } from './planner'
 import { layDay } from './offline'
 import { bytes, text } from './platform'
@@ -231,4 +233,20 @@ const forget = tool('نسيان معلومة', 'forget', 'Remove something you r
   if (near.length !== 1 && !same.length) throw new Error(near.length ? `تقصد أنهي واحدة؟ ${near.map(m => m.body).join('؛ ')}` : 'مش فاكر حاجة زي دي')
   for (const m of near) await x.db.run('delete from memory where id = ?', m.id); return `اتنست: ${near[0].body}`
 })
-export const deskTools: Tool[] = [search, analyze, translate, plan, forget]
+/** A picture drawn by the device, saved as a file. */
+async function drawn(x: RunCtx, script: string, name: string) {
+  if (!x.p.runPage) throw new Error('الرسم مش متاح على الجهاز ده')
+  const m = (await x.p.runPage(SEALED, script)).match(/^data:image\/(png|jpeg);base64,(.+)$/); if (!m) throw new Error('الرسم ما اتعملش')
+  return `اتحفظ ${await saveFile(x.db, x.uid(), `${name.replace(/[\\/:*?"<>|\n]/g, ' ').replace(/\.\w{3,4}$/, '').trim().slice(0, 60)}.${m[1] === 'png' ? 'png' : 'jpg'}`, Uint8Array.from(atob(m[2]), c => c.charCodeAt(0)), x.runId)}`
+}
+const themeArg = { type: 'string', enum: Object.keys(THEMES) }
+const chartTool = tool('رسم بياني', 'make_chart', 'Draw a clear chart from figures you have and save it as a picture. One measure only. Then it can be placed in a document with ![caption](file name). For a file of the user use analyze_table.', { title: S('what the chart shows, as a finding'), label: S('the measure and its unit'), chart: { type: 'string', enum: ['bar', 'line'], description: 'line for change over time' }, data: { type: 'array', minItems: 1, maxItems: 60, items: { type: 'object', required: ['name', 'value'], properties: { name: S('name'), value: { type: 'number' } } } } }, ['title', 'data'], async (a, x) => {
+  const data = (Array.isArray(a.data) ? a.data as Args[] : []).slice(0, 60).map((d): [string, number] => [String(d?.name ?? '').slice(0, 80), Number(d?.value)]); if (!data.length || data.some(d => !Number.isFinite(d[1]))) throw new Error('كل قيمة في الرسم لازم تكون رقم')
+  const line = a.chart === 'line', title = need(a, 'title', 120); return drawn(x, chartScript(title, word(a.label, 80), line ? data : data.slice(0, 25), line ? 'line' : 'bar'), title)
+})
+const designTool = tool('تصميم', 'make_design', 'Make a finished design with written words on it, drawn on the device so Arabic comes out right: social post, story, banner or cover, certificate. Few words. An optional background picture is the name of one of the user\'s pictures or one made by make_image.', { shape: { type: 'string', enum: Object.keys(SHAPES) }, title: S('up to 7 words; on a certificate its title'), subtitle: S('one line; on a certificate the person\'s name'), points: { type: 'array', maxItems: 6, items: { type: 'string' } }, badge: S('tiny label, like an offer'), footer: S('contact, date or signature line'), theme: themeArg, photo: S('picture file name') }, ['shape', 'title'], async (a, x) => {
+  const shape = word(a.shape, 20) as Design['shape'], title = need(a, 'title', 160); if (!Object.hasOwn(SHAPES, shape)) throw new Error('اختار shape من المتاح')
+  let photo: string | undefined; if (word(a.photo, 300)) { const f = await latest(x, word(a.photo, 300)); if (!f.mime.startsWith('image/')) throw new Error('الخلفية لازم تكون صورة'); if (f.data.length > 8_000_000) throw new Error('الصورة كبيرة، استخدم واحدة أقل من 8 ميجا'); photo = b64(f.data) }
+  return drawn(x, designScript({ shape, title, subtitle: word(a.subtitle, 240), points: (Array.isArray(a.points) ? a.points : []).filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 6).map(s => s.trim().slice(0, 160)), badge: word(a.badge, 40), footer: word(a.footer, 160), theme: themeOf(a.theme), photo }), title)
+})
+export const deskTools: Tool[] = [chartTool, designTool, search, analyze, translate, plan, forget]

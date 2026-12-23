@@ -4,6 +4,17 @@ import { blocks, closedSite, findAll, pageText, plain, searchAll, UA, wanted, wo
 
 export type Page = Hit & { from: string; body?: string; why?: string; /** How many words of the subject the page has. */ about: number }
 export type Wide = { found: number; read: number; pages: Page[] }
+/** Pages read in the last minutes, so another question on the subject does not open them again. In memory only, and gone on sign-out. */
+const pagesRead = new Map<string, { at: number; body: string }>(), FRESH = 10 * 60_000
+export const forgetPages = () => pagesRead.clear()
+async function open(p: Platform, url: string) {
+  const r = await p.fetch(url, { timeout: 12_000, max: 2_000_000, headers: UA }), type = r.headers['content-type'] ?? ''
+  if (r.status !== 200) throw new Error(String(r.status))
+  const body = type.includes('pdf') ? await p.pdfText(r.body) : !type || /text|xml/.test(type) ? pageText(text(r.body), 60_000).split('\n\nروابط:\n')[0] : ''
+  if (body.includes('(المقال باشتراك مدفوع') || body.length < 80) throw new Error('مقفولة')
+  pagesRead.delete(url); pagesRead.set(url, { at: Date.now(), body }); if (pagesRead.size > 120) pagesRead.delete(pagesRead.keys().next().value!)
+  return body
+}
 /** The parts of a page that speak of the subject, in their order. A long page often mentions it far from its beginning. */
 export function passages(body: string, want: string[], most: number) {
   if (body.length <= most) return body
@@ -13,7 +24,7 @@ export function passages(body: string, want: string[], most: number) {
   return pick.length ? pick.map((x, k) => (k && x.i > pick[k - 1].i + 1 ? `… ${x.s}` : x.s)).join('\n') : body.slice(0, most)
 }
 /** Searches in every wording, several result pages deep, then opens the pages themselves and keeps those that speak of the subject. Asks no model. */
-export async function readWide(p: Platform, queries: string[], tavily: string | undefined, providers: Provider[], most: number, budget = 60_000): Promise<Wide> {
+export async function readWide(p: Platform, queries: string[], tavily: string | undefined, providers: Provider[], most: number, budget = 60_000, opened?: (done: number, all: number) => void): Promise<Wide> {
   const all = [...new Set(queries.map(q => q.trim()).filter(Boolean))].slice(0, 4), wants = all.map(wanted), until = Date.now() + budget
   const lists = await Promise.all(all.map(q => findAll(p, q, tavily)))
   if (lists.reduce((n, l) => n + l.length, 0) < 3) lists.push(blocks(await searchAll(p, all, tavily, providers)))
@@ -26,14 +37,12 @@ export async function readWide(p: Platform, queries: string[], tavily: string | 
   }
   const about = (s: string) => { const has = words(s).join(' '); return Math.max(0, ...wants.map(w => (w.length ? w.filter(z => has.includes(z)).length / w.length : 0))) }
   const queue: Page[] = []; for (const x of pages) if (closedSite(x.url)) x.why = 'موقع بيمنع القراءة'; else if (queue.length < most) queue.push(x)
+  const count = queue.length; let done = 0; opened?.(0, count)
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let x; Date.now() < until && (x = queue.shift());) try {
-      const r = await p.fetch(x.url.replace(/^http:/, 'https:'), { timeout: 12_000, max: 2_000_000, headers: UA }), type = r.headers['content-type'] ?? ''
-      if (r.status !== 200) throw new Error(String(r.status))
-      const body = type.includes('pdf') ? await p.pdfText(r.body) : !type || /text|xml/.test(type) ? pageText(text(r.body), 60_000).split('\n\nروابط:\n')[0] : ''
-      if (body.includes('(المقال باشتراك مدفوع') || body.length < 80) throw new Error('مقفولة')
+      const url = x.url.replace(/^http:/, 'https:'), had = pagesRead.get(url), body = had && had.at > Date.now() - FRESH ? had.body : await open(p, url)
       x.body = body; x.about = about(`${x.title} ${body}`)
-    } catch (e) { x.why = e instanceof NetworkError ? 'ما ردش' : 'بتمنع القراءة أو مقفولة' }
+    } catch (e) { x.why = e instanceof NetworkError ? 'ما ردش' : 'بتمنع القراءة أو مقفولة' } finally { opened?.(++done, count) }
   }))
   const read = pages.filter(x => x.body), on = read.filter(x => x.about >= 0.5)
   return { found: pages.length, read: read.length, pages: [...(on.length ? on : read).sort((a, b) => b.about - a.about), ...pages.filter(x => !x.body)] }

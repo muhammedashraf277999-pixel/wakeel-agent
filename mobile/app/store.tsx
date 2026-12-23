@@ -3,6 +3,7 @@ import { router } from 'expo-router'
 import { useDeferredValue, useState } from 'react'
 import { Button, Card, Chips, Empty, Field, Note, Row, Screen, Skeleton, T } from '../components/ui'
 import { api, useApi } from '../lib/api'
+import { SKILLS } from '../engine/skills'
 import { hasControl } from '../lib/background'
 import { t } from '../lib/i18n'
 
@@ -37,6 +38,9 @@ function Mine() {
       <Button kind="bad" title={t('إزالة', 'Remove')} onPress={() => act(api('DELETE', `/tools/${i.id}`))} />
     </Card>)}
     {hasControl ? <Card label={t('استخدام تطبيقات موبايلك', 'Use apps on your phone')} onPress={() => router.push('/apps')}><T w={700}>{t('استخدام تطبيقات موبايلك', 'Use apps on your phone')}</T><T size={13} dim>{t('الوكيل يفتح ويضغط ويكتب في التطبيقات اللي تختارها إنت بس.', 'The agent opens, presses and types only in the apps you choose.')}</T></Card> : null}
+    <Card label={t('أدواتي الخاصة', 'My own tools')} onPress={() => router.push('/gadgets')}><T w={700}>{t('أدواتي الخاصة', 'My own tools')}</T><T size={13} dim>{t('اوصف أداة بكلامك والوكيل يعملهالك.', 'Describe a tool in your words and the agent makes it.')}</T></Card>
+    <T w={700}>{t('مهارات بتشتغل لوحدها حسب الطلب', 'Skills that start by themselves')}</T>
+    <Card style={{ gap: 6 }}>{SKILLS.map(s => <T key={s.id} size={14}><T size={14} w={700}>{s.title}: </T>{s.about}</T>)}</Card>
     <T w={700}>{t('جاهزة مع الوكيل', 'Built in')}</T>
     {builtin().map(([a, b]) => <Card key={a} style={{ paddingVertical: 12, gap: 0 }}><T w={500}>{a}</T><T size={13} dim>{b}</T></Card>)}
   </>

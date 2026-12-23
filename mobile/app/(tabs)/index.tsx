@@ -4,13 +4,14 @@ import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
 import { AppState, Keyboard, useWindowDimensions, Platform, StyleSheet, TextInput, View } from 'react-native'
 import { Badge, Button, Card, Chips, Icon, Note, Press, Rise, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
+import { Progress, type Work } from '../../components/progress'
 import { Mic } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { askForPermissions, backgroundOn, hasBackground, unrestricted } from '../../lib/background'
 import { cronText, getLang, t, when } from '../../lib/i18n'
 import { pickPhoto } from '../../lib/transfer'
 
-type Task = { id: string; title: string; status: string; cron: string | null; watch: number; after: string | null; next_run_at: number | null; last_run_at: number | null; agent: string }
+type Task = { work: Work | null; id: string; title: string; status: string; cron: string | null; watch: number; after: string | null; next_run_at: number | null; last_run_at: number | null; agent: string }
 const open = ['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'], ended = ['done', 'failed', 'cancelled']
 let kept: 'all' | 'open' | 'scheduled' | 'done' = 'all' // keeps the filter when the screen is opened again
 const icons: Record<string, IconName> = { queued: 'hourglass-outline', running: 'flash', waiting_approval: 'hand-left', waiting_network: 'cloud-offline-outline', waiting_quota: 'battery-charging-outline', waiting_phone: 'lock-closed-outline', scheduled: 'calendar', done: 'checkmark', failed: 'alert', cancelled: 'stop' }
@@ -115,7 +116,7 @@ export default function Tasks() {
         <Row style={{ alignItems: 'flex-start', gap: 12 }}>
           <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: bad ? c.badSoft : warn ? c.warnSoft : c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icons[x.status] ?? 'flash'} color={bad ? c.bad : warn ? c.warn : c.accent} /></View>
           <View style={{ flex: 1, gap: 4 }}><T w={500} lines={2}>{x.title}</T>
-            <Row style={{ flexWrap: 'wrap', gap: 8 }}><Badge status={x.status} /><T size={13} dim>{x.status === 'scheduled' ? x.cron ? `${x.watch ? t('متابعة · ', 'Watching · ') : ''}${cronText(x.cron)}` : x.after ? t('بعد مهمة تانية', 'After another task') : when(x.next_run_at) : x.last_run_at ? when(x.last_run_at) : x.agent}</T></Row></View>
+            <Row style={{ flexWrap: 'wrap', gap: 8 }}><Badge status={x.status} /><T size={13} dim>{x.status === 'scheduled' ? x.cron ? `${x.watch ? t('متابعة · ', 'Watching · ') : ''}${cronText(x.cron)}` : x.after ? t('بعد مهمة تانية', 'After another task') : when(x.next_run_at) : x.last_run_at ? when(x.last_run_at) : x.agent}</T></Row>{x.status === 'running' && x.work ? <Progress small work={x.work} /> : null}</View>
         </Row></Card></Rise></View> })}</View>}
     {!q.isLoading && !q.error && all.length && !list.length ? <T dim style={{ textAlign: 'center', paddingVertical: 24 }}>{t('مفيش مهام هنا دلوقتي', 'Nothing here right now')}</T> : null}
   </Screen>

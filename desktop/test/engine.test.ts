@@ -243,6 +243,32 @@ assert.equal(youtubeId('https://evil.test/youtube.com/watch?v=dQw4w9WgXcQ'), nul
 assert.deepEqual([kindOf('اكتب كود بايثون'), kindOf('قارن بين موبايلين'), kindOf('ذكرني بالدوا')], ['code', 'deep', 'fast'])
 assert.ok(fit('gemini-3-pro', 'deep') > fit('gemini-3-flash-lite', 'deep') && fit('llama-3.1-8b-instant', 'fast') < fit('openai/gpt-oss-120b', 'fast') && fit('gemini-3.8-flash', 'fast') > fit('gemini-3.8-flash-lite', 'fast') && fit('codestral-latest', 'code') > fit('mistral-large', 'code')); ok('model choice by task')
 {
+  const { estimate, newWork, tick, usualOf, addPace } = await import('../../mobile/engine/progress'), T0 = 1_000_000
+  let w = newWork(null, T0); assert.deepEqual(estimate(w, T0 + 5000), { label: 'بيفهم الطلب', steps: 0, share: null, left: null }) // nothing known, nothing claimed
+  tick(w, 'x', 2, 10, { whole: true, kept: true }, T0); assert.equal(estimate(w, T0).left, null) // parts kept from before say nothing of the pace
+  tick(w, 'x', 4, 10, { whole: true }, T0 + 20_000); assert.deepEqual([estimate(w, T0 + 20_000).share, estimate(w, T0 + 20_000).left], [0.4, 60]); assert.equal(estimate(w, T0 + 30_000).left, 50)
+  tick(w, 'x', 4, 12, { whole: true }, T0 + 30_000); assert.equal(estimate(w, T0 + 30_000).share, 0.4) // never backwards
+  w = newWork(30, T0); assert.equal(estimate(w, T0 + 10_000).left, 20); assert.equal(estimate(w, T0 + 90_000).left, null); assert.equal(estimate(w, T0 + 90_000).share, 0.95)
+  let p = {}; for (const s of [10, 50, 20]) { assert.equal(usualOf(p, 'k'), null); p = addPace(p, ['k'], s) } assert.equal(usualOf(p, 'k'), 20); ok('time left comes from finished work, and is unknown when nothing says it')
+
+  const { structure, tableOf, docx: d, pptx: pp, xlsx: xl, picture, picturesIn, pdfPage: pg } = await import('../../mobile/engine/office'), un = (await import('../../mobile/node_modules/fflate')).unzipSync, str = (u: Uint8Array) => new TextDecoder().decode(u)
+  assert.equal(structure('خطة\nسطر طويل فيه كلام عادي.\n\nالخطوات\n- أ\n- ب\n\nالمسؤول: أحمد'), '# خطة\n\nسطر طويل فيه كلام عادي.\n\n## الخطوات\n\n- أ\n- ب\n\n**المسؤول:** أحمد'); assert.equal(structure('# x\n\ny'), '# x\n\ny')
+  assert.deepEqual(tableOf('item, cost, year\na, 1000, 2026\nb, ٢٠, 2026'), [['item', 'cost', 'year'], ['a', 1000, 2026], ['b', 20, 2026], ['Total', '=SUM(B2:B3)', '']])
+  const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0)), z = picture(png)!; assert.deepEqual([z.ext, z.w, z.h], ['png', 1, 1]); assert.equal(picture(bytes('nothing')), null)
+  const text2 = '# T\n\n> note\n\n![c](a.png)\n', pics = new Map([['a.png', z]]), w1 = un(d(text2, 'blue', pics)); assert.deepEqual(picturesIn(text2), ['a.png']); assert.ok(w1['word/media/image1.png'] && str(w1['word/_rels/document.xml.rels']).includes('Id="rId3"') && str(w1['word/document.xml']).includes('r:embed="rId3"') && str(w1['word/document.xml']).includes('1F6FB2') && !/0F7A5A/i.test(str(w1['word/document.xml'])))
+  assert.ok(str(un(pp('# T\n## one\n- a\n![c](a.png)', 'green', pics))['ppt/slides/_rels/slide2.xml.rels']).includes('../media/image1.png')); assert.match(pg(text2, 'black', pics), /data:image\/png;base64,/); assert.equal(Object.keys(un(pp(`# T\n## one\n${'- x\n'.repeat(20)}`))).filter(k => /slides\/slide\d/.test(k)).length, 4); assert.match(str(un(xl([{ name: 'a', rows: tableOf('n, v\na, 1500\nb, 2.5') }]))['xl/worksheets/sheet1.xml']), /<f>SUM\(B2:B3\)<\/f>/); ok('plain words become designed files with pictures and totals, with no model')
+
+  const { offered } = await import('../../mobile/engine/groups'), { skillsFor } = await import('../../mobile/engine/skills'), a = offered('عايز معلومات عن القهوة'); assert.ok(a('web_search') && a('read_web') && !a('send_email') && !a('write_project') && offered('ابعت إيميل لأحمد')('send_email')); assert.deepEqual(skillsFor('اعمل عرض تقديمي عن القهوة').map(s => s.id), ['slides']); assert.equal(skillsFor('صباح الخير').length, 0); assert.ok(offered('x', skillsFor('عرض تقديمي')[0].how)('make_chart')); ok('tools and skills follow the request')
+
+  const { clean, filled, gadget } = await import('../../mobile/engine/gadget'), g = gadget.parse({ title: 't', description: 'd', kind: 'ask', inputs: [{ k: 'n', label: 'العدد', type: 'number' }, { k: 'who', label: 'مين', type: 'text' }], body: 'اكتب {n} لـ {{who}} {x}' })
+  assert.equal(filled(g, { n: '١٬٢٠٠', who: 'سارة' }), 'اكتب 1200 لـ سارة {x}'); assert.throws(() => clean(g, { n: 'abc', who: 'x' }), /رقم/); assert.throws(() => clean(g, { n: 1 })); assert.ok(!gadget.safeParse({ ...g, inputs: [g.inputs[0], g.inputs[0]] }).success && !gadget.safeParse({ ...g, mode: 'auto' }).success); ok('own tools take only their blanks')
+
+  const { asItems, asChoice, wantsResponses } = await import('../../mobile/engine/openai'), v = { name: 'OpenAI', base_url: 'https://api.openai.com/v1', api_key: 'k', model: 'gpt-6.2-sol' }; assert.ok(wantsResponses(v) && !wantsResponses({ ...v, model: 'gpt-4o' }) && !wantsResponses({ ...v, base_url: 'https://openrouter.ai/api/v1' }))
+  const r = asChoice(v, [{ type: 'response.created', response: { output: [] } }, { type: 'response.completed', response: { model: 'm', usage: { total_tokens: 5 }, output: [{ type: 'reasoning', id: 'rs_1', encrypted_content: 'e' }, { type: 'function_call', call_id: 'c1', name: 'web_search', arguments: '{}', status: 'completed' }] } }]).choices[0].message; assert.equal(r.tool_calls[0].id, 'c1')
+  assert.deepEqual(asItems(v, [r, { role: 'tool', tool_call_id: 'c1', content: 'out' }]).map((i: any) => i.type), ['reasoning', 'function_call', 'function_call_output']); assert.deepEqual(asItems({ ...v, model: 'gpt-6-luna' }, [r]).map((i: any) => i.type), ['function_call']); assert.ok(asChoice(v, [{ type: 'error', error: { message: 'bad' } }]).error); ok('OpenAI gets tools with thinking')
+  assert.ok(fit('gpt-6.2-sol', 'deep') > fit('gpt-6.3-astra', 'deep') && fit('gpt-6-luna', 'fast') > fit('gpt-6.3-astra', 'fast') && fit('gpt-5.5-pro', 'deep') < 1); ok('dear models are not the first choice')
+}
+{
   // Each provider with the answers it really gives (seen on the live sites).
   let log: { u: string; h: any; b: any }[] = [], answer: (u: string, b: any) => [number, any] = () => [200, {}]
   const p = { fetch: async (u: string, r: any) => { const b = r.body ? JSON.parse(r.body) : null; log.push({ u, h: r.headers, b }); const [status, body] = answer(u, b); return { status, headers: {}, body: bytes(JSON.stringify(body)) } } } as any
@@ -548,7 +574,7 @@ await api('POST', `/chats/${ch}`, { id: m1, text: 'research first' }); await ref
 const c1 = await chatWait(m1); assert.match(c1.result, /RESULT true/); assert.equal(c1.files[0].name, 'report.md'); assert.ok(c1.steps.some((s: any) => s.name === 'web_search')); assert.ok(!notes.some(x => x.includes('research first')))
 await api('POST', `/chats/${ch}`, { id: m2, text: 'and then?' }); assert.equal((await chatWait(m2)).result, 'heard research first|and then?'); assert.ok(llm.at(-1)!.some(x => x.role === 'assistant' && String(x.content).includes('report.md')))
 await api('POST', `/chats/${ch}`, { id: m3, text: 'open the link' }); assert.ok(!(await chatWait(m3)).result.includes('افتح فقط')) // a link read earlier in the same chat may be opened
-assert.equal((await api('GET', '/tasks')).length, tasksBefore); assert.equal((await api('GET', '/chats'))[0].last, 'open the link'); await refused(api('POST', `/chats/${ch}`, { id: id(), text: 'x', role: 'admin' }), 400); assert.ok(String(llm.at(-1)![0].content).length < 2000); assert.deepEqual(await api('GET', `/chats/${ch}/live`), { id: null, text: '' })
+assert.equal((await api('GET', '/tasks')).length, tasksBefore); assert.equal((await api('GET', '/chats'))[0].last, 'open the link'); await refused(api('POST', `/chats/${ch}`, { id: id(), text: 'x', role: 'admin' }), 400); assert.ok(String(llm.at(-1)![0].content).length < 2000); assert.deepEqual(await api('GET', `/chats/${ch}/live`), { id: null, text: '', work: null })
 {
   // The answer is held against the request once, and what was missing is done before it is sent.
   const t = id(); checks.length = 0; await api('POST', '/tasks', { id: t, prompt: 'قارن halfdone في جدول', telegram: false }); const d = await wait(t, 'done')

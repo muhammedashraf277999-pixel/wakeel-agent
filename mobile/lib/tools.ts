@@ -19,6 +19,7 @@ export const tools = (): { title: string; list: Tool[]; /** Also in the settings
     ['telescope', t('ابحث في النت', 'Search the web'), '/research', 'بحث عميق تقرير مصادر مواقع مقارنة deep research report sources'],
   ] },
   { title: t('ملفات', 'Files'), list: [
+    ['color-wand', t('اعمل ملف أو صورة', 'Make a file or picture'), '/make', 'إنشاء مستند عرض بوستر شهادة رسم بياني تصميم وورد بوربوينت word powerpoint poster design chart certificate'],
     ['folder', t('ملفاتي', 'My files'), '/files', 'رفع تلخيص ترجمة وورد صور upload summarize'],
     ['document-attach', t('أدوات PDF', 'PDF tools'), '/pdf', 'دمج تقسيم تحويل وورد صفحات بي دي اف merge split convert word'],
     ['bar-chart', t('تحليل جدول', 'Analyze a table'), '/table', 'إكسل اكسيل رسم بياني أرقام excel csv chart'],
@@ -30,6 +31,7 @@ export const tools = (): { title: string; list: Tool[]; /** Also in the settings
     ['megaphone', t('وكيل المحتوى', 'Content agent'), '/content', 'بوست منشور سكريبت فيديو إعلان post script ad'],
     ['git-network', t('مهام متسلسلة', 'Task chain'), '/flow', 'خطوات سلسلة steps'],
     ['bookmark', t('قائمتي الثابتة', 'My list'), '/saved', 'مهام متكررة محفوظة repeat saved'],
+    ['construct', t('أدواتي الخاصة', 'My own tools'), '/gadgets', 'اعمل أداة حاسبة محول مولد create calculator converter'],
     ['people', t('فريق الوكلاء', 'Agent team'), '/agents', 'وكيل مبرمج مترجم coder translator'],
   ] },
   { title: t('يومك', 'Your day'), list: [
@@ -48,6 +50,6 @@ export const tools = (): { title: string; list: Tool[]; /** Also in the settings
     ...(hasControl ? [['phone-portrait', t('تطبيقات الموبايل', 'Phone apps'), '/apps', 'تحكم control'] as Tool] : []),
   ] },
 ]
-const MAIN = ['/research', '/news', '/learn', '/tutor', '/library', '/files', '/pdf', '/table', '/templates', '/content', '/job', '/flow', '/saved', '/agents', '/expenses', '/offline']
+const MAIN = ['/research', '/news', '/learn', '/tutor', '/library', '/make', '/files', '/pdf', '/table', '/templates', '/content', '/job', '/flow', '/saved', '/gadgets', '/agents', '/expenses', '/offline']
 /** The ones for the side menu, in the same groups. */
 export const mainTools = () => tools().map(g => ({ ...g, list: g.list.filter(x => MAIN.includes(x[2])) })).filter(g => g.list.length)

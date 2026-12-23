@@ -6,12 +6,14 @@ import { useApi } from '../lib/api'
 import { startChat } from '../lib/ask'
 import { t } from '../lib/i18n'
 
-type Go = '/pdf' | '/table' | '/templates' | '/library' | '/cards' | '/learn' | '/events' | '/expenses' | '/memory' | '/news' | '/files'
+type Go = '/make' | '/gadgets' | '/pdf' | '/table' | '/templates' | '/library' | '/cards' | '/learn' | '/events' | '/expenses' | '/memory' | '/news' | '/files'
 /** What works with no internet and no model, what waits, and for what. */
 export default function Offline() {
   const c = useColors(), q = useApi<{ online: boolean | null; keys: number; waiting: { id: string; title: string; chat: string | null; status: string }[] }>('/offline', 4000), d = q.data, [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const say = async () => { setBusy(true); setError(''); try { await startChat(text.trim()); setText('') } catch (e) { setError((e as Error).message) } setBusy(false) }
   const works: [IconName, string, string, Go][] = [
+    ['color-wand', t('اعمل ملف أو صورة', 'Make a file or picture'), t('كلامك يتحول لمستند أو عرض أو جدول أو بوستر بتصميم جاهز', 'Your words become a designed document, slides, sheet or poster'), '/make'],
+    ['construct', t('أدواتي الخاصة', 'My own tools'), t('الحاسبات والمحولات اللي عملتها', 'Calculators and converters you made'), '/gadgets'],
     ['document-attach', t('أدوات PDF', 'PDF tools'), t('دمج، صفحات معينة، تقسيم، وتحويل من Word وإليه', 'Merge, take pages, split, convert to and from Word'), '/pdf'],
     ['bar-chart', t('تحليل جدول', 'Analyze a table'), t('مجاميع ومتوسطات ورسم من Excel أو CSV', 'Totals, averages and a chart from Excel or CSV'), '/table'],
     ['documents', t('قوالب ملفات', 'File templates'), t('فاتورة، سيرة ذاتية، خطاب، إجازة، جدول مذاكرة، ميزانية', 'Invoice, CV, letter, leave, timetable, budget'), '/templates'],

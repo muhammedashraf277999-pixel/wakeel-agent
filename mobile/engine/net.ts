@@ -1,5 +1,6 @@
 import { isGemini, nativeChat, SKIP } from './gemini'
 import { onOllama } from './local'
+import { asChoice, request, said, wantsResponses } from './openai'
 import { ApiError, bytes, hex, NetworkError, text, type Platform, type Req, type Row } from './platform'
 
 const LOOP = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/
@@ -115,27 +116,29 @@ export function explain(v: { name: string; base_url: string; api_key: string }, 
   return { code: status, message: `${v.name} رد بخطأ ${status}${said ? `: ${said}` : ''}` }
 }
 async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDef[], live?: Live): Promise<{ message: Message; model: string; tokens: number; quota?: { limit: number; left: number } }> {
-  const lane = `${v.base_url}|${v.model}`, plain = wordy.has(lane) && messages.length > 1
+  const lane = `${v.base_url}|${v.model}`, plain = wordy.has(lane) && messages.length > 1, modern = wantsResponses(v) && !refuses.has(`${lane}|responses`), thoughts = !refuses.has(`${lane}|thoughts`)
   if (isGemini(v.base_url) && nativeOnly.has(v.api_key)) return nativeChat(p, v, messages, tools, live)
   // Gemini refuses an empty list of parameters.
   const listed = isGemini(v.base_url) ? tools.map(t => (Object.keys((t.function.parameters as { properties?: object }).properties ?? {}).length ? t : { type: t.type, function: { name: t.function.name, description: t.function.description } })) : tools
   const flow = live && !refuses.has(`${lane}|stream`) ? live : undefined
   // Small talk needs no long thinking.
-  const think = live?.quick && !refuses.has(`${lane}|think`) && (isGemini(v.base_url) || /gpt-oss/.test(v.model)) ? { reasoning_effort: /2\.5-flash/.test(v.model) ? 'none' : 'low' } : {}
-  const body = JSON.stringify({ model: v.model, messages: forHost(v, plain ? inWords(messages, tools) : messages), ...(tools.length && !plain ? { tools: listed, tool_choice: 'auto' } : {}), ...think, ...(flow ? { stream: true } : {}) })
-  const res = await post(p, `${base(v.base_url)}/chat/completions`, {
+  const think = live?.quick && !refuses.has(`${lane}|think`) && (isGemini(v.base_url) || modern || /gpt-oss/.test(v.model)) ? { reasoning_effort: /2\.5-flash/.test(v.model) ? 'none' : 'low' } : {}
+  const body = modern ? request(v, plain ? inWords(messages, tools) : messages, plain ? [] : tools, { quick: 'reasoning_effort' in think, stream: !!flow, thoughts }) as string : JSON.stringify({ model: v.model, messages: forHost(v, plain ? inWords(messages, tools) : messages), ...(tools.length && !plain ? { tools: listed, tool_choice: 'auto' } : {}), ...think, ...(flow ? { stream: true } : {}) })
+  const res = await post(p, `${base(v.base_url)}/${modern ? 'responses' : 'chat/completions'}`, {
     method: 'POST', timeout: onOllama(v.base_url) ? 600_000 : 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', ...auth(v) }, body,
-  }, flow, e => { const d = e.choices?.[0]?.delta ?? {}; return d.content ? words(d.content) : d.tool_calls?.length || d.reasoning || d.reasoning_content ? '' : null }, isLoopback(v.base_url))
+  }, flow, modern ? said : e => { const d = e.choices?.[0]?.delta ?? {}; return d.content ? words(d.content) : d.tool_calls?.length || d.reasoning || d.reasoning_content ? '' : null }, isLoopback(v.base_url))
   if (res.status !== 200) {
     const why = text(res.body).slice(0, 4000), told = explain(v, res.status, why)
     // Google's newer keys may be taken only by its own interface.
     if (told.code === 401 && isGemini(v.base_url)) { const r = await nativeChat(p, v, messages, tools, live).catch(() => null); if (r) { nativeOnly.add(v.api_key); return r } }
     if ([400, 422].includes(res.status)) for (const [k, sent, word] of [['think', 'reasoning_effort' in think, /reason|think|effort/i], ['stream', !!flow, /stream/i]] as const) if (sent && word.test(why)) { refuses.add(`${lane}|${k}`); return once(p, v, messages, tools, live) }
+    if (modern && thoughts && [400, 404].includes(res.status) && /encrypted|reasoning.*item|item.*reasoning|rs_/i.test(why)) { refuses.add(`${lane}|thoughts`); return once(p, v, messages, tools, live) }
+    if (modern && (res.status === 404 || res.status === 405) && !/model/i.test(why)) { refuses.add(`${lane}|responses`); return once(p, v, messages, tools, live) }
     if (!plain && tools.length && messages.length > 1 && [400, 404, 422].includes(res.status) && /tool|function/i.test(why)) { wordy.add(lane); return once(p, v, messages, tools, live) }
     const after = Number(res.headers['retry-after']) * 1000 || undefined
     throw Object.assign(new Error(told.message), { retry: res.status >= 500, code: told.code, why, after: res.status === 429 && /per[ _-]?day|daily/i.test(why) ? Math.max(after ?? 0, 3600_000) : after })
   }
-  const raw = text(res.body), b = /^\s*[{[]/.test(raw) ? JSON.parse(raw) : joined(events(raw)), m = b.choices?.[0]?.message // some servers ignore `stream`
+  const raw = text(res.body), whole = /^\s*[{[]/.test(raw), b = modern ? asChoice(v, whole ? [JSON.parse(raw)] : events(raw)) : whole ? JSON.parse(raw) : joined(events(raw)), m = b.choices?.[0]?.message // some servers ignore `stream`
   if (m?.content) m.content = answer(words(m.content))
   if (b.error && !m) { const told = explain(v, Number(b.error.code) || 502, JSON.stringify(b)); throw Object.assign(new Error(told.message), { retry: told.code >= 500, code: told.code, why: told.message }) }
   if (!m || (!m.content && !m.tool_calls?.length)) throw Object.assign(new Error(`${v.name} رجّع رداً فارغاً`), { retry: true })
@@ -159,7 +162,7 @@ export async function chat(p: Platform, providers: Provider[], messages: Message
   throw reached ? last : new NetworkError('لا يوجد اتصال')
 }
 /** Models that only draw, listen, rank or call one tool cannot run a task. */
-export const chats = (m: string) => !/embed|whisper|tts|image|imagen|veo|guard|moderation|audio|live|aqa|ocr|transcri|rerank|robotics|computer-use|lyria|banana|decider|toolcall|safety|reward|translate|parakeet|starcoder|gliner|raven-/i.test(m)
+export const chats = (m: string) => !/embed|whisper|tts|image|imagen|veo|guard|moderation|audio|live|aqa|ocr|transcri|rerank|robotics|computer-use|lyria|banana|decider|toolcall|safety|reward|translate|parakeet|starcoder|gliner|raven-|cyber|rosalind|span-/i.test(m)
 export async function listModels(p: Platform, url: string, key: string, name = 'المزود'): Promise<string[]> {
   const router = url.includes('//openrouter.ai'), v = { name, base_url: url, api_key: key }
   let res = await p.fetch(`${base(url)}/models${router ? '?supported_parameters=tools' : ''}`, { timeout: 40_000, max: 12_000_000, headers: auth(v) }, isLoopback(url))

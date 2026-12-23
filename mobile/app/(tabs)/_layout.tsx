@@ -40,7 +40,7 @@ function Drawer() {
   const open = useMenu(), ar = useLang() === 'ar', { width } = useWindowDimensions(), size = Math.min(320, width * 0.84), move = useRef(new Animated.Value(0)).current, close = () => setMenu(false)
   useEffect(() => { move.setValue(0); if (open) Animated.timing(move, { toValue: 1, duration: 200, useNativeDriver: true }).start() }, [open, move])
   return <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={close}><View style={{ flex: 1, flexDirection: 'row', direction: ar ? 'rtl' : 'ltr' }}>
-    <Animated.View style={{ transform: [{ translateX: move.interpolate({ inputRange: [0, 1], outputRange: [ar ? size : -size, 0] }) }] }}><Side width={size} onGo={close} /></Animated.View>
+    <Animated.View style={{ flexDirection: 'row' /* so the menu is as tall as the screen and scrolls */, transform: [{ translateX: move.interpolate({ inputRange: [0, 1], outputRange: [ar ? size : -size, 0] }) }] }}><Side width={size} onGo={close} /></Animated.View>
     <Pressable accessibilityRole="button" accessibilityLabel={t('اقفل القائمة', 'Close the menu')} onPress={close} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' }} />
   </View></Modal>
 }
