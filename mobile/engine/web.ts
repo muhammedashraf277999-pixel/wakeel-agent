@@ -4,7 +4,7 @@ import { getJson, type Provider } from './net'
 import { NetworkError, text, type Platform } from './platform'
 
 /** Names this app, and the browser engine it is built on, so sites answer with a normal page. */
-export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/3.8 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
+export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/3.9 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
 export type Hit = { title: string; url: string; note: string }
 const clean = (s = '') => s.replace(/\s+/g, ' ').trim()
 const web = (u: string) => /^https?:\/\//.test(u)
@@ -49,9 +49,11 @@ export const refusal = (status: number) => [401, 403, 406, 451].includes(status)
 export const words = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').split(/[^\p{L}\p{N}]+/u).map(w => w.replace(/^(وال|بال|ال)(?=.{3})/, '')).filter(w => w.length > 2)
 /** Words of the request, not of the subject. No page has them, so they must not count against it. */
 const FILLER = new Set('عايز عاوز محتاج هات هاتلي ازاي ايه اللي علي عليه عشان علشان دلوقتي النهارده نهارده كويس كويسه شويه لو سمحت ممكن اعرف عن من الي في مع هذا هذه التي الذي كيف ماهو ماهي what how the and for with which'.split(' '))
+/** The words of a search that a page about it would have. */
+export const wanted = (query: string) => { const all = [...new Set(words(query.replace(/\bsite:\S+/gi, '')))], real = all.filter(w => !FILLER.has(w)); return real.length ? real : all }
 /** Busy search sites answer with results for one word of the question. Those are dropped. */
 export function relevant(query: string, l: Hit[]) {
-  const all = [...new Set(words(query.replace(/\bsite:/gi, '')))], real = all.filter(w => !FILLER.has(w)), want = real.length ? real : all
+  const want = wanted(query)
   const hits = (h: Hit) => { const has = words(`${h.title} ${h.note} ${plain(h.url)}`).join(' '); return want.filter(w => has.includes(w)).length }
   return !want.length ? l : l.map(h => ({ h, n: hits(h) })).filter(x => x.n >= Math.min(want.length, want.length > 3 ? 3 : 2)).sort((a, b) => b.n - a.n).map(x => x.h)
 }
@@ -84,6 +86,22 @@ export async function searchWeb(p: Platform, query: string, tavily: string | und
   throw new Error('مواقع البحث مش بترد دلوقتي. جرّب كمان شوية، أو ضيف مفتاح Tavily مجاني من الإعدادات.')
 }
 
+const duckAt = 'https://html.duckduckgo.com/html/?q=', bingAt = 'https://www.bing.com/search?q=', newsAt = 'https://www.bing.com/news/search?format=rss&q=', arabic = /[\u0600-\u06ff]/
+/** Everything the free sources list for one wording, several result pages deep. A source that refuses adds nothing. */
+export async function findAll(p: Platform, query: string, tavily: string | undefined): Promise<Hit[]> {
+  const q = encodeURIComponent(query), wiki = `https://${arabic.test(query) ? 'ar' : 'en'}.wikipedia.org`
+  const from = (url: string, read: (s: string) => Hit[]) => p.fetch(url, { timeout: 15_000, max: 4_000_000, headers: UA }).then(r => (r.status === 200 ? read(text(r.body)) : [])).catch(() => [] as Hit[])
+  const [paid, news, encyclopedia, ...found] = await Promise.all([
+    tavily ? getJson(p, 'https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tavily}` }, body: JSON.stringify({ query, max_results: 20 }) }).then(r => (r.results as { title: string; url: string; content: string }[]).map(i => ({ title: i.title, url: i.url, note: i.content }))).catch(() => [] as Hit[]) : [],
+    from(newsAt + q, parseNews),
+    from(`${wiki}/w/api.php?action=query&list=search&srsearch=${q}&srlimit=3&format=json`, s => ((JSON.parse(s).query?.search ?? []) as { title: string; snippet: string; pageid: number }[]).map(w => ({ title: `${w.title} (Wikipedia)`, url: `${wiki}/?curid=${w.pageid}`, note: clean(parse(w.snippet).text) }))),
+    ...[1, 11, 21].map(first => from(`${bingAt}${q}${first > 1 ? `&first=${first}` : ''}`, parseBing)), from(duckAt + q, parseDuck),
+  ])
+  return [...paid, ...relevant(query, found.flat()), ...relevant(query, encyclopedia), ...relevant(query, news).slice(0, 10)].filter(h => web(h.url))
+}
+/** A list of results back from its text. */
+export const blocks = (found: string): Hit[] => found.split('\n\n').flatMap(b => { const m = b.match(/^(.+)\n(https?:\/\/\S+)\n?([\s\S]*)$/m); return m ? [{ title: m[1], url: m[2], note: m[3] }] : [] })
+
 /** The same question in several wordings and languages at once. One wording that finds nothing does not lose the others. */
 export async function searchAll(p: Platform, queries: string[], tavily: string | undefined, providers: Provider[]) {
   const all = [...new Set(queries.map(q => q.trim()).filter(Boolean))].slice(0, 4), seen = new Set<string>()
@@ -94,7 +112,7 @@ export async function searchAll(p: Platform, queries: string[], tavily: string |
 }
 
 /** The article itself, without menus and side columns. */
-export function pageText(html: string) {
+export function pageText(html: string, most = 12_000) {
   const doc = parse(html, { blockTextElements: { script: true, style: false, noscript: false } })
   let told = ''
   const paid = /"isAccessibleForFree"\s*:\s*"?false/i.test(html) // the publisher asks for a subscription, so only what it shows to everyone is used
@@ -108,8 +126,8 @@ export function pageText(html: string) {
   const links = at.querySelectorAll('a').filter(a => web(a.getAttribute('href') ?? '') && clean(a.text)).slice(0, 40).map(a => `${clean(a.text).slice(0, 80)}: ${a.getAttribute('href')}`)
   const main = told.length > body.length / 2 ? told : body
   if (main.length < 80 && about.length < 80) throw new Error('الصفحة دي بتتعرض بالجافاسكريبت أو محتاجة تسجيل دخول، فمقدرتش أقرا محتواها. جرّب مصدر تاني.')
-  return `${title}\n${about}\n\n${main.slice(0, 12_000)}\n\nروابط:\n${links.join('\n')}`
+  return `${title}\n${about}\n\n${main.slice(0, most)}\n\nروابط:\n${links.join('\n')}`
 }
-const plain = (u: string) => { try { u = decodeURI(u) } catch { /* as written */ } return u.replace(/&amp;/g, '&').replace(/^https?:\/\/(www\.)?/i, '').replace(/[/#]+$/, '') }
+export const plain = (u: string) => { try { u = decodeURI(u) } catch { /* as written */ } return u.replace(/&amp;/g, '&').replace(/^https?:\/\/(www\.)?/i, '').replace(/[/#]+$/, '') }
 /** An address counts only when it was already written by the person or by a page, however it is spelled. */
 export const wasSeen = (url: string, seen: string[]) => { const u = plain(url); return u.includes('.') && seen.some(s => { let d = s; try { d = decodeURI(s) } catch { d = s.replace(/%[0-9a-f]{2}(?:%[0-9a-f]{2})*/gi, x => { try { return decodeURIComponent(x) } catch { return x } }) } return s.includes(url) || d.replace(/&amp;/g, '&').includes(u) || s.includes(u) }) }

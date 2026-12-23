@@ -1,0 +1,53 @@
+import { NetworkError, text, type Platform } from './platform'
+import type { Provider } from './net'
+import { blocks, closedSite, findAll, pageText, plain, searchAll, UA, wanted, words, type Hit } from './web'
+
+export type Page = Hit & { from: string; body?: string; why?: string; /** How many words of the subject the page has. */ about: number }
+export type Wide = { found: number; read: number; pages: Page[] }
+/** The parts of a page that speak of the subject, in their order. A long page often mentions it far from its beginning. */
+export function passages(body: string, want: string[], most: number) {
+  if (body.length <= most) return body
+  const parts = body.split(/\n+/).map(s => s.trim()).filter(s => s.length > 30).flatMap(s => s.match(/[\s\S]{1,600}(?:[.!؟?،\s]|$)/g) ?? [s])
+  const list = parts.map((s, i) => { const has = words(s).join(' '); return { s, i, n: want.filter(w => has.includes(w)).length } }).sort((a, b) => b.n - a.n || a.i - b.i)
+  let size = 0; const pick = list.filter(x => (size + x.s.length <= most ? (size += x.s.length + 2, true) : false)).sort((a, b) => a.i - b.i)
+  return pick.length ? pick.map((x, k) => (k && x.i > pick[k - 1].i + 1 ? `… ${x.s}` : x.s)).join('\n') : body.slice(0, most)
+}
+/** Searches in every wording, several result pages deep, then opens the pages themselves and keeps those that speak of the subject. Asks no model. */
+export async function readWide(p: Platform, queries: string[], tavily: string | undefined, providers: Provider[], most: number, budget = 60_000): Promise<Wide> {
+  const all = [...new Set(queries.map(q => q.trim()).filter(Boolean))].slice(0, 4), wants = all.map(wanted), until = Date.now() + budget
+  const lists = await Promise.all(all.map(q => findAll(p, q, tavily)))
+  if (lists.reduce((n, l) => n + l.length, 0) < 3) lists.push(blocks(await searchAll(p, all, tavily, providers)))
+  // The best of every wording first, and no site more than three times.
+  const seen = new Set<string>(), hosts = new Map<string, number>(), pages: Page[] = []
+  for (let i = 0; i < Math.max(...lists.map(l => l.length)); i++) for (const h of lists.flatMap(l => (l[i] ? [l[i]] : []))) {
+    const k = plain(h.url), from = k.split(/[/?#:]/)[0].toLowerCase(), n = hosts.get(from) ?? 0
+    if (!from || seen.has(k) || n >= 3) continue
+    seen.add(k); hosts.set(from, n + 1); pages.push({ ...h, from, about: 0 })
+  }
+  const about = (s: string) => { const has = words(s).join(' '); return Math.max(0, ...wants.map(w => (w.length ? w.filter(z => has.includes(z)).length / w.length : 0))) }
+  const queue: Page[] = []; for (const x of pages) if (closedSite(x.url)) x.why = 'موقع بيمنع القراءة'; else if (queue.length < most) queue.push(x)
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let x; Date.now() < until && (x = queue.shift());) try {
+      const r = await p.fetch(x.url.replace(/^http:/, 'https:'), { timeout: 12_000, max: 2_000_000, headers: UA }), type = r.headers['content-type'] ?? ''
+      if (r.status !== 200) throw new Error(String(r.status))
+      const body = type.includes('pdf') ? await p.pdfText(r.body) : !type || /text|xml/.test(type) ? pageText(text(r.body), 60_000).split('\n\nروابط:\n')[0] : ''
+      if (body.includes('(المقال باشتراك مدفوع') || body.length < 80) throw new Error('مقفولة')
+      x.body = body; x.about = about(`${x.title} ${body}`)
+    } catch (e) { x.why = e instanceof NetworkError ? 'ما ردش' : 'بتمنع القراءة أو مقفولة' }
+  }))
+  const read = pages.filter(x => x.body), on = read.filter(x => x.about >= 0.5)
+  return { found: pages.length, read: read.length, pages: [...(on.length ? on : read).sort((a, b) => b.about - a.about), ...pages.filter(x => !x.body)] }
+}
+/** What the agent gets: the passages of every page that mentions the subject, longest for the best ones, then what could not be opened. */
+export function wideText(w: Wide, queries: string[], room = 14_500) {
+  const want = [...new Set(queries.flatMap(wanted))], read = w.pages.filter(x => x.body), shut = w.pages.filter(x => !x.body).slice(0, 8)
+  const head = `اتلاقى ${w.found} صفحة، واتفتح واتقرا منها ${w.read}، واللي بتتكلم عن الموضوع ${read.length}. اكتب نتيجة وافية تجمع كل اللي فيها مرتب ومن غير تكرار، وكل معلومة برابط صفحتها، واللي الصفحات مختلفة فيه قول الرأيين. وفي الآخر قول قريت كام صفحة.`
+  const foot = shut.length ? `ما اتفتحتش (العنوان والملخص بس):\n${shut.map(x => `${x.title.slice(0, 120)}\n${x.url.slice(0, 300)}\n${x.note.slice(0, 160)}`).join('\n\n')}` : ''
+  let left = room - head.length - foot.length; const out: string[] = []
+  for (const [i, x] of read.entries()) {
+    const top = `${x.title.slice(0, 150)}\n${x.url}\n`, share = Math.min(left, Math.max(350, Math.round(left / Math.max(1, Math.min(read.length - i, 14)) * (i < 5 ? 1.6 : 1)))) - top.length - 2
+    if (share < 150) continue
+    const s = top + passages(x.body!, want, share); out.push(s); left -= s.length + 2
+  }
+  return [head, ...out, foot].filter(Boolean).join('\n\n')
+}

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { useState } from 'react'
-import { Button, Card, Chips, Field, Icon, Note, Row, Screen, T, useColors } from '../components/ui'
+import { Button, Card, Chips, Field, Icon, More, Note, Row, Screen, T, useColors } from '../components/ui'
 import { api, useApi, uuidv7 } from '../lib/api'
 import { startChat } from '../lib/ask'
 import { useDraft } from '../lib/draft'
@@ -26,12 +26,14 @@ export default function Job() {
   return <Screen back title={t('وكيل الشغل', 'Job agent')}>
     <Field label={t('الوظيفة اللي عايزها', 'The job you want')} placeholder={t('محاسب، مندوب مبيعات، مبرمج React', 'Accountant, sales rep, React developer')} value={f.role} onChangeText={on('role')} maxLength={150} />
     <Field label={t('المكان', 'Place')} placeholder={t('القاهرة، أو من البيت', 'Cairo, or remote')} value={f.place} onChangeText={on('place')} maxLength={100} />
-    <T w={500} size={14}>{t('خبرتك', 'Your experience')}</T><Chips value={f.level} onChange={on('level')} items={levels()} />
-    <T w={500} size={14}>{t('لغة السيرة والمقابلة', 'Language of the CV and interview')}</T><Chips value={f.lang} onChange={on('lang')} items={[{ v: 'ar', label: t('عربي', 'Arabic') }, { v: 'en', label: t('إنجليزي', 'English') }]} />
     <T w={500} size={14}>{t('سيرتك الحالية (اختياري)', 'Your current CV (optional)')}</T>
     {files.length || f.cv ? <Chips value={f.cv} onChange={v => on('cv')(v === f.cv ? '' : v)} items={[...new Set([...(f.cv ? [f.cv] : []), ...files.map(x => x.name)])].map(n => ({ v: n, label: n }))} /> : null}
     <Button kind="soft" icon="attach" busy={busy === 'up'} disabled={!!busy} title={t('ارفع سيرتي', 'Upload my CV')} onPress={async () => { setBusy('up'); setError(''); try { const n = await pickAndUpload(); if (n) { on('cv')(n); client.invalidateQueries({ queryKey: ['/files'] }) } } catch (e) { setError((e as Error).message) } setBusy('') }} />
+    <More>
+    <T w={500} size={14}>{t('خبرتك', 'Your experience')}</T><Chips value={f.level} onChange={on('level')} items={levels()} />
+    <T w={500} size={14}>{t('لغة السيرة والمقابلة', 'Language of the CV and interview')}</T><Chips value={f.lang} onChange={on('lang')} items={[{ v: 'ar', label: t('عربي', 'Arabic') }, { v: 'en', label: t('إنجليزي', 'English') }]} />
     <Field multiline label={t('أي حاجة مهمة عنك (اختياري)', 'Anything important about you (optional)')} value={f.about} onChangeText={on('about')} maxLength={1500} />
+    </More>
     {error ? <Note bad text={error} /> : null}
     {role ? does.map(([k, icon, label, sub, go]) => <Card key={k} label={label} onPress={busy ? undefined : act(k, go)}><Row><Icon name={icon} color={c.accent} /><T style={{ flex: 1 }} w={700}>{busy === k ? t('لحظة...', 'One moment...') : label}</T></Row><T size={13} dim>{sub}</T></Card>) : <Note text={t('اكتب الوظيفة اللي عايزها علشان نبدأ.', 'Write the job you want to begin.')} />}
     {role ? <Button kind="soft" icon="notifications" busy={busy === 'daily'} disabled={!!busy} title={t('ابعتلي الوظايف الجديدة كل يوم 9 الصبح', 'Send me new jobs every day at 9')} onPress={act('daily', async () => { await api('POST', '/tasks', { id: daily, title: t(`وظايف جديدة: ${role}`, `New jobs: ${role}`), prompt: `${find}\nاكتب الوظايف الجديدة بس اللي ما ظهرتش في آخر نتيجة.`, cron: '0 9 * * *', watch: true }); client.invalidateQueries(); router.push(`/task/${daily}`) })} /> : null}

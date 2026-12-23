@@ -2,10 +2,11 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Haptics from 'expo-haptics'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
-import { useEffect, useRef, type ComponentRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { ActivityIndicator, Animated, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { getLang, statusText, t, useTheme } from '../lib/i18n'
+import { setMenu } from '../lib/menu'
 
 const light = { bg: '#F3F6F3', card: '#FFFFFF', line: '#DCE4DE', text: '#0E1B16', dim: '#586860', accent: '#0B6E50', accent2: '#12936B', onAccent: '#FFFFFF', soft: '#DFF1E8', glow: '#CDEBDD', heroA: '#0A3B2D', heroB: '#0F7A5A', warn: '#9A5B00', warnSoft: '#FBEFD9', bad: '#B3261E', badSoft: '#FBE9E7' }
 const dark: typeof light = { bg: '#080C0B', card: '#111816', line: '#1F2A26', text: '#EDF4F0', dim: '#93A49C', accent: '#55D6A8', accent2: '#2FB388', onAccent: '#04201A', soft: '#12291F', glow: '#0E2A20', heroA: '#0B2A21', heroB: '#0E5A43', warn: '#F0B65A', warnSoft: '#33270F', bad: '#FF9A90', badSoft: '#3A1B18' }
@@ -79,6 +80,11 @@ export function Chips<V extends string | number>({ items, value, onChange }: { i
     </Pressable>)}
   </View>
 }
+/** What most people leave as it is, one press away. */
+export function More({ title = t('خيارات أكتر', 'More options'), children }: { title?: string; children: ReactNode }) {
+  const c = useColors(), [open, setOpen] = useState(false)
+  return <><Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} onPress={() => { tick(); setOpen(!open) }} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}><Icon name="options-outline" color={c.accent} /><T w={500} color={c.accent} style={{ flex: 1 }}>{title}</T><Icon name={open ? 'chevron-up' : 'chevron-down'} color={c.accent} /></Pressable>{open ? children : null}</>
+}
 export function Badge({ status }: { status: string }) {
   const c = useColors()
   const [bg, fg] = ['failed', 'cancelled'].includes(status) ? [c.badSoft, c.bad] : ['waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'].includes(status) ? [c.warnSoft, c.warn] : [c.soft, c.accent]
@@ -104,11 +110,12 @@ export const Empty = ({ icon, title, text, children }: { icon: IconName; title: 
   </View>
 
 export function Screen({ title, back, end, wide, action, children, onRefresh, refreshing, footer }: { title: string; back?: boolean; /** Opens at the last line and follows new ones, as a chat does. */ end?: boolean; /** Uses the width of a tablet or a large window. */ wide?: boolean; action?: ReactNode; children: ReactNode; onRefresh?: () => void; refreshing?: boolean; footer?: ReactNode }) {
-  const c = useColors(), inset = useSafeAreaInsets(), scroll = useRef<ComponentRef<typeof ScrollView>>(null), low = useRef(true)
+  const c = useColors(), narrow = useWindowDimensions().width < 900, inset = useSafeAreaInsets(), scroll = useRef<ComponentRef<typeof ScrollView>>(null), low = useRef(true)
   return <KeyboardAvoidingView behavior="padding" enabled={Platform.OS !== 'web'} style={{ flex: 1, backgroundColor: c.bg, paddingTop: inset.top }}>
     <LinearGradient pointerEvents="none" colors={[c.glow, c.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 260 }} />
     <Row style={{ paddingHorizontal: 16, minHeight: 56 }}>
-      {back ? <Pressable accessibilityRole="button" accessibilityLabel={t('رجوع', 'Back')} hitSlop={12} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}><Icon name={getLang() === 'ar' ? 'chevron-forward' : 'chevron-back'} size={26} /></Pressable> : null}
+      {back ? <Pressable accessibilityRole="button" accessibilityLabel={t('رجوع', 'Back')} hitSlop={12} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}><Icon name={getLang() === 'ar' ? 'chevron-forward' : 'chevron-back'} size={26} /></Pressable>
+        : narrow ? <Pressable accessibilityRole="button" accessibilityLabel={t('القائمة', 'Menu')} hitSlop={12} onPress={() => { tick(); setMenu(true) }}><Icon name="menu" size={28} /></Pressable> : null}
       <T size={back ? 18 : 24} w={700} lines={1} style={{ flex: 1 }}>{title}</T>{action}
     </Row>
     <ScrollView ref={scroll} scrollEventThrottle={100} onScroll={end ? e => { const n = e.nativeEvent; low.current = n.contentOffset.y + n.layoutMeasurement.height > n.contentSize.height - 120 } : undefined} onContentSizeChange={end ? () => { if (low.current) scroll.current?.scrollToEnd({ animated: false }) } : undefined} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12, paddingBottom: 32, width: '100%', maxWidth: wide ? 1040 : 720, alignSelf: 'center' }}

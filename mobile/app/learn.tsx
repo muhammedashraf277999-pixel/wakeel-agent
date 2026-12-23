@@ -3,7 +3,7 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { Platform, View } from 'react-native'
 import { TimeField } from '../components/time'
-import { Button, Card, Chips, Field, Icon, Note, Row, Screen, T, Tile, Tiles, useColors } from '../components/ui'
+import { Button, Card, Chips, Field, Icon, More, Note, Row, Screen, T, Tile, Tiles, useColors } from '../components/ui'
 import { Today, type Progress } from './progress'
 import { api, useApi, uuidv7 } from '../lib/api'
 import { clock, t } from '../lib/i18n'
@@ -48,6 +48,7 @@ Make a table: course, platform, price, length, language, level, certificate, rat
     {courses.length ? <><T w={700}>{t('كورساتك', 'Your courses')}</T>{courses.map(k => <Card key={k.id} label={k.title} onPress={() => router.push(`/course/${k.id}`)}><Row><Icon name="school" color={c.accent} /><T w={500} lines={1} style={{ flex: 1 }}>{k.title}</T><T size={13} dim>{k.lessons && k.passed === k.lessons ? '✓ ' : ''}{t(`${k.passed} من ${k.lessons}`, `${k.passed} of ${k.lessons}`)}</T></Row></Card>)}<T w={700}>{t('كورس جديد', 'New course')}</T></> : null}
     <Field label={t('عايز تتعلم إيه؟ أي مهارة', 'What do you want to learn? Any skill')} placeholder={t('تحليل البيانات بـ Excel', 'Data analysis with Excel')} value={topic} onChangeText={setTopic} maxLength={150} />
     <T w={500} size={14}>{t('مستواك', 'Your level')}</T><Chips value={level} onChange={setLevel} items={[{ v: 'new', label: t('من الصفر', 'From zero') }, { v: 'some', label: t('عارف الأساسيات', 'Know the basics') }, { v: 'good', label: t('عايز أتعمق', 'Going deeper') }, { v: 'test', label: t('اختبرني', 'Test me') }]} />
+    <More>
     <T w={500} size={14}>{t('وقتك في الأسبوع', 'Time per week')}</T><Chips value={hours} onChange={setHours} items={[3, 5, 10, 15].map(n => ({ v: n, label: t(`${n} ساعات`, `${n} hours`) }))} />
     <Field label={t('هدفك (اختياري)', 'Your goal (optional)')} placeholder={t('ألاقي شغل خلال 3 شهور', 'Find a job in 3 months')} value={goal} onChangeText={setGoal} maxLength={500} />
     <Field multiline label={t('مواقع وموضوعات أتابعها (اختياري)', 'Sites and topics to follow (optional)')} hint={t('كل واحد في سطر. سيبها فاضية وأنا أختار لك.', 'One per line. Leave empty and I will choose.')} value={sites} onChangeText={setSites} maxLength={4000} />
@@ -57,5 +58,6 @@ Make a table: course, platform, price, length, language, level, certificate, rat
     <T w={500} size={14}>{t('أفكرك تذاكر كل يوم؟', 'Remind you to study every day?')}</T><Chips value={remind} onChange={setRemind} items={[{ v: 'no', label: t('لا', 'No') }, { v: 'yes', label: t('آه', 'Yes') }]} />{remind === 'yes' ? <TimeField label={t('الساعة', 'Time')} value={time} onChange={setTime} /> : null}
     <T w={500} size={14}>{t('أبعتلك الجديد في الموضوع؟', 'Send you what is new?')}</T><Chips value={watch} onChange={setWatch} items={[{ v: 'weekly', label: t('كل أسبوع', 'Weekly') }, { v: 'daily', label: t('كل يوم', 'Daily') }, { v: 'no', label: t('لا', 'No') }]} />
     <Button kind="soft" icon="git-compare" disabled={!x || busy} title={t('قارن لي الكورسات الأول', 'Compare the courses first')} onPress={compare} />
+    </More>
   </Screen>
 }

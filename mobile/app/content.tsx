@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { useState } from 'react'
-import { Button, Chips, Field, Note, Screen, T } from '../components/ui'
+import { Button, Chips, Field, More, Note, Screen, T } from '../components/ui'
 import { api, uuidv7 } from '../lib/api'
 import { startChat } from '../lib/ask'
 import { useDraft } from '../lib/draft'
@@ -25,11 +25,13 @@ export default function Content() {
   return <Screen back title={t('وكيل المحتوى', 'Content agent')} footer={<Button icon="create" busy={busy === 'go'} disabled={!!busy || f.topic.trim().length < 3} title={f.count > 1 ? t(`اكتب ${f.count}`, `Write ${f.count}`) : t('اكتب', 'Write')} onPress={act('go', () => startChat(job(f.count), `${p.label}: ${f.topic.trim()}`, { brief: `أنت كاتب محتوى لصاحبك. ${RULES} لما يطلب تعديل، غيّر اللي طلبه بس وابعت النص كامل جاهز للنسخ.` }))} />}>
     <T w={500} size={14}>{t('فين؟', 'Where?')}</T><Chips value={f.where} onChange={on('where')} items={places().map(x => ({ v: x.v, label: x.label }))} />
     <Field multiline label={t('الموضوع', 'Topic')} placeholder={t('عرض الجمعة على القهوة المختصة', 'Friday offer on specialty coffee')} value={f.topic} onChangeText={on('topic')} maxLength={1500} />
+    <More>
     <Field multiline label={t('نشاطك وجمهورك (اختياري، وبيتحفظ)', 'Your business and audience (optional, kept)')} placeholder={t('كافيه في طنطا، والجمهور طلبة جامعة', 'A café in a university town, mostly students')} value={f.brand} onChangeText={on('brand')} maxLength={1000} />
     <T w={500} size={14}>{t('الأسلوب', 'Style')}</T><Chips value={f.tone} onChange={on('tone')} items={Object.entries(tones).map(([v, [label]]) => ({ v, label }))} />
     <T w={500} size={14}>{t('كام واحد؟', 'How many?')}</T><Chips value={f.count} onChange={on('count')} items={[{ v: 1, label: '1' }, { v: 3, label: '3' }, { v: 7, label: t('7: أسبوع كامل', '7: a full week') }]} />
     <T w={500} size={14}>{p.video ? t('صورة غلاف؟', 'A cover picture?') : t('بصورة؟', 'With a picture?')}</T><Chips value={f.picture} onChange={on('picture')} items={[{ v: 1, label: t('آه', 'Yes') }, { v: 0, label: t('لا', 'No') }]} />
     <Button kind="soft" icon="notifications" busy={busy === 'daily'} disabled={!!busy || f.topic.trim().length < 3} title={t('ابعتلي واحد جديد كل يوم 10 الصبح', 'Send me a new one every day at 10')} onPress={act('daily', async () => { await api('POST', '/tasks', { id: daily, title: t(`محتوى يومي: ${f.topic.trim()}`, `Daily content: ${f.topic.trim()}`).slice(0, 200), prompt: `${job(1)}\nدي مهمة يومية: كل مرة فكرة جديدة غير اللي فاتت.`, cron: '0 10 * * *' }); client.invalidateQueries(); router.push(`/task/${daily}`) })} />
+    </More>
     {error ? <Note bad text={error} /> : null}
     <Note text={t('النشر بإيدك: انسخ النص وشارك الصورة. البرنامج مش بيدخل على حساباتك.', 'You publish it: copy the text and share the picture. The app does not enter your accounts.')} />
   </Screen>

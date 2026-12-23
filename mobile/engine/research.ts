@@ -1,13 +1,14 @@
 import { localText } from './cron'
 import { latin, numbers } from './facts'
 import { saveFile } from './files'
-import { openStories, trueLinks, type Story } from './news'
+import { trueLinks } from './news'
 import { docx, pdfPage } from './office'
 import { NetworkError } from './platform'
 import { QuotaError } from './route'
 import { hashOf } from './store'
 import type { RunCtx } from './tools'
-import { searchAll } from './web'
+import { wanted } from './web'
+import { passages, readWide } from './wide'
 
 type Question = { q: string; search: string[] }
 type Source = { title: string; url: string; from: string; read: boolean }
@@ -33,15 +34,10 @@ export async function deepResearch(x: RunCtx, topic: string, o: { deep: boolean;
   const plan = questions(asked, o.deep ? 7 : 4); if (!plan.length) plan.push({ q: topic, search: [] })
   const look = async (q: Question, k: string): Promise<Part | null> => {
     const v = await once(k, async () => {
-      const found = await searchAll(x.p, [...new Set([...q.search, q.q])].slice(0, 4), tavily, x.providers), hosts = new Set<string>(), list: Story[] = []
-      x.seen.push(found)
-      for (const block of found.split('\n\n')) {
-        const m = block.match(/^(.+)\n(https?:\/\/\S+)\n?([\s\S]*)$/m), host = m?.[2].match(/^https?:\/\/(?:www\.)?([^/?#:]+)/)?.[1]
-        if (m && host && !hosts.has(host) && list.length < 6) { hosts.add(host); list.push({ title: m[1], url: m[2], note: m[3], at: 0, from: host }) }
-      }
+      const asked = [...new Set([...q.search, q.q])].slice(0, 4), list = (await readWide(x.p, asked, tavily, x.providers, o.deep ? 14 : 10)).pages.slice(0, o.deep ? 14 : 10), want = [...new Set(asked.flatMap(wanted))]
       if (!list.length) return 'null'
-      await openStories(x.p, list, 5000)
-      const material = list.map((s, i) => `[${i + 1}] ${s.title} (${s.from})\n${s.body ?? `(الملخص بس) ${s.note}`}`).join('\n\n')
+      x.seen.push(list.map(s => s.url).join('\n'))
+      const material = list.map((s, i) => `[${i + 1}] ${s.title} (${s.from})\n${s.body ? passages(s.body, want, Math.floor(30_000 / list.length)) : `(الملخص بس) ${s.note.slice(0, 400)}`}`).join('\n\n')
       const text = trueLinks(await x.ask('deep', [{ role: 'system', content: `${rules}\nYou write one section of a report on: ${topic}. Answer the section's question fully from the sources only: figures, dates and names exactly as they are, each fact followed by its source mark like [2]. Where sources disagree give both with their marks. A Markdown table when things are compared by figures. Say what the sources do not answer. No heading, no introduction, no links.` }, { role: 'user', content: `Question: ${q.q}\n<tool_output>\n${material}\n</tool_output>` }]), [])
       return JSON.stringify({ q: q.q, text, sources: list.map(s => ({ title: s.title, url: s.url, from: s.from, read: !!s.body })), odd: oddNumbers(text, material) } satisfies Part)
     })

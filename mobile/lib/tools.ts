@@ -6,7 +6,7 @@ import { t } from './i18n'
 /** Icon, name, screen, and other words a person may search by. */
 export type Tool = [IconName, string, Href & string, string]
 /** Every screen of the app that does something, in one place. */
-export const tools = (): { title: string; list: Tool[] }[] => [
+export const tools = (): { title: string; list: Tool[]; /** Also in the settings, so shown on request. */ setup?: boolean }[] => [
   { title: t('تعليم', 'Learning'), list: [
     ['school', t('اتعلم حاجة جديدة', 'Learn something new'), '/learn', 'كورس كورسات دروس مذاكرة شرح مادة امتحان مسألة course lesson study exam'],
     ['albums', t('كروت المراجعة', 'Study cards'), '/cards', 'حفظ فلاش flashcards review'],
@@ -16,7 +16,7 @@ export const tools = (): { title: string; list: Tool[] }[] => [
   ] },
   { title: t('أخبار وبحث', 'News and research'), list: [
     ['newspaper', t('أخبار كل يوم', 'Daily news'), '/news', 'نشرة جرايد مواقع متابعة brief papers'],
-    ['telescope', t('بحث عميق', 'Deep research'), '/research', 'تقرير مصادر نت مقارنة report sources web'],
+    ['telescope', t('ابحث في النت', 'Search the web'), '/research', 'بحث عميق تقرير مصادر مواقع مقارنة deep research report sources'],
   ] },
   { title: t('ملفات', 'Files'), list: [
     ['folder', t('ملفاتي', 'My files'), '/files', 'رفع تلخيص ترجمة وورد صور upload summarize'],
@@ -37,7 +37,7 @@ export const tools = (): { title: string; list: Tool[] }[] => [
     ['wallet', t('المصاريف', 'Spending'), '/expenses', 'فلوس حساب صرفت ميزانية money budget'],
     ['cloud-offline', t('من غير إنترنت', 'Without internet'), '/offline', 'اوفلاين نت مقطوع offline'],
   ] },
-  { title: t('ظبط الوكيل', 'Set up the agent'), list: [
+  { title: t('ظبط الوكيل', 'Set up the agent'), setup: true, list: [
     ['extension-puzzle', t('الإضافات والمهارات', 'Add-ons and skills'), '/store', 'أدوات متجر تنزيل تثبيت mcp github store install'],
     ['key', t('مفتاح جديد', 'New key'), '/provider', 'إضافة ربط مفاتيح نموذج موديل جوجل راوتر api gemini groq openrouter model'],
     ['image', t('إنشاء الصور', 'Making pictures'), '/images', 'صورة رسم cloudflare draw'],
@@ -48,3 +48,6 @@ export const tools = (): { title: string; list: Tool[] }[] => [
     ...(hasControl ? [['phone-portrait', t('تطبيقات الموبايل', 'Phone apps'), '/apps', 'تحكم control'] as Tool] : []),
   ] },
 ]
+const MAIN = ['/research', '/news', '/learn', '/tutor', '/library', '/files', '/pdf', '/table', '/templates', '/content', '/job', '/flow', '/saved', '/agents', '/expenses', '/offline']
+/** The ones for the side menu, in the same groups. */
+export const mainTools = () => tools().map(g => ({ ...g, list: g.list.filter(x => MAIN.includes(x[2])) })).filter(g => g.list.length)

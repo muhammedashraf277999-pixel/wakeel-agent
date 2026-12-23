@@ -214,6 +214,22 @@ assert.equal(youtubeId('https://evil.test/youtube.com/watch?v=dQw4w9WgXcQ'), nul
     if (u.endsWith('/upload/v1beta/files')) return R(200, '', { 'x-goog-upload-url': 'https://generativelanguage.googleapis.com/up' }); if (u.endsWith('/up')) return R(200, { file: { name: 'files/1', uri: 'https://generativelanguage.googleapis.com/v1beta/files/1', state: 'ACTIVE' } })
     if (u.includes('groq')) return R(200, { text: 'x', segments: [{ start: 65.2, text: ' hello' }] }); if (u.endsWith('.mp4')) return { ...R(200), body: mp4 }; return R(200, '{}') } } as any
   assert.match(await searchWeb(p, 'خبر', undefined, []), /ar\.test[\s\S]*أخبار:[\s\S]*n\.test/); busy = true; assert.match(await searchWeb(p, 'خبر', undefined, []), /n\.test/); net = false; await assert.rejects(searchWeb(p, 'x', undefined, []), NetworkError); net = true; ok('search survives a source that refuses')
+  {
+    // 60 results over three pages of the search site: some about the subject, some not, some shut.
+    const { passages, readWide, wideText } = await import('../../mobile/engine/wide'), opened: string[] = []; let live = 0, peak = 0
+    const li = (i: number) => `<li class="b_algo"><h2><a href="https://s${i % 25}.test/${i}">solar panels guide ${i}</a></h2><div class="b_caption"><p>solar panels note</p></div></li>`
+    const w = { pdfText: async () => 'solar panels in a pdf. '.repeat(20), fetch: async (u: string) => {
+      const q = new URL(u); if (u.includes('bing.com/search')) { const f = Number(q.searchParams.get('first') ?? 1); return R(200, Array.from({ length: 20 }, (_, i) => li((f - 1) * 2 + i)).join('') + '<li class="b_algo"><h2><a href="https://www.facebook.com/solar">solar panels group</a></h2></li>') }
+      if (!q.hostname.endsWith('.test')) return R(404)
+      opened.push(u); peak = Math.max(peak, ++live); await new Promise(r => setTimeout(r, 2)); live--; const n = Number(q.pathname.slice(1))
+      if (n === 3) return R(403); if (n === 4) return R(200, 'x', { 'content-type': 'application/pdf' })
+      return R(200, `<title>P${n}</title><article>${'<p>menu words that say nothing at all about it here.</p>'.repeat(300)}<p>${n % 5 ? `Solar panels cost FACT${n} pounds this year in Egypt.` : 'nothing here'}</p></article>`, { 'content-type': 'text/html' }) } } as any
+    const got = await readWide(w, ['solar panels', 'price of solar panels'], undefined, [], 30), out = wideText(got, ['solar panels'])
+    assert.equal(opened.length, 30); assert.equal(new Set(opened).size, 30); assert.ok(peak <= 6 && peak > 1); assert.ok(!opened.some(u => u.includes('facebook')))
+    assert.equal(got.read, 29); assert.ok(out.length <= 15_000, String(out.length)); assert.ok((out.match(/FACT\d+/g) ?? []).length >= 15, out.slice(0, 500)); assert.ok(!out.includes('nothing here')); assert.match(out, /facebook\.com\/solar/)
+    assert.equal(passages(`${'a filler line that is long enough to count.\n'.repeat(50)}the wanted solar line is down here, far below.`, ['solar'], 60), 'the wanted solar line is down here, far below.')
+    ok('a wide search opens 30 pages and gives the words that speak of the subject')
+  }
   { const n = hits.length, r = await searchAll(p, ['خبر', 'news', 'خبر'], undefined, []); assert.equal(hits.slice(n).filter(h => h.includes('bing.com/search')).length, 2); assert.equal(r.match(/https:\/\/n\.test\S*/g)!.length, new Set(r.match(/https:\/\/n\.test\S*/g)).size); ok('one search asks in several wordings and lists each page once') }
   const G = [{ name: 'Gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', api_key: 'k', model: 'x', models: ['gemini-3.8-flash', 'gemini-2.5-flash'] }], Q = [{ name: 'Groq', base_url: 'https://api.groq.com/openai/v1', api_key: 'k', model: 'x' }]
   const db = { one: async (_: string, name: string) => (name === 'v.mp4' ? { data: mp4 } : null) } as any, x = { p, db, providers: G, seen: ['https://youtu.be/dQw4w9WgXcQ https://c.test/a.mp4 https://www.tiktok.com/@a/video/1'], mediaMax: 1000 }
@@ -500,7 +516,7 @@ assert.equal(says('سعر الدولار اليوم 47.5 جنيه', 'خبر آخ
 // ---- the teacher
 const cs = id(), say2 = async (chat: string, text: string) => { const mid = id(); await api('POST', `/chats/${chat}`, { id: mid, text }); return until(text, async () => { const m = (await api('GET', `/chats/${chat}`)).messages.find((x: any) => x.id === mid); return ['done', 'failed'].includes(m?.status) && m }) }
 await say2(cs, 'teach me Excel, make a course'); let co = await api('GET', `/courses/${cs}`); assert.deepEqual(co.lessons.map((l: any) => [l.title, l.sources.length]), [['Cells', 1], ['Sums', 0]])
-const t1 = await say2(cs, 'Teach me lesson 1: Cells'); assert.match(t1.result, /lesson true 6/); const qz = await api('GET', `/lessons/${t1.quiz}`); assert.ok(!JSON.stringify(qz).includes('because')); await refused(api('POST', `/lessons/${t1.quiz}`, { answers: [0] }), 400)
+const t1 = await say2(cs, 'Teach me lesson 1: Cells'); assert.match(t1.result, /lesson true 7/); const qz = await api('GET', `/lessons/${t1.quiz}`); assert.ok(!JSON.stringify(qz).includes('because')); await refused(api('POST', `/lessons/${t1.quiz}`, { answers: [0] }), 400)
 const right = qz.questions.map((z: any) => z.options.indexOf('right')), miss = [(right[0] + 1) % 3, right[1], right[2]], r1 = await api('POST', `/lessons/${t1.quiz}`, { answers: miss }); assert.equal(r1.score, 67); assert.equal(r1.passed, false); assert.equal(r1.results[0].why, 'because a')
 assert.equal((await api('GET', `/courses/${cs}`)).lessons[0].weak, 1); assert.equal((await api('POST', `/lessons/${t1.quiz}`, { answers: right })).passed, true); co = await api('GET', `/courses/${cs}`); assert.ok(co.lessons[0].passed && co.lessons[0].tries === 2)
 await say2(cs, 'teach me Excel, make a course'); assert.deepEqual((await api('GET', `/courses/${cs}`)).lessons.map((l: any) => [l.pos, l.title, l.passed]), [[1, 'Cells', true], [2, 'Cells', false], [3, 'Sums', false]]); assert.equal((await api('GET', '/courses'))[0].passed, 1); {
