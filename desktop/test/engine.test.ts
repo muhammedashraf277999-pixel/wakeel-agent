@@ -680,5 +680,12 @@ assert.ok(!readdirSync(dir).some(f => f.includes(b.id))); assert.deepEqual((awai
   const p = nodePlatform(mkdtempSync(join(tmpdir(), 'wakeel-')), vault, () => {}), { wrap } = await import('../../mobile/engine/db'), d = await wrap(await p.openDb('x.db', 'ab'.repeat(32)))
   await d.run("insert into audit (id, action, at) values ('1','x',1)"); await assert.rejects(d.run('delete from audit')); await assert.rejects(d.run("update audit set action = 'y'")); await d.close(); ok('activity log cannot be edited')
 }
+{
+  const { hits } = await import('../../mobile/engine/find'), list = readFileSync('../mobile/lib/tools.ts', 'utf8')
+  assert.ok(hits('', 'قوالب ملفات') && hits('الفاتوره', 'فاتورة خطاب') && hits('pdf', 'أدوات PDF') && hits('كورس اون', 'كورس أونلاين') && hits('ملفات قوالب', 'قوالب الملفات')); assert.ok(!hits('فاتورة', 'مدرس لغات') && !hits('ملفات زر', 'قوالب ملفات'))
+  // Opened from somewhere else than the list of tools.
+  const other = ['_layout', 'agent', 'incoming', 'install', 'local', 'login', 'new']
+  assert.deepEqual(readdirSync('../mobile/app').filter(f => f.endsWith('.tsx')).map(f => f.slice(0, -4)).filter(f => !other.includes(f) && !list.includes(`'/${f}'`)), []); ok('every screen is in the list of tools, and the search finds them')
+}
 await e.close()
 console.log(`${passed} checks passed`); process.exit(0)

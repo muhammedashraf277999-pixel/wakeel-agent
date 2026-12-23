@@ -1,0 +1,50 @@
+import type { Href } from 'expo-router'
+import type { IconName } from '../components/ui'
+import { hasControl } from './background'
+import { t } from './i18n'
+
+/** Icon, name, screen, and other words a person may search by. */
+export type Tool = [IconName, string, Href & string, string]
+/** Every screen of the app that does something, in one place. */
+export const tools = (): { title: string; list: Tool[] }[] => [
+  { title: t('تعليم', 'Learning'), list: [
+    ['school', t('اتعلم حاجة جديدة', 'Learn something new'), '/learn', 'كورس كورسات دروس مذاكرة شرح مادة امتحان مسألة course lesson study exam'],
+    ['albums', t('كروت المراجعة', 'Study cards'), '/cards', 'حفظ فلاش flashcards review'],
+    ['language', t('مدرس لغات', 'Language tutor'), '/tutor', 'إنجليزي محادثة نطق english speaking'],
+    ['library', t('مكتبتي', 'My library'), '/library', 'محفوظ إجابات بحث saved answers'],
+    ['trophy', t('تقدمي', 'My progress'), '/progress', 'هدف نقط أيام goal streak'],
+  ] },
+  { title: t('أخبار وبحث', 'News and research'), list: [
+    ['newspaper', t('أخبار كل يوم', 'Daily news'), '/news', 'نشرة جرايد مواقع متابعة brief papers'],
+    ['telescope', t('بحث عميق', 'Deep research'), '/research', 'تقرير مصادر نت مقارنة report sources web'],
+  ] },
+  { title: t('ملفات', 'Files'), list: [
+    ['folder', t('ملفاتي', 'My files'), '/files', 'رفع تلخيص ترجمة وورد صور upload summarize'],
+    ['document-attach', t('أدوات PDF', 'PDF tools'), '/pdf', 'دمج تقسيم تحويل وورد صفحات بي دي اف merge split convert word'],
+    ['bar-chart', t('تحليل جدول', 'Analyze a table'), '/table', 'إكسل اكسيل رسم بياني أرقام excel csv chart'],
+    ['documents', t('قوالب ملفات', 'File templates'), '/templates', 'فاتورة سيرة ذاتية خطاب إجازة إيصال ميزانية invoice cv letter receipt budget'],
+    ['folder-open', t('فولدر الشغل', 'Work folder'), '/folder', 'ملفات الجهاز device'],
+  ] },
+  { title: t('شغل ومهام', 'Work and tasks'), list: [
+    ['briefcase', t('وكيل الشغل', 'Job agent'), '/job', 'وظيفة وظائف سيرة ذاتية مقابلة cv interview'],
+    ['megaphone', t('وكيل المحتوى', 'Content agent'), '/content', 'بوست منشور سكريبت فيديو إعلان post script ad'],
+    ['git-network', t('مهام متسلسلة', 'Task chain'), '/flow', 'خطوات سلسلة steps'],
+    ['bookmark', t('قائمتي الثابتة', 'My list'), '/saved', 'مهام متكررة محفوظة repeat saved'],
+    ['people', t('فريق الوكلاء', 'Agent team'), '/agents', 'وكيل مبرمج مترجم coder translator'],
+  ] },
+  { title: t('يومك', 'Your day'), list: [
+    ['calendar', t('المواعيد والتذكير', 'Calendar and reminders'), '/events', 'تذكير تنبيه جدول ترتيب اليوم reminder plan'],
+    ['wallet', t('المصاريف', 'Spending'), '/expenses', 'فلوس حساب صرفت ميزانية money budget'],
+    ['cloud-offline', t('من غير إنترنت', 'Without internet'), '/offline', 'اوفلاين نت مقطوع offline'],
+  ] },
+  { title: t('ظبط الوكيل', 'Set up the agent'), list: [
+    ['extension-puzzle', t('الإضافات والمهارات', 'Add-ons and skills'), '/store', 'أدوات متجر تنزيل تثبيت mcp github store install'],
+    ['key', t('مفتاح جديد', 'New key'), '/provider', 'إضافة ربط مفاتيح نموذج موديل جوجل راوتر api gemini groq openrouter model'],
+    ['image', t('إنشاء الصور', 'Making pictures'), '/images', 'صورة رسم cloudflare draw'],
+    ['mail', t('Gmail وتقويم جوجل', 'Gmail and Calendar'), '/google', 'إيميل بريد جيميل email'],
+    ['bulb', t('ذاكرتك', 'What it remembers'), '/memory', 'فاكر معلومات تفضيلات memory'],
+    ['sync', t('مزامنة الأجهزة', 'Device sync'), '/sync', 'موبايل كمبيوتر ربط phone computer'],
+    ['shield-checkmark', t('الأمان والنسخ', 'Security and backup'), '/security', 'قفل بصمة كلمة المرور نسخة احتياطية حذف الحساب lock password delete'],
+    ...(hasControl ? [['phone-portrait', t('تطبيقات الموبايل', 'Phone apps'), '/apps', 'تحكم control'] as Tool] : []),
+  ] },
+]

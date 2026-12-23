@@ -1,3 +1,4 @@
+import { flat } from './find'
 import type { Q } from './db'
 import { ApiError, type Row } from './platform'
 import type { RunCtx, Tool } from './tools'
@@ -40,7 +41,7 @@ export async function progress(q: Q, goal: number | null, now = Date.now()) {
     week: { days: Array.from({ length: 7 }, (_, n) => ({ day: new Date(now - (6 - n) * DAY).getDay(), points: days.get(back(6 - n)) ?? 0 })), quizzes: marks.length, average: marks.length ? Math.round(marks.reduce((n, m) => n + m.score, 0) / marks.length) : null, cards, learned: learned.map(l => l.title), weak }, next: next ?? null }
 }
 
-export const flat = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+export { flat }
 const flatSql = (c: string) => ['أ', 'إ', 'آ'].reduce((s, l) => `replace(${s}, '${l}', 'ا')`, `replace(replace(lower(${c}), 'ة', 'ه'), 'ى', 'ي')`)
 /** Everything the agent has written, found by its words however their letters are spelled. */
 export function library(q: Q, find: string, kind: 'all' | 'news' | 'lessons') {

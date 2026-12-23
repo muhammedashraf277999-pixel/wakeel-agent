@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
-import { Button, Card, Empty, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
-import { api, useApi } from '../../lib/api'
-import { t, when } from '../../lib/i18n'
+import { Button, Card, Empty, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../components/ui'
+import { api, useApi } from '../lib/api'
+import { t, when } from '../lib/i18n'
 import { router } from 'expo-router'
-import { startChat } from '../../lib/ask'
-import { openFile, pickAndUpload } from '../../lib/transfer'
+import { startChat } from '../lib/ask'
+import { openFile, pickAndUpload } from '../lib/transfer'
 
 /** What makes sense for this kind of file, as the message that asks for it. */
 const doable = (f: { name: string; mime: string }): [string, string][] => {
@@ -24,7 +24,7 @@ export default function Files() {
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [ask, setAsk] = useState(''), [open, setOpen] = useState('')
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); await q.refetch() } catch (e) { setError((e as Error).message) } setBusy(false) }
-  return <Screen title={t('ملفاتك', 'Your files')} onRefresh={() => q.refetch()} refreshing={q.isRefetching && !q.isLoading}
+  return <Screen back title={t('ملفاتك', 'Your files')} onRefresh={() => q.refetch()} refreshing={q.isRefetching && !q.isLoading}
     footer={<Button icon="cloud-upload-outline" busy={busy} title={t('ارفع ملف', 'Upload a file')} onPress={() => act(pickAndUpload)} />}>
     <T dim>{t('الوكيل يقدر يقرأ الملفات دي ويضيف عليها: نصوص وأكواد، Word وExcel وPowerPoint وPDF، وصور وفيديو وصوت وzip.', 'The agent can read these and add its own: text, code, Word, Excel, PowerPoint, PDF, pictures, video, sound, zip.')}</T>
     {q.data?.length ? <Card style={{ gap: 12 }}><Field label={t('اسأل ملفاتك', 'Ask your files')} placeholder={t('مثال: مدة العقد كام سنة؟', 'Example: how long is the contract?')} value={ask} onChangeText={setAsk} maxLength={1000} />

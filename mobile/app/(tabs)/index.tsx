@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
 import { AppState, Keyboard, useWindowDimensions, Platform, StyleSheet, TextInput, View } from 'react-native'
-import { Badge, Card, Chips, Icon, Note, Press, Rise, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
+import { Badge, Button, Card, Chips, Icon, Note, Press, Rise, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
 import { Mic } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { askForPermissions, backgroundOn, hasBackground, unrestricted } from '../../lib/background'
@@ -51,11 +51,11 @@ function Saved() {
   const c = useColors(), client = useQueryClient(), list = useApi<{ id: string; title: string }[]>('/saved').data ?? []
   const [busy, setBusy] = useState(''), [error, setError] = useState('')
   const run = async (saved?: string) => { setBusy(saved ?? 'all'); setError(''); try { await api('POST', '/saved/run', { id: uuidv7(), ...(saved ? { saved } : {}) }); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  if (!list.length) return null // the way in is on the tools screen
   return <Card style={{ gap: 12 }}><Row><Icon name="bookmark" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('قائمتي الثابتة', 'My list')}</T>
-      <Press accessibilityRole="button" accessibilityLabel={t('تعديل القائمة', 'Edit list')} onPress={() => router.push('/saved')} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><T size={14} w={500} color={c.accent}>{list.length ? t('تعديل', 'Edit') : t('أضف مهمة', 'Add a task')}</T></Press></Row>
-    {list.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{[...list, ...(list.length > 1 ? [{ id: 'all', title: t('شغّل الكل', 'Run all') }] : [])].map(x => <Press key={x.id} accessibilityRole="button" accessibilityLabel={`${t('شغّل', 'Run')} ${x.title}`} disabled={!!busy} onPress={() => run(x.id === 'all' ? undefined : x.id)}
+      <Press accessibilityRole="button" accessibilityLabel={t('تعديل القائمة', 'Edit list')} onPress={() => router.push('/saved')} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><T size={14} w={500} color={c.accent}>{t('تعديل', 'Edit')}</T></Press></Row>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{[...list, ...(list.length > 1 ? [{ id: 'all', title: t('شغّل الكل', 'Run all') }] : [])].map(x => <Press key={x.id} accessibilityRole="button" accessibilityLabel={`${t('شغّل', 'Run')} ${x.title}`} disabled={!!busy} onPress={() => run(x.id === 'all' ? undefined : x.id)}
       style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, borderRadius: 22, backgroundColor: x.id === 'all' ? c.accent : c.soft, opacity: busy && busy !== x.id ? 0.5 : 1 }}><Icon name={x.id === 'all' ? 'play-forward' : 'play'} size={15} color={x.id === 'all' ? c.onAccent : c.accent} /><T size={14} w={500} lines={1} color={x.id === 'all' ? c.onAccent : c.accent} style={{ maxWidth: 220 }}>{x.title}</T></Press>)}</View>
-      : <T size={14} dim>{t('مهام بتكررها؟ احفظها مرة وشغّلها بضغطة.', 'Tasks you repeat? Save them once and run them with a press.')}</T>}
     {error ? <Note bad text={error} /> : null}</Card>
 }
 
@@ -94,7 +94,7 @@ function Composer({ name, onSent }: { name?: string; onSent: () => void }) {
 
 export default function Tasks() {
   const c = useColors(), client = useQueryClient()
-  const [filter, setFilter] = useState(kept), wide = useWindowDimensions().width >= 900
+  const [filter, setFilter] = useState(kept), [more, setMore] = useState(false), wide = useWindowDimensions().width >= 900
   const q = useApi<Task[]>('/tasks', d => (d?.some(x => open.includes(x.status)) ? 3000 : 20_000))
   const me = useApi<{ ready: boolean; name: string }>('/me')
   const all = q.data ?? []
@@ -105,11 +105,10 @@ export default function Tasks() {
     <Composer name={me.data?.name?.split(' ')[0]} onSent={() => { client.invalidateQueries() }} />
     {me.data && q.data ? <FirstSteps ready={me.data.ready} done={all.some(x => x.last_run_at)} /> : null}
     <Saved />
-    <Card label={t('المصاريف', 'Spending')} onPress={() => router.push('/expenses')} style={{ paddingVertical: 12 }}><Row><Icon name="wallet" color={c.accent} /><T w={500} style={{ flex: 1 }}>{t('المصاريف', 'Spending')}</T></Row></Card>
     {hasBackground && me.data?.ready ? <KeepAwake /> : null}
     {needs.length ? <Card onPress={() => router.push(`/task/${needs[0].id}`)} style={{ backgroundColor: c.warnSoft, borderColor: c.warn }}><Row><Icon name="hand-left" color={c.warn} /><T w={500} color={c.warn} style={{ flex: 1 }}>{needs.length === 1 ? t('مهمة مستنية موافقتك', 'One task needs your OK') : t(`${needs.length} مهام مستنية موافقتك`, `${needs.length} tasks need your OK`)}</T></Row></Card> : null}
     {!q.isLoading && !all.length ? <><T w={700}>{t('ابدأ بفكرة', 'Start with an idea')}</T>
-      {ideas().map((x, i) => <Rise key={x.label} i={i}><Card label={x.label} onPress={() => router.push({ pathname: '/new', params: { prompt: x.prompt, mode: x.mode } })}><Row><View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={x.icon} color={c.accent} /></View><View style={{ flex: 1 }}><T w={500}>{x.label}</T><T size={13} dim lines={1}>{x.prompt}</T></View></Row></Card></Rise>)}</>
+      {ideas().slice(0, more ? undefined : 4).map((x, i) => <Rise key={x.label} i={i}><Card label={x.label} onPress={() => router.push({ pathname: '/new', params: { prompt: x.prompt, mode: x.mode } })}><Row><View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={x.icon} color={c.accent} /></View><View style={{ flex: 1 }}><T w={500}>{x.label}</T><T size={13} dim lines={1}>{x.prompt}</T></View></Row></Card></Rise>)}{more ? null : <Button kind="soft" title={t('أفكار أكتر', 'More ideas')} onPress={() => setMore(true)} />}</>
       : <Chips value={filter} onChange={v => { kept = v; setFilter(v) }} items={[{ v: 'all', label: t('الكل', 'All') }, { v: 'open', label: `${t('شغالة', 'Active')} ${groups.open.length || ''}`.trim() }, { v: 'scheduled', label: `${t('مجدولة', 'Scheduled')} ${groups.scheduled.length || ''}`.trim() }, { v: 'done', label: t('منتهية', 'Finished') }]} />}
     {q.isLoading ? <Skeleton /> : q.error ? <Note bad text={q.error.message} />
       : <View style={wide ? { flexDirection: 'row', flexWrap: 'wrap', gap: 12 } : { gap: 12 }}>{list.map((x, i) => { const bad = x.status === 'failed', warn = x.status === 'waiting_approval'; return <View key={x.id} style={wide ? { width: '48.8%' } : undefined}><Rise i={i}><Card label={x.title} onPress={() => router.push(`/task/${x.id}`)}>

@@ -1,14 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router, Tabs } from 'expo-router'
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { useNavigationState } from 'expo-router/react-navigation'
+import type { ReactNode } from 'react'
+import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon, Press, Row, T, useColors, type IconName } from '../../components/ui'
 import { useApi } from '../../lib/api'
 import { t } from '../../lib/i18n'
 
 type Bar = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0]
-const pages: Record<string, [IconName, () => string]> = { chats: ['chatbubbles', () => t('الشات', 'Chat')], index: ['checkmark-done', () => t('المهام', 'Tasks')], events: ['calendar', () => t('المواعيد', 'Calendar')], tools: ['extension-puzzle', () => t('الأدوات', 'Tools')], files: ['folder', () => t('الملفات', 'Files')], settings: ['settings', () => t('الإعدادات', 'Settings')] }
+const pages: Record<string, [IconName, () => string]> = { chats: ['chatbubbles', () => t('الشات', 'Chat')], index: ['checkmark-done', () => t('المهام', 'Tasks')], events: ['calendar', () => t('المواعيد', 'Calendar')], tools: ['apps', () => t('الأدوات', 'Tools')], settings: ['settings', () => t('الإعدادات', 'Settings')] }
 
 /** On a computer or a wide tablet: everything one press away, with what is running now. */
 function Side({ state }: Bar) {
@@ -27,25 +29,22 @@ function Side({ state }: Bar) {
     {link('school', t('اتعلم حاجة', 'Learn something'), () => router.push('/learn'))}
     {link('newspaper', t('أخبار كل يوم', 'Daily news'), () => router.push('/news'))}
     {link('telescope', t('بحث عميق', 'Deep research'), () => router.push('/research'))}
-    {link('git-network', t('مهام متسلسلة', 'Task chain'), () => router.push('/flow'))}
-    {link('briefcase', t('وكيل الشغل', 'Job agent'), () => router.push('/job'))}
-    {link('megaphone', t('وكيل المحتوى', 'Content agent'), () => router.push('/content'))}
-    {link('cloud-offline', t('من غير إنترنت', 'Without internet'), () => router.push('/offline'))}
-    {link('document-attach', t('أدوات PDF', 'PDF tools'), () => router.push('/pdf'))}
-    {link('library', t('مكتبتي', 'My library'), () => router.push('/library'))}
-    {link('people', t('فريق الوكلاء', 'Agent team'), () => router.push('/agents'))}
-    {link('bookmark', t('قائمتي الثابتة', 'My list'), () => router.push('/saved'))}
-    {link('folder-open', t('فولدر الشغل', 'Work folder'), () => router.push('/folder'))}
-    {link('wallet', t('المصاريف', 'Spending'), () => router.push('/expenses'))}
+    {link('folder', t('الملفات', 'Files'), () => router.push('/files'))}
     </ScrollView>
     {live.length ? <View style={{ gap: 6, marginBottom: 10 }}><T size={12} dim style={{ paddingHorizontal: 6 }}>{t('شغال دلوقتي', 'Running now')}</T>{live.map(x => <Pressable key={x.id} accessibilityRole="button" accessibilityLabel={`${t('افتح', 'Open')} ${x.title}`} onPress={() => router.push(`/task/${x.id}`)} style={{ flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: 6, minHeight: 30 }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: x.status === 'waiting_approval' ? c.warn : c.accent2 }} /><T size={13} lines={1} style={{ flex: 1 }}>{x.title}</T></Pressable>)}</View> : null}
     <Pressable accessibilityRole="button" accessibilityLabel={t('حالة المفاتيح', 'Key status')} onPress={() => router.push(keys.length ? '/settings' : '/provider')} style={{ borderRadius: 14, borderWidth: 1, borderColor: c.line, padding: 12, gap: 2 }}><Row style={{ gap: 8 }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: fine ? c.accent2 : c.warn }} /><T size={13} w={700}>{keys.length ? t(`${fine} من ${keys.length} مفاتيح جاهزة`, `${fine} of ${keys.length} keys ready`) : t('اربط أول مفتاح', 'Connect a key')}</T></Row><T size={12} dim lines={1}>{keys.length ? keys.map(k => k.name).join('، ') : t('مجاني من Gemini', 'Free from Gemini')}</T></Pressable>
   </View>
 }
+/** In a window, tabs that are not open stay behind this one: hidden here, or the keyboard and screen readers reach their buttons. */
+function Seen({ id, children }: { id: string; children: ReactNode }) {
+  const on = useNavigationState(s => s.routes[s.index].key === id)
+  return <View style={{ flex: 1, ...({ visibility: on ? 'visible' : 'hidden' } as object) }}>{children}</View>
+}
 export default function TabsLayout() {
   const c = useColors(), { bottom } = useSafeAreaInsets(), { width } = useWindowDimensions(), wide = width >= 900
   const tab = (name: string) => <Tabs.Screen key={name} name={name} options={{ title: pages[name][1](), tabBarIcon: ({ color }: { color: unknown }) => <Icon name={pages[name][0]} size={23} color={color as string} /> }} />
-  return <Tabs {...(wide ? { tabBar: (b: Bar) => <Side {...b} /> } : {})} screenOptions={{ headerShown: false, tabBarPosition: wide ? 'left' : 'bottom' /* the start side, so the right in Arabic */, tabBarActiveTintColor: c.accent, tabBarInactiveTintColor: c.dim, tabBarLabelStyle: { fontFamily: 'Plex_500', fontSize: width < 400 ? 11 : 12, lineHeight: 20 }, tabBarStyle: { backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderTopWidth: 1, borderRadius: 26, height: 76, marginHorizontal: Math.max(14, (width - 680) / 2), marginBottom: bottom + 10, marginTop: 4, paddingTop: 7, paddingBottom: 9, boxShadow: '0 10px 30px rgba(3, 30, 20, 0.14)' }, sceneStyle: { backgroundColor: c.bg } }}>
-    {['chats', 'index', 'events', 'tools', 'files', 'settings'].map(tab)}
+  return <Tabs {...(wide ? { tabBar: (b: Bar) => <Side {...b} /> } : {})} screenOptions={{ headerShown: false, tabBarPosition: wide ? 'left' : 'bottom' /* the start side, so the right in Arabic */, tabBarActiveTintColor: c.accent, tabBarInactiveTintColor: c.dim, tabBarLabelStyle: { fontFamily: 'Plex_500', fontSize: width < 400 ? 11 : 12, lineHeight: 20 }, tabBarStyle: { backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderTopWidth: 1, borderRadius: 26, height: 76, marginHorizontal: Math.max(14, (width - 680) / 2), marginBottom: bottom + 10, marginTop: 4, paddingTop: 7, paddingBottom: 9, boxShadow: '0 10px 30px rgba(3, 30, 20, 0.14)' }, sceneStyle: { backgroundColor: c.bg } }}
+    {...(Platform.OS === 'web' ? { screenLayout: p => <Seen id={p.route.key}>{p.children}</Seen> } : {})}>
+    {['chats', 'index', 'events', 'tools', 'settings'].map(tab)}
   </Tabs>
 }

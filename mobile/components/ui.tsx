@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics'
 import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { useEffect, useRef, type ComponentRef, type ReactNode } from 'react'
-import { ActivityIndicator, Animated, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
+import { ActivityIndicator, Animated, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { getLang, statusText, t, useTheme } from '../lib/i18n'
 
@@ -43,6 +43,12 @@ export function Card({ children, onPress, style, label }: { children: ReactNode;
   const s = [{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: 20, padding: 16, gap: 8, boxShadow: '0 6px 20px rgba(6, 40, 28, 0.05)' }, style]
   return onPress ? <Press accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={s}>{children}</Press> : <View style={s}>{children}</View>
 }
+/** A short way into a screen. Tiles sit two in a row on a phone and four on a wide screen, all the same width. */
+export function Tile({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  const c = useColors(), { width } = useWindowDimensions(), four = (width >= 900 ? width - 264 : width) >= 720 // the side menu takes 264
+  return <View style={{ flexGrow: 1, flexBasis: four ? '22%' : '45%', maxWidth: four ? '24%' : '49%' }}><Card label={label} onPress={onPress} style={{ paddingVertical: 14, paddingHorizontal: 12 }}><Row style={{ gap: 8 }}><Icon name={icon} color={c.accent} /><T w={500} size={14} lines={2} style={{ flex: 1 }}>{label}</T></Row></Card></View>
+}
+export const Tiles = ({ title, children }: { title?: string; children: ReactNode }) => <View style={{ gap: 8 }}>{title ? <T w={700}>{title}</T> : null}<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{children}</View></View>
 export function Button({ title, onPress, kind = 'main', busy, disabled, icon, style }: { title: string; onPress: () => void; kind?: 'main' | 'soft' | 'bad'; busy?: boolean; disabled?: boolean; icon?: IconName; style?: StyleProp<ViewStyle> }) {
   const c = useColors()
   const [bg, fg] = { main: [c.accent, c.onAccent], soft: [c.soft, c.accent], bad: [c.badSoft, c.bad] }[kind]
