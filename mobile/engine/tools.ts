@@ -18,7 +18,8 @@ import { hashOf, searchRegistry } from './store'
 import type { FollowAsk } from './follow'
 import { watchVideo } from './video'
 import { courseTools } from './course'
-import { makeImage, type Cloudflare } from './image'
+import type { Cloudflare } from './image'
+import { paint } from './picture'
 import { checkFacts } from './facts'
 import { cardTool } from './study'
 import { pdfTool } from './pdf'
@@ -279,13 +280,13 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
       return c.call(t.name, a)
     },
   })
-  all.push({ title: 'رسم صورة', def: def('make_image', 'Create a picture and give it to the user as a file: illustration, logo idea, poster background, product scene, social post. Write the prompt in English and in detail: subject, style, light, colors, composition. Do not ask for written words inside it, they come out wrong. Never sexual content, and never a real person in a scene that did not happen.', {
+  all.push({ title: 'رسم صورة', def: def('make_image', 'Create a picture and give it to the user as a file: illustration, logo idea, poster background, product scene, social post. Write the prompt in English and in detail: subject, style, light, colors, composition. For an exact geometric shape (hexagon, triangle, circle) use draw_shape instead. Do not ask for written words inside it, they come out wrong. Never sexual content, and never a real person in a scene that did not happen.', {
     prompt: S('detailed English description'), name: S('short file name without extension'), shape: { type: 'string', enum: ['square', 'wide', 'tall'] } }, ['prompt', 'name']),
     ...(x.images.cf || x.images.agreed ? {} : { ask: async () => 'صور مجانية من موقع Pollinations العام: وصف الصورة بيتبعت له، والصورة ممكن يشوفها أي حد معاه رابطها. موافقتك بتسري على الصور الجاية كمان' }),
     run: async a => {
-      const m = await makeImage(x.p, x.images.cf, str(a, 'prompt', 3000), String(a.shape ?? 'square')), name = await saveFile(x.db, x.uid(), `${str(a, 'name', 80).replace(/\.\w+$/, '')}.${m.ext}`, m.data, x.runId)
+      const m = await paint(x, str(a, 'prompt', 3000), String(a.shape ?? 'square')), name = await saveFile(x.db, x.uid(), `${str(a, 'name', 80).replace(/\.\w+$/, '')}.${m.ext}`, m.data, x.runId)
       if (!x.images.cf && !x.images.agreed) { await x.db.run("insert into setting (k, v) values ('image_public', '1') on conflict (k) do nothing"); x.images.agreed = true }
-      return `اترسمت واتحفظت باسم ${name} (${m.by})`
+      return `الصورة جاهزة ووصلت لصاحبك: ${name} (${m.by})${m.means ? `. مرسوم فيها: ${m.means}. قوله في سطر إنك رسمت ده.` : ''}${m.wrong ? ` راجعتها واتعادت مرة، ولسه مش مطابقة تماماً: ${m.wrong}. قول لصاحبك ده بصراحة، وماتقولش إنها تمام.` : ''}`
     } })
   if (x.film) all.push({ title: 'عمل فيديو', def: def('make_video', 'Make a finished video file on the device, free: writes the scenes, reads them in an Egyptian voice, draws or finds the shots, adds music and words on the screen. Give everything the user said about it in about, and facts you found with their addresses. If the user wrote the script, set mine to true and put it whole in about.', {
     about: S('the subject, the message, the audience, and any script or facts'), style: { type: 'string', enum: ['explain', 'story', 'ad', 'news', 'motivation', 'funny'] }, seconds: { type: 'integer', description: '10 to 180' }, kinds: { type: 'string', enum: ['drawn', 'real', 'photo', 'mix'], description: 'drawn animated characters, real clips of people, realistic pictures, or a mix' }, shape: { type: 'string', enum: ['tall', 'wide', 'square'] }, man: { type: 'boolean', description: 'a man reads it' }, mine: { type: 'boolean' } }, ['about']), run: a => x.film!(a) })

@@ -8,6 +8,7 @@ import { hasGemini, native } from './gemini'
 import { isMedia, saveFile } from './files'
 import { b64 } from './mail'
 import { SEALED } from './page'
+import { COLOR, figureScript } from './picture'
 import { designScript, SHAPES, type Design } from './design'
 import { nextTime, parseLocal, type Repeat } from './planner'
 import { layDay } from './offline'
@@ -247,10 +248,16 @@ const chartTool = tool('رسم بياني', 'make_chart', 'Draw a clear chart fr
   const data = (Array.isArray(a.data) ? a.data as Args[] : []).slice(0, 60).map((d): [string, number] => [String(d?.name ?? '').slice(0, 80), Number(d?.value)]); if (!data.length || data.some(d => !Number.isFinite(d[1]))) throw new Error('كل قيمة في الرسم لازم تكون رقم')
   const line = a.chart === 'line', title = need(a, 'title', 120); return drawn(x, chartScript(title, word(a.label, 80), line ? data : data.slice(0, 25), line ? 'line' : 'bar'), title)
 })
+const shapeTool = tool('شكل هندسي', 'draw_shape', 'Draw an exact regular geometric shape as a picture: triangle, square, pentagon, hexagon, any polygon, or a circle. Use it only when the user asks for a geometric shape, for a lesson or a diagram.', { sides: { type: 'integer', description: 'number of sides, 0 for a circle' }, label: S('a few words under it, in their language'), color: S('like #0F7A5A'), names: { type: 'boolean', description: 'letters on the corners' } }, ['sides'], async (a, x) => {
+  const n = Math.round(Number(a.sides)); if (!(n === 0 || (n >= 3 && n <= 60))) throw new Error('عدد الأضلاع من 3 لـ 60، و0 للدايرة'); const label = word(a.label, 60)
+  return drawn(x, figureScript({ sides: n, label, color: COLOR.test(word(a.color, 7)) ? word(a.color, 7) : '#0F7A5A', names: a.names === true }), label || `شكل ${n || 'دايرة'}`)
+})
 const designTool = tool('تصميم', 'make_design', 'Make a finished design with written words on it, drawn on the device so Arabic comes out right: social post, story, banner or cover, certificate. Few words. An optional background picture is the name of one of the user\'s pictures or one made by make_image.', { shape: { type: 'string', enum: Object.keys(SHAPES) }, title: S('up to 7 words; on a certificate its title'), subtitle: S('one line; on a certificate the person\'s name'), points: { type: 'array', maxItems: 6, items: { type: 'string' } }, badge: S('tiny label, like an offer'), footer: S('contact, date or signature line'), theme: themeArg, photo: S('picture file name') }, ['shape', 'title'], async (a, x) => {
   const shape = word(a.shape, 20) as Design['shape'], title = need(a, 'title', 160); if (!Object.hasOwn(SHAPES, shape)) throw new Error('اختار shape من المتاح')
   let photo: string | undefined; if (word(a.photo, 300)) { const f = await latest(x, word(a.photo, 300)); if (!f.mime.startsWith('image/')) throw new Error('الخلفية لازم تكون صورة'); if (f.data.length > 8_000_000) throw new Error('الصورة كبيرة، استخدم واحدة أقل من 8 ميجا'); photo = b64(f.data) }
+  // A background drawn in this same task was only a step on the way: it stays in the files, and is not sent with the result.
+  if (photo && x.runId) await x.db.run("update file set run_id = null where run_id = ? and name = ? and mime like 'image/%'", x.runId, word(a.photo, 300))
   const brand = await brandOn(x.db)
   return drawn(x, designScript({ shape, title, subtitle: word(a.subtitle, 240), points: (Array.isArray(a.points) ? a.points : []).filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 6).map(s => s.trim().slice(0, 160)), badge: word(a.badge, 40), footer: word(a.footer, 160) || (brand ? contact(brand).slice(0, 160) : ''), theme: lookOf(a.theme, brand, !!x.runId), photo, ...(brand?.logo ? { logo: brand.logo } : {}) }), title)
 })
-export const deskTools: Tool[] = [chartTool, designTool, search, analyze, translate, plan, forget]
+export const deskTools: Tool[] = [chartTool, shapeTool, designTool, search, analyze, translate, plan, forget]

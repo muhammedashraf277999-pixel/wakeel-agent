@@ -1,13 +1,17 @@
 import type { Platform } from './platform'
-import { NetworkError, text } from './platform'
+import { bytes, hex, NetworkError, text } from './platform'
 
 /** The person's own Cloudflare account. Its free plan stops with an error at the daily limit and never charges. */
 export type Cloudflare = { account: string; token: string }
 const CF = 'https://api.cloudflare.com/client/v4/accounts/', SIZES: Record<string, [number, number]> = { square: [768, 768], wide: [1024, 576], tall: [576, 1024] }
 const BANNED = /\b(nude|naked|nsfw|porn\w*|sexual|sexy|erotic|topless|undress\w*|hentai|lingerie)\b/i
 
-export async function cloudflareImage(p: Platform, c: Cloudflare, prompt: string, steps = 4): Promise<Uint8Array> {
-  const r = await p.fetch(`${CF}${c.account}/ai/run/@cf/black-forest-labs/flux-1-schnell`, { method: 'POST', timeout: 120_000, max: 20_000_000, headers: { authorization: `Bearer ${c.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ prompt: prompt.slice(0, 2048), steps }) })
+/** The newer model first, which follows the words better. If it is not there for this account, the older one. */
+export async function cloudflareImage(p: Platform, c: Cloudflare, prompt: string, shape = 'square', test = false): Promise<Uint8Array> {
+  const run = (model: string, type: string, body: string | Uint8Array) => p.fetch(`${CF}${c.account}/ai/run/@cf/black-forest-labs/${model}`, { method: 'POST', timeout: 120_000, max: 20_000_000, headers: { authorization: `Bearer ${c.token}`, 'content-type': type }, body })
+  const [width, height] = shape === 'square' ? [1024, 1024] : SIZES[shape] ?? [1024, 1024], mark = `w${hex(p.random(12))}`, said = prompt.slice(0, 2048)
+  let r = test ? null : await run('flux-2-klein-4b', `multipart/form-data; boundary=${mark}`, bytes(`${Object.entries({ prompt: said, width, height }).map(([k, v]) => `--${mark}\r\ncontent-disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`).join('')}--${mark}--\r\n`))
+  if (!r || (r.status !== 200 && ![401, 403, 429].includes(r.status))) r = await run('flux-1-schnell', 'application/json', JSON.stringify({ prompt: shape === 'square' ? said : `${said.slice(0, 2000)}, ${shape} composition`, steps: test ? 1 : 8 }))
   const j = (() => { try { return JSON.parse(text(r.body)) as { result?: { image?: string }; errors?: { code?: number; message?: string }[] } } catch { return {} } })()
   if (r.status === 401 || r.status === 403) throw new Error('Cloudflare رفض المفتاح. اتأكد من رقم الحساب، وإن المفتاح له صلاحية Workers AI.')
   if (r.status === 404 || (r.status === 400 && /account|route/i.test(j.errors?.[0]?.message ?? ''))) throw new Error('رقم حساب Cloudflare مش صحيح. انسخه من صفحة Workers AI.')
@@ -29,7 +33,7 @@ async function publicImage(p: Platform, prompt: string, shape: string): Promise<
 }
 export async function makeImage(p: Platform, cf: Cloudflare | null, prompt: string, shape: string): Promise<{ data: Uint8Array; ext: string; by: string }> {
   if (BANNED.test(prompt)) throw new Error('الصورة دي مش مسموح بيها')
-  const data = cf ? await cloudflareImage(p, cf, `${prompt}${shape === 'square' ? '' : `, ${shape} composition`}`) : await publicImage(p, prompt, shape)
+  const data = cf ? await cloudflareImage(p, cf, prompt, shape) : await publicImage(p, prompt, shape)
   const ext = data[0] === 0xff && data[1] === 0xd8 ? 'jpg' : data[0] === 0x89 && data[1] === 0x50 ? 'png' : data[0] === 0x52 && data[8] === 0x57 ? 'webp' : ''
   if (!ext) throw new Error('الرد مش صورة سليمة')
   return { data, ext, by: cf ? 'Cloudflare FLUX' : 'Pollinations' }
