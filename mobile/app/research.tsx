@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Button, Chips, Field, More, Note, Screen, T } from '../components/ui'
 import { startChat } from '../lib/ask'
@@ -5,7 +6,7 @@ import { t } from '../lib/i18n'
 
 /** A long report from many sources, handed over as a file. */
 export default function Research() {
-  const [topic, setTopic] = useState(''), [focus, setFocus] = useState(''), [kind, setKind] = useState<'read' | 'report'>('read'), [deep, setDeep] = useState(0), [format, setFormat] = useState<'docx' | 'pdf'>('docx'), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [topic, setTopic] = useState(useLocalSearchParams<{ about?: string }>().about ?? ''), [focus, setFocus] = useState(''), [kind, setKind] = useState<'read' | 'report'>('read'), [deep, setDeep] = useState(0), [format, setFormat] = useState<'docx' | 'pdf'>('docx'), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const start = async () => {
     setBusy(true); setError('')
     const matters = focus.trim() ? t(`\nالمهم بالنسبة لي: ${focus.trim()}`, `\nWhat matters to me: ${focus.trim()}`) : ''

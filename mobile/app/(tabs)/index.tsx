@@ -9,6 +9,8 @@ import { Mic } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { askForPermissions, backgroundOn, hasBackground, unrestricted } from '../../lib/background'
 import { cronText, getLang, t, when } from '../../lib/i18n'
+import { startChat } from '../../lib/ask'
+import { pick } from '../../lib/pick'
 import { pickPhoto } from '../../lib/transfer'
 
 type Task = { work: Work | null; id: string; title: string; status: string; cron: string | null; watch: number; after: string | null; next_run_at: number | null; last_run_at: number | null; agent: string }
@@ -63,13 +65,14 @@ function Saved() {
 /** The first thing on screen: say what you want and send. */
 function Composer({ name, onSent }: { name?: string; onSent: () => void }) {
   const c = useColors(), ar = getLang() === 'ar'
-  const [text, setText] = useState(''), [id, setId] = useState(uuidv7), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const hour = new Date().getHours()
+  const [text, setText] = useState(''), [id, setId] = useState(uuidv7), /** The part of the app that the person did not want for this text. */ [plain, setPlain] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const hour = new Date().getHours(), found = pick(text), fits = found && found.label !== plain ? found : null
   const send = async () => {
+    if (fits) { Keyboard.dismiss(); router.push(fits.to); setText(''); setPlain(''); return }
     setBusy(true); setError('')
     try {
       await api('POST', '/tasks', { id, prompt: text.trim() })
-      setText(''); setId(uuidv7()); Keyboard.dismiss(); onSent()
+      setText(''); setPlain(''); setId(uuidv7()); Keyboard.dismiss(); onSent()
     } catch (e) { setError((e as Error).message) }
     setBusy(false)
   }
@@ -79,13 +82,15 @@ function Composer({ name, onSent }: { name?: string; onSent: () => void }) {
     <View><T size={14} color="rgba(255,255,255,0.8)">{hour < 12 ? t('صباح الخير', 'Good morning') : t('مساء الخير', 'Good evening')}{name ? (ar ? ` يا ${name}` : `, ${name}`) : ''}</T>
       <T size={24} w={700} color="#FFFFFF">{t('أعمل لك إيه النهارده؟', 'What can I do for you?')}</T></View>
     <View style={{ backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.22)', borderWidth: 1, borderRadius: 20, padding: 8 }}>
-      <TextInput accessibilityLabel={t('اكتب مهمة سريعة', 'Write a quick task')} multiline maxLength={20000} value={text} onChangeText={setText} placeholder={t('اكتب المهمة هنا...', 'Write the task here...')} placeholderTextColor="rgba(255,255,255,0.65)"
+      <TextInput accessibilityLabel={t('اكتب مهمة سريعة', 'Write a quick task')} multiline maxLength={20000} value={text} onChangeText={setText} placeholder={t('اكتب أي حاجة عايزها: سؤال، ملف، فيديو، بحث، خطة...', 'Anything you want: a question, file, video, research, plan...')} placeholderTextColor="rgba(255,255,255,0.65)"
         style={{ color: '#FFFFFF', fontFamily: 'Plex_400', fontSize: 16, lineHeight: 26, minHeight: 60, maxHeight: 160, paddingHorizontal: 8, paddingVertical: 4, textAlignVertical: 'top', textAlign: ar ? 'right' : 'left', writingDirection: ar ? 'rtl' : 'ltr' }} />
+      {fits ? <Row style={{ backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: 14, paddingHorizontal: 12, minHeight: 44, marginBottom: 4 }}><Icon name={fits.icon} size={18} color="#FFFFFF" /><T size={13} color="#FFFFFF" style={{ flex: 1 }}>{t('هفتحها لك في', 'This opens in')}: {fits.label}</T>
+        <Press accessibilityRole="button" accessibilityLabel={t('لأ، نفذها هنا', 'No, just do it here')} onPress={() => setPlain(fits.label)} style={{ minHeight: 44, justifyContent: 'center' }}><T size={13} w={700} color="#FFFFFF">{t('لأ، نفذها هنا', 'No, just do it here')}</T></Press></Row> : null}
       <Row style={{ justifyContent: 'space-between' }}>
         <Press accessibilityRole="button" accessibilityLabel={t('مهمة جديدة', 'New task')} onPress={() => { router.push({ pathname: '/new', params: { prompt: text } }); setText('') }} style={{ minHeight: 44, paddingHorizontal: 8, flexDirection: 'row', gap: 6, alignItems: 'center' }}><Icon name="options-outline" color="#FFFFFF" /><T size={14} color="#FFFFFF">{t('موعد أو ملف', 'Time or file')}</T></Press>
         <View style={{ flex: 1 }} />
         <Press accessibilityRole="button" accessibilityLabel={t('مهمة من صورة', 'Task from a picture')} onPress={async () => { setError(''); try { const p = await pickPhoto(Platform.OS !== 'web'); if (p) { router.push({ pathname: '/new', params: { prompt: text, photo: JSON.stringify(p) } }); setText('') } } catch (e) { setError((e as Error).message) } }} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}><Icon name="camera" size={22} color="#FFFFFF" /></Press>
-        <Mic light onError={setError} onText={s => setText(p => `${p}${p ? ' ' : ''}${s}`)} />
+        <Mic light onError={setError} onText={s => (text.trim() ? setText(p => `${p} ${s}`) : startChat(s, undefined, { talk: true }).catch(e => setError((e as Error).message)))} />
         <Press accessibilityRole="button" accessibilityLabel={t('ابعت المهمة', 'Send task')} disabled={!text.trim() || busy} onPress={send} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', opacity: text.trim() && !busy ? 1 : 0.5 }}><Icon name="arrow-up" size={24} color="#0A3B2D" /></Press>
       </Row>
     </View>

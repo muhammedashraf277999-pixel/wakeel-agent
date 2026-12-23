@@ -1,11 +1,11 @@
 {
   "name": "wakeel-desktop",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "description": "Wakeel: a personal agent that runs on this computer",
   "main": "out/main.cjs",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "esbuild test/engine.test.ts --bundle --platform=node --format=esm --external:@node-rs/argon2 --external:better-sqlite3-multiple-ciphers --external:unpdf --external:@modelcontextprotocol/sdk --outfile=out/test.mjs --log-level=warning && node out/test.mjs",
+    "test": "esbuild test/engine.test.ts --bundle --resolve-extensions=.web.ts,.tsx,.ts,.mjs,.js,.json --platform=node --format=esm --external:@node-rs/argon2 --external:better-sqlite3-multiple-ciphers --external:unpdf --external:@modelcontextprotocol/sdk --outfile=out/test.mjs --log-level=warning && node out/test.mjs",
     "web": "npm run web --prefix ../mobile -- --output-dir ../desktop/web && node -e \"fs.copyFileSync('../mobile/assets/icon.png','web/icon.png')\"",
     "bundle": "esbuild main.ts preload.ts --bundle --platform=node --format=cjs --out-extension:.js=.cjs --outdir=out --external:electron --external:@node-rs/argon2 --external:better-sqlite3-multiple-ciphers --external:unpdf --minify --log-level=warning",
     "speed": "esbuild test/chat-speed.ts --bundle --platform=node --format=esm --external:@node-rs/argon2 --external:better-sqlite3-multiple-ciphers --external:unpdf --outfile=out/speed.mjs --log-level=warning && node out/speed.mjs",

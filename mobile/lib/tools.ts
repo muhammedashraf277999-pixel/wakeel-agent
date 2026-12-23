@@ -37,6 +37,8 @@ export const sections = (): Section[] => [
     { label: t('خطة تسويق', 'Marketing plan'), hint: t('متجر هدوم أطفال أونلاين، ميزانية 5 آلاف في الشهر', 'An online kids clothes shop, $200 a month'), want: 'اعمل خطة تسويق 30 يوم: الجمهور، والرسالة، والقنوات وليه، وجدول أسبوع بأسبوع، وتوزيع الميزانية، و3 أرقام أقيس بيهم. لو ناقص معلومة تفرق اسألني قبل ما تبدأ، وما تخترعش أرقام سوق.' },
     { label: t('طوّر شغلي', 'Improve my business'), hint: t('كافيه صغير، الزباين بتقل بعد الساعة 6', 'A small café that empties after 6 pm'), want: 'شخّص الحالة دي زي مستشار: الأسباب المحتملة وإزاي أتأكد من كل واحد، وبعدها 5 حلول مرتبة بالأثر والتكلفة، وأول خطوة أعملها الأسبوع ده.' },
   ], lists: [{ title: t('الأدوات', 'Tools'), list: [
+      ['flash', t('شغل جاهز بضغطة', 'Ready-made work'), '/ready', 'عرض سعر خطة محتوى دراسة جدوى حملة تقرير شرائح بوربوينت وصف منتجات 90 يوم quote plan campaign slides'],
+      ['color-palette', t('هوية البراند', 'Brand identity'), '/brand', 'لوجو شعار ألوان شركة نشاط logo colors company'],
       ['megaphone', t('وكيل المحتوى', 'Content agent'), '/content', 'بوست منشور سكريبت فيديو إعلان post script ad'],
       ['analytics', t('محلل البيزنس', 'Business analyst'), '/analyst', 'مبيعات أرباح تسعير توقع أرقام sales profit forecast analysis'],
       ['document-attach', t('مراجعة عقد', 'Contract review'), '/review', 'عقد مستند بنود مخاطر محامي قانون contract clause risk legal'],
@@ -48,6 +50,7 @@ export const sections = (): Section[] => [
     { label: t('اكتب رسالة', 'Write a message'), hint: t('اعتذار للمدير عن تأخير التقرير يومين', 'An apology to my manager for a late report'), want: 'اكتب لي الرسالة دي جاهزة للنسخ، بنسختين: واحدة رسمية وواحدة ودودة. قصيرة ومن غير كلام محفوظ. ما تبعتهاش.' },
     { label: t('خطة', 'A plan'), hint: t('أنقل شقة خلال شهر', 'Move to a new flat within a month'), want: 'اعمل لي خطة تنفيذ خطوة بخطوة بمواعيد في جدول، واللي محتاجه لكل خطوة، وإيه ممكن يعطلها. لو ناقص معلومة تفرق اسألني قبل ما تبدأ.' },
   ], lists: [{ title: t('يومك ومهامك', 'Your day and tasks'), list: [
+      ['briefcase', t('مساحات العملاء والمشاريع', 'Client and project spaces'), '/spaces', 'عميل عملاء مشروع مساحة فولدر client customer room'],
       ['rocket', t('المشاريع والأهداف', 'Projects and goals'), '/projects', 'هدف مشروع خطوات ينفذ لوحده مستقل goal project autonomous tasks'],
       ['people-circle', t('مساعد الاجتماعات', 'Meeting assistant'), '/meeting', 'اجتماع محضر تسجيل قرارات meeting minutes recording'],
       ['mic', t('كلّمه بصوتك', 'Talk to it'), '/talk', 'صوت مكالمة محادثة صوتية أوامر اتكلم voice call speak command'],
@@ -81,7 +84,8 @@ export const setup = (): Tool[] => [
   ['mail', t('Gmail وتقويم جوجل', 'Gmail and Calendar'), '/google', 'إيميل بريد جيميل email'],
   ['bulb', t('ذاكرتك', 'What it remembers'), '/memory', 'فاكر معلومات تفضيلات memory'],
   ['sync', t('مزامنة الأجهزة', 'Device sync'), '/sync', 'موبايل كمبيوتر ربط phone computer'],
-  ['shield-checkmark', t('الأمان والنسخ', 'Security and backup'), '/security', 'قفل بصمة كلمة المرور نسخة احتياطية حذف الحساب lock password delete'],
+  ['archive', t('نقل ونسخ احتياطي', 'Transfer and backup'), '/backup', 'نسخة احتياطية نقل موبايل جديد كمبيوتر استرجاع backup restore move'],
+  ['shield-checkmark', t('الأمان', 'Security'), '/security', 'قفل بصمة كلمة المرور حذف الحساب lock password delete'],
   ...(hasControl ? [['phone-portrait', t('تطبيقات الموبايل', 'Phone apps'), '/apps', 'تحكم control'] as Tool] : []),
 ]
 /** Every screen of the app that does something, in one place. */

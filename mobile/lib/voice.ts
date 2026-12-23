@@ -5,7 +5,10 @@ import { pickBytes } from './transfer'
 
 /** What the person said, or null. */
 export const listen = (voice?: string, _handsFree?: boolean) => Native.listen(voice ?? (getLang() === 'ar' ? 'ar-EG' : 'en-US'))
-export const stopListening = () => {} // the system's screen ends by itself
+export const stopListening = (_drop?: boolean) => {} // the system's screen ends by itself
+/** The screen stays on during a voice conversation: a sleeping phone cannot listen. */
+export const stayAwake = (on: boolean) => { Native.stayAwake(on).catch(() => {}) }
+export const handsFreeWork = false
 /** `other` is the language of the lines that are not Arabic. */
 export const speak = async (text: string, other = 'en-US') => { const s = await natural(text, other); return s && await Native.play(s).catch(() => false) ? true : Native.speak(text, other) }
 /** The voice of the device, which starts at once and costs nothing. */

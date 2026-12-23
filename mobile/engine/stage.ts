@@ -146,6 +146,7 @@ async function stage(){
   if(D.kind==='photo'){pic=await createImageBitmap(new Blob([bin(D.media)]))}
   if(D.kind==='clip'){video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';video.src=URL.createObjectURL(new Blob([bin(D.media)],{type:D.mime||'video/mp4'}));await new Promise((ok,no)=>{video.onloadeddata=ok;video.onerror=()=>no(new Error('clip'));setTimeout(()=>no(new Error('clip')),20000)})}
   const before=D.before?await createImageBitmap(new Blob([bin(D.before)])):null;
+  const logo=D.logo?await createImageBitmap(new Blob([bin(D.logo)])):null;
   const grain=canvas(256,256),gg=grain.getContext('2d'),gd=gg.createImageData(256,256);for(let i=0;i<gd.data.length;i+=4){const v=rnd(i)*255;gd.data[i]=gd.data[i+1]=gd.data[i+2]=v;gd.data[i+3]=10}gg.putImageData(gd,0,0);
   const vig=g.createRadialGradient(W/2,H*.46,Math.min(W,H)*.45,W/2,H/2,Math.hypot(W,H)*.6);vig.addColorStop(0,'rgba(5,8,20,0)');vig.addColorStop(1,'rgba(5,8,20,'+(D.color==='cinema'?.5:.26)+')');
   const rtl=s=>/[\u0590-\u08ff]/.test(s),wrap=(s,font,w)=>{g.font=font;const o=[];let l='';for(const x of s.split(/\s+/).filter(Boolean)){const n=l?l+' '+x:x;if(g.measureText(n).width<=w||!l)l=n;else{o.push(l);l=x}}if(l)o.push(l);return o};

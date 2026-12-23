@@ -48,3 +48,5 @@ export async function importAll(q: Q, data: Record<string, Row[]>) {
     for (const r of data[t] ?? []) { const use = cols.filter(c => c in r); await q.run(`insert into ${t} (${use.join(',')}) values (${use.map(() => '?').join(',')})`, ...use.map(c => r[c] as Val)) }
   }
 }
+/** What a copy holds, for a person to see before trusting or using it. */
+export const inside = (d: Record<string, Row[]>) => ({ chats: d.chat?.length ?? 0, tasks: d.task?.filter(t => !t.chat_id).length ?? 0, files: d.file?.length ?? 0, spaces: d.space?.length ?? 0, keys: d.provider?.length ?? 0 })

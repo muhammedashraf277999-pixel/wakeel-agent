@@ -6,14 +6,14 @@ export async function saveBytes({ name, mime, data }: { name: string; mime: stri
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
 }
 export const openFile = async (id: string) => saveBytes(await api('GET', `/files/${id}`))
-export const pickBytes = (accept = '') => new Promise<{ name: string; data: Uint8Array } | null>((ok, no) => {
+export const pickBytes = (accept: string | number = '') => new Promise<{ name: string; data: Uint8Array } | null>((ok, no) => {
   const i = document.createElement('input')
-  i.type = 'file'; i.accept = accept
+  i.type = 'file'; i.accept = typeof accept === 'string' ? accept : ''
   i.oncancel = () => ok(null)
   i.onchange = () => { const f = i.files?.[0]; if (!f) return ok(null); f.arrayBuffer().then(b => ok({ name: f.name, data: new Uint8Array(b) }), no) }
   i.click()
 })
-export async function pickAndUpload(): Promise<string | null> { const f = await pickBytes(); return f && (await api('POST', '/files', f)).name }
+export async function pickAndUpload(space?: string): Promise<string | null> { const f = await pickBytes(); return f && (await api('POST', '/files', { ...f, space })).name }
 /** A photo ready for a model. Null when the person changed their mind. */
 export async function pickPhoto(_camera: boolean): Promise<{ id: string; name: string } | null> {
   const f = await pickBytes('image/*')

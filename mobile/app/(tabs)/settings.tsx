@@ -51,7 +51,7 @@ export default function Settings() {
     {line(t('ذاكرتك', 'What it remembers'), memories.data?.length ? t(`فاكر عنك ${memories.data.length}. شوفها وعدلها وامسحها`, `${memories.data.length} things. See, edit or erase them`) : t('لسه مش فاكر عنك حاجة', 'Nothing yet'), () => router.push('/memory'))}
     <T w={700}>{t('بياناتك على كل أجهزتك', 'Your data on every device')}</T>
     {line(t('مزامنة الموبايل والكمبيوتر', 'Phone and computer sync'), t('متشفرة ومن غير سيرفر، على الواي فاي بتاعك', 'Encrypted, no server, over your own Wi-Fi'), () => router.push('/sync'))}
-    {line(t('نسخة احتياطية متشفرة', 'Encrypted backup'), t('انقل دروسك ومهامك لموبايل أو كمبيوتر جديد', 'Move your lessons and tasks to a new phone or computer'), () => router.push('/security'), 'backup')}
+    {line(t('نسخة احتياطية متشفرة', 'Encrypted backup'), t('انقل دروسك ومهامك لموبايل أو كمبيوتر جديد', 'Move your lessons and tasks to a new phone or computer'), () => router.push('/backup'), 'backup')}
     <T w={700}>{t('الأمان', 'Security')}</T>
     {line(t('القفل وكلمة المرور وسجل النشاط', 'App lock, password and activity'), t('بصمة، تغيير كلمة المرور، وحذف الحساب', 'Fingerprint, password change, account deletion'), () => router.push('/security'))}
     {hasBackground ? <Background /> : null}

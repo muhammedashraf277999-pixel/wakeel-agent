@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Platform, View } from 'react-native'
 import { TimeField } from '../components/time'
@@ -12,7 +12,7 @@ import { pickAndUpload, pickPhoto } from '../lib/transfer'
 /** Starts a course as a chat, so every lesson continues in the same talk, and follows the chosen sites as a normal watch task. */
 export default function Learn() {
   const client = useQueryClient(), [ids] = useState(() => ({ chat: uuidv7(), message: uuidv7(), watch: uuidv7(), study: uuidv7() })), c = useColors(), courses = useApi<{ id: string; title: string; lessons: number; passed: number; due: number }[]>('/courses').data ?? [], day = useApi<Progress>('/progress').data
-  const [topic, setTopic] = useState(''), [level, setLevel] = useState<'new' | 'some' | 'good' | 'test'>('new'), [hours, setHours] = useState(5), [goal, setGoal] = useState(''), [sites, setSites] = useState(''), [videos, setVideos] = useState(''), [files, setFiles] = useState<string[]>([]), [watch, setWatch] = useState<'no' | 'daily' | 'weekly'>('no'), [remind, setRemind] = useState<'no' | 'yes'>('no'), [time, setTime] = useState('20:00')
+  const [topic, setTopic] = useState(useLocalSearchParams<{ about?: string }>().about ?? ''), [level, setLevel] = useState<'new' | 'some' | 'good' | 'test'>('new'), [hours, setHours] = useState(5), [goal, setGoal] = useState(''), [sites, setSites] = useState(''), [videos, setVideos] = useState(''), [files, setFiles] = useState<string[]>([]), [watch, setWatch] = useState<'no' | 'daily' | 'weekly'>('no'), [remind, setRemind] = useState<'no' | 'yes'>('no'), [time, setTime] = useState('20:00')
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const knows = { new: t('مبتدئ من الصفر', 'a complete beginner'), some: t('عارف الأساسيات', 'know the basics'), good: t('متوسط وعايز أتعمق', 'intermediate and want depth'), test: t('مستواه بيتحدد باختبار', 'level set by a test') }[level], x = topic.trim(), s = sites.trim(), v = videos.trim()
   const start = async () => {

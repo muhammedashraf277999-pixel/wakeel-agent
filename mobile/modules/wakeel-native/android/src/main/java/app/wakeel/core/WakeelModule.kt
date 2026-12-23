@@ -177,6 +177,7 @@ class WakeelModule : Module() {
       }
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("hideScreen") { on: Boolean -> appContext.currentActivity?.window?.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_SECURE) else clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }; Unit }.runOnQueue(Queues.MAIN)
+    AsyncFunction("stayAwake") { on: Boolean -> appContext.currentActivity?.window?.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }; Unit }.runOnQueue(Queues.MAIN)
     Function("notify") { title: String, text: String -> Background.notify(context, title, text) }
     Function("setBackground") { on: Boolean -> Background.set(context.applicationContext, on) }
     Function("unrestricted") { context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Choose, Result, useFree } from '../components/free'
-import { Looks } from '../components/looks'
+import { Looks, type Look } from '../components/looks'
 import { Button, Card, Chips, Field, Icon, More, Note, Row, Screen, T, useColors } from '../components/ui'
 import { router } from 'expo-router'
 import { startChat } from '../lib/ask'
@@ -18,14 +18,14 @@ const kinds = (): { v: Kind; label: string; hint: string; about: string; want: s
 const bare = (s: string) => s.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim(), digits = (s: string) => s.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/(\d)[,٬](?=\d{3}\b)/g, '$1')
 /** Files and designs. The person's own words are laid out on the device with no model; writing new ones needs a model. */
 export default function Make() {
-  const c = useColors(), free = useFree(), [kind, setKind] = useState<Kind>('pdf'), [text, setText] = useState(''), [theme, setTheme] = useState('green'), [shape, setShape] = useState('post'), [line, setLine] = useState(0), [photo, setPhoto] = useState<string[]>([]), [foot, setFoot] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const c = useColors(), free = useFree(), [kind, setKind] = useState<Kind>('pdf'), [text, setText] = useState(''), [theme, setTheme] = useState<Look>('brand'), [shape, setShape] = useState('post'), [line, setLine] = useState(0), [photo, setPhoto] = useState<string[]>([]), [foot, setFoot] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const all = kinds(), k = all.find(x => x.v === kind)!, how = kind === 'docx' ? all[0] : k, lines = text.split('\n').map(s => s.trim()).filter(Boolean), title = bare(lines[0] ?? '').replace(/^#+\s*/, '').slice(0, 60)
   const lay = () => {
     if (kind === 'design') return free.run('make_design', { shape, theme, title: title || bare(lines[0]), subtitle: lines[1] && !/^[-*•]/.test(lines[1]) ? lines[1] : '', points: lines.slice(lines[1] && !/^[-*•]/.test(lines[1]) ? 2 : 1).map(bare), footer: foot.trim(), ...(photo[0] ? { photo: photo[0] } : {}) })
     if (kind === 'chart') return free.run('make_chart', { title, chart: line ? 'line' : 'bar', data: lines.slice(1).map(l => { const m = digits(bare(l)).match(/^(.*?)[\s,،:：|\t]*(-?\d+(?:\.\d+)?)\s*%?$/); return { name: m?.[1].trim() || l, value: m ? Number(m[2]) : NaN } }) })
     return free.run('make_document', { name: `${title.replace(/[\\/:*?"<>|]/g, ' ').trim() || t('ملف', 'File')}.${kind}`, theme, ...(kind === 'xlsx' ? { table: text } : { content: text, plain: true }) })
   }
-  const write = async () => { setBusy(true); setError(''); try { await startChat(`اعمل لي ${k.want} عن: ${text.trim()}\n${kind === 'design' ? `بـ make_design مقاس ${shape}` : kind === 'chart' ? 'بـ make_chart' : `اكتب المحتوى كامل واحفظه بـ make_document بنوع ${kind}`}، والألوان theme=${theme}.${photo[0] ? ` استخدم الصورة ${photo[0]} خلفية.` : ''}`, `${k.label}: ${title}`) } catch (e) { setError((e as Error).message) } setBusy(false) }
+  const write = async () => { setBusy(true); setError(''); try { await startChat(`اعمل لي ${k.want} عن: ${text.trim()}\n${kind === 'design' ? `بـ make_design مقاس ${shape}` : kind === 'chart' ? 'بـ make_chart' : `اكتب المحتوى كامل واحفظه بـ make_document بنوع ${kind}`}${theme === 'brand' ? '' : `، والألوان theme=${theme}`}.${photo[0] ? ` استخدم الصورة ${photo[0]} خلفية.` : ''}`, `${k.label}: ${title}`) } catch (e) { setError((e as Error).message) } setBusy(false) }
   return <Screen back title={t('اعمل ملف أو صورة', 'Make a file or picture')} footer={<Row><Button style={{ flex: 1 }} icon="color-wand" busy={free.busy} disabled={free.busy || busy || text.trim().length < 3} title={t('نسّق كلامي', 'Design my words')} onPress={lay} /><Button style={{ flex: 1 }} kind="soft" icon="sparkles" busy={busy} disabled={free.busy || busy || text.trim().length < 3} title={t('اكتبه لي', 'Write it for me')} onPress={write} /></Row>}>
     <Chips value={kind} onChange={v => { setKind(v); free.clear() }} items={all.map(x => ({ v: x.v, label: x.label }))} />
     <Field multiline label={t('كلامك أو الموضوع', 'Your words or the subject')} hint={how.about} placeholder={how.hint} value={text} onChangeText={setText} maxLength={18_000} style={{ minHeight: 150 }} />

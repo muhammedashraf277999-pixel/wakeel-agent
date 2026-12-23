@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { Button, Card, Chips, Empty, Field, Note, Row, Screen, Skeleton, T, useColors } from '../components/ui'
@@ -10,7 +10,7 @@ type P = { id: string; title: string; auto: number; closed: number; items: numbe
 export function Bar({ share }: { share: number }) { const c = useColors(); return <View style={{ height: 6, borderRadius: 3, backgroundColor: c.soft, overflow: 'hidden' }}><View style={{ width: `${Math.round(share * 100)}%`, height: '100%', borderRadius: 3, backgroundColor: c.accent }} /></View> }
 /** Goals and projects: the agent plans them, and does them to the end by itself when asked to. */
 export default function Projects() {
-  const c = useColors(), client = useQueryClient(), q = useApi<P[]>('/projects', d => (d?.some(p => p.auto) ? 4000 : false)), [goal, setGoal] = useState(''), [auto, setAuto] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const c = useColors(), client = useQueryClient(), q = useApi<P[]>('/projects', d => (d?.some(p => p.auto) ? 4000 : false)), [goal, setGoal] = useState(useLocalSearchParams<{ goal?: string }>().goal ?? ''), [auto, setAuto] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const start = async () => { setBusy(true); setError(''); try { const id = uuidv7(); await api('POST', '/projects', { id, goal: goal.trim(), auto: auto === 1, plan: auto !== 2 }); setGoal(''); await client.invalidateQueries({ queryKey: ['/projects'] }); router.push(`/project/${id}`) } catch (e) { setError((e as Error).message) } setBusy(false) }
   return <Screen back title={t('المشاريع والأهداف', 'Projects and goals')} footer={<Button icon={auto === 1 ? 'rocket' : 'list'} busy={busy} disabled={busy || goal.trim().length < 5} title={auto === 1 ? t('ابدأ ونفّذ لحد الآخر', 'Start and work to the end') : t('اعمل المشروع', 'Make the project')} onPress={start} />}>
     <Field multiline label={t('الهدف', 'Goal')} placeholder={t('عايز أفتح متجر أونلاين لهدوم أطفال بميزانية 20 ألف: دراسة سوق، ومنافسين، وخطة، وملف Excel بالميزانية', 'Open an online shop for kids clothes with $1,000: market, competitors, plan and a budget sheet')} value={goal} onChangeText={setGoal} maxLength={6000} />

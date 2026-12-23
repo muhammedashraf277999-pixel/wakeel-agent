@@ -1,1 +1,1 @@
-{ "compilerOptions": { "strict": true, "target": "ES2023", "module": "ESNext", "moduleResolution": "bundler", "noEmit": true, "skipLibCheck": true, "types": ["node"], "lib": ["ES2023", "DOM"] }, "include": ["*.ts", "test/*.ts"] }
+{ "compilerOptions": { "jsx": "react-jsx", "strict": true, "target": "ES2023", "module": "ESNext", "moduleResolution": "bundler", "noEmit": true, "skipLibCheck": true, "types": ["node"], "lib": ["ES2023", "DOM"] }, "include": ["*.ts", "test/*.ts"] }

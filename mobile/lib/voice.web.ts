@@ -16,14 +16,18 @@ function onQuiet(mic: MediaStream, spoke: () => void) {
 /** Records until `stopListening`, then turns it into text with the person's own provider. */
 export async function listen(_voice?: string, handsFree = false): Promise<string | null> {
   const mic = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => { throw new Error('المايك مقفول أو مش موجود') }), parts: Blob[] = []
-  let heard = false, quiet = null as (() => void) | null
-  const r = rec = new MediaRecorder(mic, { mimeType: 'audio/webm' }), limit = setTimeout(stopListening, 120_000)
+  dropped = false; let heard = false, quiet = null as (() => void) | null
+  const r = rec = new MediaRecorder(mic, { mimeType: 'audio/webm' }), limit = setTimeout(() => stopListening(), 120_000)
   await new Promise<void>(ok => { r.ondataavailable = e => parts.push(e.data); r.onstop = () => ok(); r.start(); if (handsFree) quiet = onQuiet(mic, () => { heard = true }) })
-  clearTimeout(limit); quiet?.(); if (quiet && !heard) { mic.getTracks().forEach(x => x.stop()); rec = null; return null }
+  clearTimeout(limit); quiet?.(); if (dropped || quiet && !heard) { mic.getTracks().forEach(x => x.stop()); rec = null; return null }
   mic.getTracks().forEach(x => x.stop()); rec = null
   return (await api<{ text: string }>('POST', '/transcribe', { name: 'voice.webm', data: new Uint8Array(await new Blob(parts).arrayBuffer()) })).text || null
 }
-export const stopListening = () => { if (rec?.state === 'recording') rec.stop() }
+let dropped = false
+/** `drop` throws away what was said until now. */
+export const stopListening = (drop = false) => { if (rec?.state === 'recording') { dropped = drop; rec.stop() } }
+export const stayAwake = (_on: boolean) => {}
+export const handsFreeWork = true
 let playing: HTMLAudioElement | null = null, turn = 0
 export const stopSpeaking = () => { turn++; speechSynthesis.cancel(); playing?.pause(); playing = null }
 export const speaking = () => !!playing || speechSynthesis.speaking || speechSynthesis.pending
@@ -50,7 +54,7 @@ function device(text: string, other: string) {
 }
 /** Sound only, until `stopListening`. A video is chosen as a file here. */
 export async function record(_video = false): Promise<Uint8Array | null> {
-  const mic = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => { throw new Error('المايك مقفول أو مش موجود') }), parts: Blob[] = [], r = rec = new MediaRecorder(mic, { mimeType: 'audio/webm' }), limit = setTimeout(stopListening, 60_000)
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => { throw new Error('المايك مقفول أو مش موجود') }), parts: Blob[] = [], r = rec = new MediaRecorder(mic, { mimeType: 'audio/webm' }), limit = setTimeout(() => stopListening(), 60_000)
   await new Promise<void>(ok => { r.ondataavailable = e => parts.push(e.data); r.onstop = () => ok(); r.start() })
   clearTimeout(limit); mic.getTracks().forEach(x => x.stop()); rec = null; return new Uint8Array(await new Blob(parts).arrayBuffer())
 }

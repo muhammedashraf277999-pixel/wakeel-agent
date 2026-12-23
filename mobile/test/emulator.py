@@ -12,6 +12,7 @@ def written(req):
     """Answers the parts of the app that ask for JSON."""
     top = str(req['messages'][0]['content']); say = lambda o: {'role': 'assistant', 'content': json.dumps(o)}
     if top.startswith('You write short videos'): return say(FILM)
+    if top.startswith('You change one part'): return {'role': 'assistant', 'content': 'PARTNEW'}
     if top.startswith('You cut a goal'): return say({'title': 'shopgoal', 'items': [{'title': 'study market', 'who': 'agent'}, {'title': 'write plan', 'who': 'agent'}]})
     if top.startswith('You check whether'): return say({'reached': True, 'report': 'PLANREADY'})
 def control(req):
@@ -43,7 +44,7 @@ class H(BaseHTTPRequestHandler):
         if self.command == 'GET' and self.path != '/v1/models': self.send_response(404); self.send_header('content-length', '0'); self.end_headers(); return
         if self.path == '/v1/models': out = {'data': [{'id': 'auto'}]}
         else:
-            req = json.loads(body); text = req['messages'][-1]['content']; check = 'You check an answer' in str(req['messages'][0]['content'])
+            req = json.loads(body); text = next(x['content'] for x in reversed(req['messages']) if x['role'] != 'user' or not str(x['content']).startswith('مراجعة قبل')); check = 'You check an answer' in str(req['messages'][0]['content'])
             if not check: asked.append((time.time(), text))
             out = {'model': 'auto', 'choices': [{'message': check and {'role': 'assistant', 'content': '{"ok":true}'} or written(req) or control(req) or {'role': 'assistant', 'content': 'ANSWER ' + text}}]}
             if req.get('stream') and out['choices'][0]['message'].get('content'):
@@ -98,7 +99,7 @@ def model_gets(text, wait):
         if n: time.sleep(4); return n
         time.sleep(1)
     fail(f'the model never got: {text}')
-IN = {'استوديو الفيديو': 'الاستوديو', 'المشاريع والأهداف': 'المساعد الشخصي', 'ملفاتي': 'المساعد الشخصي', 'من غير إنترنت': 'المساعد الشخصي', 'مهام متسلسلة': 'المساعد الشخصي', 'أدواتي الخاصة': 'المساعد الشخصي', 'وكيل الشغل': 'التسويق والبيزنس', 'وكيل المحتوى': 'التسويق والبيزنس', 'اعمل ملف أو صورة': 'الاستوديو', 'المتابعة اليومية': 'البحث العميق', 'ابحث في النت': 'البحث العميق', 'كلّمه بصوتك': 'المساعد الشخصي'}
+IN = {'شغل جاهز بضغطة': 'التسويق والبيزنس', 'هوية البراند': 'التسويق والبيزنس', 'مساحات العملاء والمشاريع': 'المساعد الشخصي', 'استوديو الفيديو': 'الاستوديو', 'المشاريع والأهداف': 'المساعد الشخصي', 'ملفاتي': 'المساعد الشخصي', 'من غير إنترنت': 'المساعد الشخصي', 'مهام متسلسلة': 'المساعد الشخصي', 'أدواتي الخاصة': 'المساعد الشخصي', 'وكيل الشغل': 'التسويق والبيزنس', 'وكيل المحتوى': 'التسويق والبيزنس', 'اعمل ملف أو صورة': 'الاستوديو', 'المتابعة اليومية': 'البحث العميق', 'ابحث في النت': 'البحث العميق', 'كلّمه بصوتك': 'المساعد الشخصي'}
 def tabs():
     """Back until the tabs show."""
     for _ in range(6):
@@ -217,8 +218,8 @@ def top():
     time.sleep(1.5)
 # Providers that are not in the list, from half an address and a key, there after the app is closed.
 for name in ('mine1', 'mine2'):
-    tabs(); tap('الإعدادات'); tap('إضافة مفتاح', scroll=True); tap('غيره'); type_in('الاسم', name); type_in('العنوان', 'localhost:3001'); find('المفتاح', edit=True, scroll=True); type_in('المفتاح', 'kkkk'); shot('other'); tap('جرّب الاتصال واحفظ'); find('إضافة مفتاح', scroll=True); find(name, scroll=True)
-shot('providers'); adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8); tabs(); tap('الإعدادات'); find('mine1', scroll=True, wait=60); find('mine2', scroll=True); print('ok  other providers are added and kept')
+    tabs(); tap('الإعدادات'); top(); tap('إضافة مفتاح', scroll=True); tap('غيره'); type_in('الاسم', name); type_in('العنوان', 'localhost:3001'); find('المفتاح', edit=True, scroll=True); type_in('المفتاح', 'kkkk'); shot('other'); tap('جرّب الاتصال واحفظ'); time.sleep(4); top(); find(name, scroll=True)
+shot('providers'); adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8); tabs(); tap('الإعدادات'); top(); find('mine1', scroll=True, wait=60); find('mine2', scroll=True); print('ok  other providers are added and kept')
 # A goal done to its end alone.
 tool('المشاريع والأهداف'); type_in('الهدف', 'open%sa%sshop'); shot('projects'); tap('ابدأ ونفّذ لحد الآخر'); comes('PLANREADY', 120); shot('project'); print('ok  a goal is planned and done to its end by itself')
 # A film made on the phone from a drawn scene and a video of the person's own.
@@ -229,6 +230,11 @@ tap('من غير راوي', scroll=True); top(); tap('اعمل الفيديو');
 tap('احفظه أو شاركه'); time.sleep(5); movie = adb('exec-out', f'cat /data/data/{APP}/cache/shared/Saving.mp4', raw=True); open('shot-film.mp4', 'wb').write(movie)
 if movie[4:8] != b'ftyp' or len(movie) < 100_000: fail('the film did not come out')
 print('ok  a film is made on the phone', len(movie), 'aac' if b'mp4a' in movie else 'opus' if b'Opus' in movie else 'silent'); adb('shell', 'input', 'keyevent', '4'); time.sleep(2); tabs()
+# 4.1: the brand, ready work with its file kinds, a client's room, and one part of an answer.
+tool('هوية البراند'); type_in('اسم النشاط', 'Nour'); tap('احفظ البراند'); find('شوفها على ملف', scroll=True, wait=40); shot('brand')
+tool('شغل جاهز بضغطة'); shot('jobs'); tap('عرض سعر لعميل'); type_in('العميل ونشاطه', 'East'); type_in('هتعمله إيه؟', 'pages'); shot('ready'); tap('اعمله'); time.sleep(8); tabs()
+tool('مساحات العملاء والمشاريع'); type_in('اسم العميل أو المشروع', 'East'); tap('اعمل المساحة', scroll=True); type_in('عايز إيه للمساحة دي؟', 'roomtask'); tap('ابدأ الشغل', scroll=True); find('ANSWER roomtask', wait=60)
+tap('عدّل جزء', scroll=True); tap('عدّل: ANSWER roomtask', scroll=True); shot('part'); tap('أقصر', scroll=True); find('PARTNEW', scroll=True, wait=60); print('ok  the brand, ready work, a room and one changed part'); tabs()
 # No connection at all, and no model asked.
 adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable'); time.sleep(3); before = len(asked)
 tool('من غير إنترنت'); find('مفيش إنترنت دلوقتي', wait=40); shot('offline')

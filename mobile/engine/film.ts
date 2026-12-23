@@ -58,22 +58,62 @@ export function timing(pcm: Uint8Array, words: string[], lead: number, frames: n
 
 // ---- real clips
 export type Stock = { id: number; seconds: number; page: string; by: string; url: string; image: string }
-/** Free clips of real people and places from Pexels, with the person's own free key. */
-export async function stock(p: Platform, key: string | null, query: string, shape: Film['shape']): Promise<Stock[]> {
-  if (!key) throw new ApiError(409, 'اللقطات الحقيقية محتاجة مفتاح Pexels المجاني. ضيفه من الاستوديو > مفتاح اللقطات')
-  const r = await p.fetch(`https://api.pexels.com/v1/videos/search?per_page=15&orientation=${{ tall: 'portrait', wide: 'landscape', square: 'square' }[shape]}&query=${encodeURIComponent(query.slice(0, 120))}`, { timeout: 30_000, max: 3_000_000, headers: { authorization: key } })
-  if (r.status === 401 || r.status === 403) throw new ApiError(400, 'Pexels رفض المفتاح. انسخه تاني من صفحة Pexels API')
-  if (r.status === 429) throw new ApiError(429, 'حد Pexels خلص للساعة دي (200 طلب). جرّب بعد شوية'); if (r.status >= 500) throw new NetworkError('موقع Pexels واقع دلوقتي'); if (r.status !== 200) throw new ApiError(502, `Pexels رد بخطأ ${r.status}`)
-  type V = { id: number; duration: number; url: string; image: string; user?: { name?: string }; video_files?: { width: number | null; height: number | null; link: string; file_type?: string }[] }
-  return ((JSON.parse(text(r.body)).videos ?? []) as V[]).flatMap(v => {
-    // The smallest file that still fills the picture: a phone has to download and read it.
-    const f = (v.video_files ?? []).filter(x => x.file_type === 'video/mp4' && /^https:\/\/([a-z0-9-]+\.)*pexels\.com\//.test(x.link)).map(x => ({ x, s: Math.min(x.width ?? 0, x.height ?? 0) })).sort((a, b) => (a.s >= 700 ? 0 : 1) - (b.s >= 700 ? 0 : 1) || (a.s >= 700 ? a.s - b.s : b.s - a.s))[0]
-    return f ? [{ id: v.id, seconds: v.duration, page: v.url, by: v.user?.name ?? 'Pexels', url: f.x.link, image: v.image }] : []
-  })
+/** The person's own free keys, when there are any. */
+export type StockKeys = { pixabay: string | null; pexels: string | null }
+/** Pixabay keys are a number, a dash and a code; a Pexels key has no dash. */
+export const stockOf = (key: string): keyof StockKeys => (/^\d+-/.test(key) ? 'pixabay' : 'pexels')
+const HOSTS = { Pixabay: /^https:\/\/([a-z0-9-]+\.)*pixabay\.com\//, Pexels: /^https:\/\/([a-z0-9-]+\.)*pexels\.com\//, 'Wikimedia Commons': /^https:\/\/(upload|commons)\.wikimedia\.org\// }
+export const siteOf = (url: string) => (Object.keys(HOSTS) as (keyof typeof HOSTS)[]).find(k => HOSTS[k].test(url)) ?? null
+/** The smallest file that still fills the picture: a phone has to download and read it. */
+const fits = <F extends { w: number; h: number; url: string }>(l: F[], host: RegExp) => l.filter(x => host.test(x.url)).map(x => ({ x, s: Math.min(x.w, x.h) })).sort((a, b) => (a.s >= 700 ? 0 : 1) - (b.s >= 700 ? 0 : 1) || (a.s >= 700 ? a.s - b.s : b.s - a.s))[0]?.x
+/** Those already in the film's shape first. */
+const shaped = (l: (Stock & { w: number; h: number })[], shape: Film['shape']) => l.map((v, i) => ({ v, i, off: shape === 'tall' ? v.w > v.h : shape === 'wide' && v.h > v.w })).sort((a, b) => Number(a.off) - Number(b.off) || a.i - b.i).map(({ v: { w: _w, h: _h, ...v } }) => v)
+async function read(p: Platform, site: string, url: string, headers: Record<string, string> = {}) {
+  const r = await p.fetch(url, { timeout: 30_000, max: 4_000_000, headers })
+  if (r.status === 401 || r.status === 403 || (r.status === 400 && /key/i.test(text(r.body)))) throw new ApiError(400, `${site} رفض المفتاح. انسخه تاني من صفحته`)
+  if (r.status === 429) throw new ApiError(429, `حد ${site} المجاني خلص دلوقتي. جرّب بعد شوية`); if (r.status >= 500) throw new NetworkError(`موقع ${site} واقع دلوقتي`); if (r.status !== 200) throw new ApiError(502, `${site} رد بخطأ ${r.status}`)
+  return JSON.parse(text(r.body))
 }
+async function pixabay(p: Platform, key: string, query: string, shape: Film['shape']) {
+  type F = { url: string; width: number; height: number; thumbnail?: string }; type V = { id: number; duration: number; pageURL: string; user?: string; videos?: Record<string, F> }
+  const d = await read(p, 'Pixabay', `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&per_page=40&video_type=film&safesearch=true&q=${encodeURIComponent(query.slice(0, 100))}`)
+  return shaped(((d.hits ?? []) as V[]).flatMap(v => { const f = fits(Object.values(v.videos ?? {}).filter(x => x?.url).map(x => ({ ...x, w: x.width, h: x.height })), HOSTS.Pixabay); return f ? [{ id: v.id, seconds: v.duration, page: v.pageURL, by: v.user || 'Pixabay', url: f.url, image: f.thumbnail ?? v.videos?.tiny?.thumbnail ?? '', w: f.w, h: f.h }] : [] }), shape)
+}
+async function pexels(p: Platform, key: string, query: string, shape: Film['shape']) {
+  type V = { id: number; duration: number; url: string; image: string; user?: { name?: string }; video_files?: { width: number | null; height: number | null; link: string; file_type?: string }[] }
+  const d = await read(p, 'Pexels', `https://api.pexels.com/v1/videos/search?per_page=15&orientation=${{ tall: 'portrait', wide: 'landscape', square: 'square' }[shape]}&query=${encodeURIComponent(query.slice(0, 120))}`, { authorization: key })
+  return ((d.videos ?? []) as V[]).flatMap((v): Stock[] => { const f = fits((v.video_files ?? []).filter(x => x.file_type === 'video/mp4').map(x => ({ url: x.link, w: x.width ?? 0, h: x.height ?? 0 })), HOSTS.Pexels); return f ? [{ id: v.id, seconds: v.duration, page: v.url, by: v.user?.name ?? 'Pexels', url: f.url, image: `${v.image.split('?')[0]}?auto=compress&w=260` }] : [] })
+}
+const bareHtml = (s: unknown) => String(s ?? '').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim()
+/** No key at all. Only files anyone may use in paid work and cut as they like: public domain, CC0 and CC BY. Share-alike would bind the whole film, so it is left out. */
+async function commons(p: Platform, query: string, shape: Film['shape']) {
+  type I = { duration?: number; size?: number; width: number; height: number; url: string; thumburl?: string; descriptionurl: string; mime?: string; derivatives?: { src: string; type?: string; width?: number; height?: number }[]; extmetadata?: Record<string, { value: unknown }> }
+  const ask = async (q: string) => Object.values((await read(p, 'Wikimedia Commons', `https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${encodeURIComponent(`filetype:video ${q}`)}&prop=videoinfo&viprop=url%7Csize%7Cmime%7Cderivatives%7Cextmetadata&viurlwidth=260&viextmetadatafilter=License%7CLicenseShortName%7CArtist%7CRestrictions`)).query?.pages ?? {}) as { pageid: number; index?: number; videoinfo?: I[] }[]
+  const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(w => !/^(a|an|the|in|on|at|of|with|and|his|her|their|is|are)$/.test(w)) ?? []
+  let pages = await ask(words.slice(0, 4).join(' ')); if (!pages.length && words.length > 2) pages = await ask(words.slice(0, 2).join(' '))
+  return shaped(pages.sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).flatMap(g => {
+    const v = g.videoinfo?.[0], meta = (k: string) => bareHtml(v?.extmetadata?.[k]?.value); if (!v || !/^(pd|cc0|cc-by-\d)/i.test(meta('License')) || meta('Restrictions') || (v.duration ?? 0) < 2 || (v.duration ?? 0) > 600) return []
+    const f = fits([...(v.derivatives ?? []).filter(d => /^video\/webm/.test(d.type ?? '')).map(d => ({ url: d.src, w: d.width ?? 0, h: d.height ?? 0 })), ...(v.mime === 'video/webm' && (v.size ?? 9e9) < 25e6 ? [{ url: v.url, w: v.width, h: v.height }] : [])], HOSTS['Wikimedia Commons'])
+    return f ? [{ id: g.pageid, seconds: Math.round(v.duration!), page: v.descriptionurl, by: `${meta('Artist').slice(0, 80) || 'Wikimedia Commons'} (${meta('LicenseShortName').slice(0, 30)})`, url: f.url, image: v.thumburl ?? '', w: f.w, h: f.h }] : []
+  }), shape)
+}
+/** Pixabay asks that an answer is kept for a day and not asked for again. */
+const day = new Map<string, { at: number; list: Stock[] }>()
+/** Free clips of real people and places. The person's own key first; without one, or when it has nothing, the open library. */
+export async function stock(p: Platform, keys: StockKeys, query: string, shape: Film['shape']): Promise<Stock[]> {
+  let failed: unknown = null
+  for (const [site, go] of [keys.pixabay ? ['pixabay', () => pixabay(p, keys.pixabay!, query, shape)] : null, keys.pexels ? ['pexels', () => pexels(p, keys.pexels!, query, shape)] : null, ['commons', () => commons(p, query, shape)]].filter(z => !!z) as [string, () => Promise<Stock[]>][]) {
+    const k = JSON.stringify([site, query, shape]), had = day.get(k); if (had && Date.now() - had.at < 86_400_000) { if (had.list.length) return had.list; continue }
+    try { const list = await go(); if (day.size > 200) day.delete(day.keys().next().value!); day.set(k, { at: Date.now(), list }); if (list.length) return list } catch (e) { failed ??= e }
+  }
+  if (failed) throw failed
+  return []
+}
+/** One question to the site the key belongs to, so a wrong key is told at once. */
+export const tryKey = (p: Platform, key: string) => (stockOf(key) === 'pixabay' ? pixabay : pexels)(p, key, 'nature', 'tall')
 
 // ---- making it
-export type Studio = { p: Platform; db: Db; providers: Provider[]; pexels: string | null; images: { cf: Cloudflare | null; agreed: boolean }; say: SayAs; uid: () => string; runId: string | null; tick?: (label: string, done: number, total: number, o?: { whole?: boolean; kept?: boolean }) => void }
+export type Studio = { /** The brand's logo, small in a corner of every scene. */ logo?: string; p: Platform; db: Db; providers: Provider[]; stock: StockKeys; images: { cf: Cloudflare | null; agreed: boolean }; say: SayAs; uid: () => string; runId: string | null; tick?: (label: string, done: number, total: number, o?: { whole?: boolean; kept?: boolean }) => void }
 type Part = { hash: string; meta: string; data: Uint8Array }
 const part = (db: Db, film: string, scene: string, kind: string) => db.one<Part>('select hash, meta, data from film_part where film_id = ? and scene = ? and kind = ?', film, scene, kind)
 export const keep = (db: Db, film: string, scene: string, kind: string, hash: string, meta: object, data: Uint8Array) => db.run('insert into film_part (film_id, scene, kind, hash, meta, data) values (?,?,?,?,?,?) on conflict (film_id, scene, kind) do update set hash = excluded.hash, meta = excluded.meta, data = excluded.data', film, scene, kind, hash, JSON.stringify(meta), data)
@@ -138,10 +178,10 @@ async function media(x: Studio, id: string, f: Film, s: Scene, seconds: number, 
     await keep(x.db, id, s.id, 'media', hash, { mime }, m.data); return { data: m.data, mime, hash }
   }
   let c = s.clip
-  if (!c) { const l = await stock(x.p, x.pexels, want, f.shape), z = l.filter(v => !used.has(v.page)).sort((a, b) => Number(b.seconds >= seconds) - Number(a.seconds >= seconds))[0] ?? l[0]; if (!z) throw new ApiError(404, `ملقتش لقطة لـ "${want}". غيّر وصف المشهد أو اختار نوع تاني`); c = { url: z.url, page: z.page, by: z.by, from: 0 } }
-  if (!/^https:\/\/([a-z0-9-]+\.)*pexels\.com\//.test(c.url)) throw new ApiError(400, 'رابط اللقطة مش من Pexels')
+  if (!c) { const l = await stock(x.p, x.stock, want, f.shape), z = l.filter(v => !used.has(v.page)).sort((a, b) => Number(b.seconds >= seconds) - Number(a.seconds >= seconds))[0] ?? l[0]; if (!z) throw new ApiError(404, `ملقتش لقطة لـ "${want}". غيّر وصف المشهد أو اختار نوع تاني`); c = { url: z.url, page: z.page, by: z.by, from: 0 } }
+  const site = siteOf(c.url); if (!site) throw new ApiError(400, 'رابط اللقطة مش من Pixabay ولا Pexels ولا Wikimedia Commons')
   const r = await x.p.fetch(c.url, { timeout: 180_000, max: 30_000_000 }); if (r.status !== 200 || r.body.length < 5000) throw new NetworkError('اللقطة ما نزلتش')
-  used.add(c.page); const credit = `${c.by} على Pexels: ${c.page}`; await keep(x.db, id, s.id, 'media', hash, { mime: 'video/mp4', credit, page: c.page }, r.body); return { data: r.body, mime: 'video/mp4', credit, hash }
+  used.add(c.page); const credit = `${c.by} على ${site}: ${c.page}`, mime = r.body[0] === 0x1a && r.body[1] === 0x45 ? 'video/webm' : 'video/mp4'; await keep(x.db, id, s.id, 'media', hash, { mime, credit, page: c.page }, r.body); return { data: r.body, mime, credit, hash }
 }
 const LEAD = 8
 function shotOf(f: Film, s: Scene, pcm: Uint8Array | null, m: Media | null, preview = false): Shot {
@@ -152,7 +192,7 @@ function shotOf(f: Film, s: Scene, pcm: Uint8Array | null, m: Media | null, prev
 }
 /** One picture of a scene as it will look. Real clips and pictures are fetched and kept for the film. */
 export async function peek(x: Studio, id: string, f: Film, s: Scene): Promise<Uint8Array> {
-  const m = await media(x, id, f, s, 5, new Set()), d = shotOf(f, s, null, m, true); return un64((JSON.parse(await page(x.p, stageScript({ ...d, ...(m ? { media: b64(m.data), mime: m.mime } : {}) }, `still([${Math.floor(d.frames * 0.55)}])`), 60)) as string[])[0])
+  const m = await media(x, id, f, s, 5, new Set()), d = shotOf(f, s, null, m, true); return un64((JSON.parse(await page(x.p, stageScript({ ...d, ...(x.logo ? { logo: x.logo } : {}), ...(m ? { media: b64(m.data), mime: m.mime } : {}) }, `still([${Math.floor(d.frames * 0.55)}])`), 60)) as string[])[0])
 }
 export async function makeFilm(x: Studio, id: string, f: Film, alive: () => boolean): Promise<{ name: string; seconds: number; credits: string[] }> {
   const n = f.scenes.length, total = n * 2 + 1, stop = () => { if (!alive()) throw new Error('اتوقفت') }, sounds: (Uint8Array | null)[] = [], reels: Reel[] = [], credits = new Set<string>(), used = new Set<string>(); let done = 0
@@ -164,10 +204,10 @@ export async function makeFilm(x: Studio, id: string, f: Film, alive: () => bool
   let before = '', trail = ''; const starts: number[] = []; let frames = 0
   for (const [i, s] of f.scenes.entries()) {
     stop(); step(`بيصور المشهد ${i + 1} من ${n}`)
-    const m = await media(x, id, f, s, sounds[i] ? sounds[i]!.length / 48000 : 4, used), d = shotOf(f, s, sounds[i], m), linked = i > 0 && s.cut !== 'cut', hash = mark([d, m?.hash ?? '', linked ? trail : '']); if (m?.credit) credits.add(m.credit)
+    const m = await media(x, id, f, s, sounds[i] ? sounds[i]!.length / 48000 : 4, used), d = shotOf(f, s, sounds[i], m), linked = i > 0 && s.cut !== 'cut', hash = mark([d, m?.hash ?? '', linked ? trail : '', ...(x.logo ? [mark(x.logo)] : [])]); if (m?.credit) credits.add(m.credit)
     let had = await part(x.db, id, s.id, 'shot')
     if (had?.hash !== hash) {
-      const r = JSON.parse(await page(x.p, stageScript({ ...d, ...(m ? { media: b64(m.data), mime: m.mime } : {}), ...(linked ? { before } : {}) }, 'shoot()'), 900)) as { size: number[]; key: number[]; desc: string; last: string; data: string }
+      const r = JSON.parse(await page(x.p, stageScript({ ...d, ...(x.logo ? { logo: x.logo } : {}), ...(m ? { media: b64(m.data), mime: m.mime } : {}), ...(linked ? { before } : {}) }, 'shoot()'), 900)) as { size: number[]; key: number[]; desc: string; last: string; data: string }
       if (r.size.length !== d.frames) throw new Error('المشهد طلع ناقص. جرّب تاني'); had = { hash, meta: JSON.stringify({ size: r.size, key: r.key, desc: r.desc, last: r.last }), data: un64(r.data) }; stop(); await keep(x.db, id, s.id, 'shot', hash, JSON.parse(had.meta), had.data)
     }
     const r = JSON.parse(had.meta) as { size: number[]; key: number[]; desc: string; last: string }; reels.push({ size: r.size, key: r.key, desc: un64(r.desc), data: had.data }); before = r.last; trail = hash; starts.push(frames); frames += r.size.length; done++
@@ -199,7 +239,7 @@ export async function writeFilm(ask: (m: { role: 'system' | 'user'; content: str
 }
 /** What the person is told about a finished film. */
 export const told = (f: Film, r: { name: string; seconds: number; credits: string[] }) => [`الفيديو جاهز: ${r.name} (${Math.round(r.seconds)} ثانية).`, 'لو كلمة اتنطقت غلط أو مشهد مش عاجبك، افتحه من الاستوديو وعدّله: اللي اتغير بس هو اللي بيتعمل تاني.',
-  r.credits.length ? `اللقطات الحقيقية من [Pexels](https://www.pexels.com):\n${r.credits.map(c => `- ${c}`).join('\n')}` : '', f.sources.length ? `مصادر المعلومات:\n${f.sources.map(u => `- ${u}`).join('\n')}` : '',
+  r.credits.length ? `اللقطات الحقيقية وأصحابها (سيب أسماءهم مع الفيديو لما تنشره):\n${r.credits.map(c => `- ${c}`).join('\n')}` : '', f.sources.length ? `مصادر المعلومات:\n${f.sources.map(u => `- ${u}`).join('\n')}` : '',
   f.voice.by === 'none' && f.scenes.every(s => s.kind === 'real' || s.kind === 'mine') ? '' : 'لو هتنشره: يوتيوب وفيسبوك وتيك توك ممكن يطلبوا تعلّم إنه فيه محتوى متولد بالذكاء الاصطناعي.'].filter(Boolean).join('\n\n')
 /** What a model wrote, made whole: anything missing or odd gets its usual value. */
 export function filmFrom(raw: string, base: Partial<Film>, uid: () => string): Film {

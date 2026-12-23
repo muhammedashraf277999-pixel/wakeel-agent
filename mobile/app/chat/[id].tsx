@@ -2,12 +2,14 @@ import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, Share, TextInput, View } from 'react-native'
-import { Asks, question } from '../../components/asks'
+import { Asks, pretty, question } from '../../components/asks'
 import { Picture } from '../../components/picture'
 import { Progress, type Work } from '../../components/progress'
 import { Trouble, Waiting } from '../../components/trouble'
 import { Rich } from '../../components/rich'
 import { Button, Card, Chips, Icon, Note, Press, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
+import { EditPart } from '../../components/edit'
+import { Room } from '../../components/room'
 import { SaveAs } from '../../components/saveas'
 import { Wrong } from '../../components/wrong'
 import { Call, Mic, Speak, type Heed } from '../../components/voice'
@@ -28,7 +30,7 @@ function Saying({ chat, id, onEnd, children }: { chat: string; id: string; onEnd
 
 export default function Chat() {
   const { id, call: calling, voice } = useLocalSearchParams<{ id: string; call?: string; voice?: string }>(), c = useColors(), client = useQueryClient(), ar = getLang() === 'ar'
-  const q = useApi<{ title: string; agent?: string | null; course?: number; messages: Message[] }>(`/chats/${id}`, d => (d?.messages.some(m => !ended.includes(m.status)) ? 1000 : 3000)), list = q.data?.messages ?? [], live = list.find(m => !ended.includes(m.status)), newest = list.at(-1)
+  const q = useApi<{ title: string; agent?: string | null; space: string | null; course?: number; messages: Message[] }>(`/chats/${id}`, d => (d?.messages.some(m => !ended.includes(m.status)) ? 1000 : 3000)), list = q.data?.messages ?? [], live = list.find(m => !ended.includes(m.status)), newest = list.at(-1)
   const [text, setText] = useState(''), [next, setNext] = useState(uuidv7), [images, setImages] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(''), agents = useApi<{ id: string; name: string }[]>('/agents').data ?? [], [agent, setAgent] = useState('')
   const [call, setCall] = useState(calling === '1')
   const act = async (fn: () => Promise<unknown>) => { if (busy) return; setBusy(true); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy(false) }
@@ -39,8 +41,11 @@ export default function Chat() {
     setText(''); setImages([]); setNext(uuidv7()); await fresh()
   })
   const stop = live?.steps.find(s => s.status === 'waiting_approval')
-  const heed: Heed | null = !q.data ? null : stop ? { id: stop.id, kind: stop.name === 'ask_user' ? 'question' : 'allow', text: stop.name === 'ask_user' ? question(stop.args) : t(`محتاج موافقتك على خطوة: ${stop.title}. راجعها على الشاشة واضغط موافق.`, `I need your yes for a step: ${stop.title}. Check it on the screen and press Allow.`) } : live ? null : { id: newest?.id ?? 'new', kind: 'answer', text: newest?.result ?? newest?.error ?? null }
+  const heed: Heed | null = !q.data ? null : stop ? { id: stop.id, kind: stop.name === 'ask_user' ? 'question' : 'allow', text: stop.name === 'ask_user' ? question(stop.args) : t(`محتاج موافقتك على: ${stop.title}.\n${pretty(stop.args).slice(0, 350)}\nأيوه ولا لأ؟`, `I need your yes for: ${stop.title}.\n${pretty(stop.args).slice(0, 350)}\nYes or no?`) } : live ? null : { id: newest?.id ?? 'new', kind: 'answer', text: newest?.result ?? newest?.error ?? null }
   const say = async (s: string, to: Heed) => { setError(''); try { if (to.kind === 'question') await api('POST', `/steps/${to.id}/answer`, { text: s.slice(0, 4000) }); else await api('POST', `/chats/${id}`, { id: uuidv7(), spoken: true, text: s.slice(0, 20_000), ...(agent && !list.length ? { agentId: agent } : {}) }); await fresh() } catch (e) { setError((e as Error).message); setCall(false) } }
+  const halt = () => act(async () => { if (live) { await api('PATCH', `/tasks/${live.id}`, { action: 'cancel' }); await fresh() } })
+  // Said into an empty box, it goes at once; added to written words, it waits for them.
+  const dictated = (s: string) => { if (text.trim() || images.length || live) return setText(v => `${v}${v ? ' ' : ''}${s}`); void act(async () => { try { await api('POST', `/chats/${id}`, { id: uuidv7(), spoken: true, text: s.slice(0, 20_000), ...(agent && !list.length ? { agentId: agent } : {}) }) } catch (e) { setText(s); throw e } await fresh() }) }
   const remove = () => {
     const go = () => act(async () => { await api('DELETE', `/chats/${id}`); router.back(); fresh() })
     if (Platform.OS === 'web') return void go()
@@ -52,7 +57,7 @@ export default function Chat() {
     action={list.length ? <Row style={{ gap: 18 }}>{q.data?.course ? <Pressable accessibilityRole="button" accessibilityLabel={t('صفحة الكورس', 'Course page')} hitSlop={12} onPress={() => router.push(`/course/${id}`)}><Icon name="school" color={c.accent} /></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel={t('حذف المحادثة', 'Delete chat')} hitSlop={12} onPress={remove}><Icon name="trash-outline" color={c.dim} /></Pressable></Row> : null}
     footer={<View style={{ gap: 8 }}>
       {error ? <Note bad text={error} /> : null}
-      {call ? <Call voice={voice} last={heed} onSay={say} onEnd={() => setCall(false)} onError={setError} /> : null}
+      {call ? <Call voice={voice} last={heed} onSay={say} onStop={halt} onAllow={(step, yes) => act(async () => { await api('POST', `/steps/${step}`, { approve: yes }); await fresh() })} onEnd={() => setCall(false)} onError={setError} /> : null}
       {images.length ? <Row style={{ flexWrap: 'wrap' }}>{images.map((x, n) => <Button key={x} kind="soft" icon="close" title={t(`صورة ${n + 1}`, `Picture ${n + 1}`)} onPress={() => setImages(a => a.filter(y => y !== x))} />)}</Row> : null}
       <View style={{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: 24, padding: 8, boxShadow: '0 10px 30px rgba(3, 30, 20, 0.10)' }}>
         <TextInput accessibilityLabel={t('اكتب رسالتك', 'Write your message')} multiline maxLength={20000} value={text} onChangeText={setText} placeholder={t('اكتب رسالتك...', 'Write your message...')} placeholderTextColor={c.dim}
@@ -64,8 +69,8 @@ export default function Chat() {
           {Platform.OS === 'web' ? null : tool('camera-outline', t('صوّر', 'Camera'), () => photo(true))}
           <View style={{ flex: 1 }} />
           {call ? null : tool('headset', t('محادثة صوتية', 'Voice conversation'), () => setCall(true))}
-          <Mic onError={setError} onText={s => setText(v => `${v}${v ? ' ' : ''}${s}`)} />
-          {live ? <Press accessibilityRole="button" accessibilityLabel={t('وقّف الرد', 'Stop the answer')} disabled={busy} onPress={() => act(async () => { await api('PATCH', `/tasks/${live.id}`, { action: 'cancel' }); await fresh() })} style={{ width: 46, height: 46, marginStart: 8, borderRadius: 23, backgroundColor: c.badSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="stop" color={c.bad} /></Press>
+          <Mic onError={setError} onText={dictated} />
+          {live ? <Press accessibilityRole="button" accessibilityLabel={t('وقّف الرد', 'Stop the answer')} disabled={busy} onPress={halt} style={{ width: 46, height: 46, marginStart: 8, borderRadius: 23, backgroundColor: c.badSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="stop" color={c.bad} /></Press>
             : <Press accessibilityRole="button" accessibilityLabel={t('ابعت الرسالة', 'Send message')} accessibilityState={{ disabled: !can }} disabled={!can} onPress={send} style={{ width: 46, height: 46, marginStart: 8, borderRadius: 23, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', opacity: can ? 1 : 0.45 }}><Icon name="arrow-up" size={24} color={c.onAccent} /></Press>}
         </Row>
       </View>
@@ -86,8 +91,10 @@ export default function Chat() {
         {m.quiz ? <Button icon="checkbox" title={m.steps.some(s => s.name === 'make_quiz' && /مستوى|level/i.test(m.prompt)) && !q.data?.course ? t('ابدأ اختبار المستوى', 'Start the level test') : t('اختبر نفسك في الدرس', 'Take the lesson quiz')} onPress={() => router.push(`/quiz/${m.quiz}`)} /> : m.steps.some(s => s.name === 'make_cards' && s.status === 'done') ? <Button icon="albums" title={t('افتح الكروت', 'Open the cards')} onPress={() => router.push('/cards')} /> : m.steps.some(s => s.name === 'set_lessons' && s.status === 'done') ? <Button icon="school" title={t('افتح الكورس', 'Open the course')} onPress={() => router.push(`/course/${id}`)} /> : null}
         {m === newest && m.result ? <Row><Speak text={m.result} /><Button style={{ flex: 1 }} kind="soft" icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => { Share.share({ message: m.result! }).catch(() => {}) }} /></Row> : null}
         {m === newest && m.result && m.status === 'done' && !call ? <SaveAs title={m === list[0] && q.data?.title ? q.data.title : m.prompt} text={m.result} /> : null}
+        {m === newest && m.result && m.status === 'done' && !call ? <EditPart key={`e${m.id}`} task={m.id} text={m.result} onDone={fresh} /> : null}
         {m === newest && m.result && m.status === 'done' && !call ? <Wrong task={m.id} onDone={fresh} /> : null}
       </> : m.status === 'waiting_approval' ? null : <Saying chat={id} id={m.id} onEnd={fresh}><Waiting status={m.status} /><Row><ActivityIndicator color={c.accent} /><T size={14} dim style={{ flex: 1 }}>{m.status === 'scheduled' ? t('في الدور', 'In line') : m.status.startsWith('waiting') ? t('محفوظ، وهيكمل لوحده', 'Saved, and goes on by itself') : step && step.status !== 'done' ? step.title : step ? t(`خلّص: ${step.title}، وبيكمّل`, `Finished: ${step.title}, continuing`) : t('بيفكر', 'Thinking')}</T></Row></Saying>}
     </View> })}
+    {q.data && list.length && !live && !call ? <Room kind="chat" id={id} now={q.data.space} /> : null}
   </Screen>
 }
