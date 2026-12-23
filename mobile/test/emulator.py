@@ -82,7 +82,12 @@ def model_gets(text, wait):
         if n: time.sleep(4); return n
         time.sleep(1)
     fail(f'the model never got: {text}')
-def tool(name): tap('الأدوات'); adb('shell', 'input', 'swipe', '540', '900', '540', '1900', '200'); time.sleep(1); tap(name, scroll=True)
+def all_tools():
+    """The tools screen from its top, once it has stopped moving."""
+    tap('الأدوات')
+    for _ in range(3): adb('shell', 'input', 'swipe', '540', '900', '540', '1900', '400'); time.sleep(1)
+    time.sleep(1.5)
+def tool(name): all_tools(); tap(name, scroll=True)
 def service(): return 'AgentService' in adb('shell', 'dumpsys', 'activity', 'services', APP)
 def schedule(text, minutes):
     """Writes a one-time task a few minutes ahead through the form."""
@@ -167,7 +172,7 @@ tap('أدوات PDF', scroll=True); tap('صفحات معينة'); tap('report.pd
 tap('تحليل جدول', scroll=True); tap('sales.csv', scroll=True); tap('احسب وارسم', wait=40); find('افتح chart.png', scroll=True, wait=60); shot('table'); back()
 tap('قوالب ملفات', scroll=True); tap('إيصال استلام'); type_in('المستلم', 'Mona'); type_in('استلم من', 'Ali'); type_in('المبلغ والعملة', '1500'); type_in('مقابل', 'rent'); tap('اعمل الملف'); find('افتح إيصال استلام.pdf', scroll=True, wait=60); shot('template'); back(); back()
 if len(asked) != before: fail('a model was asked while offline')
-adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable'); time.sleep(8); tap('الأدوات'); adb('shell', 'input', 'swipe', '540', '900', '540', '1900', '200'); time.sleep(1); type_in('دوّر على أداة', 'invoice'); find('قوالب ملفات')
+adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable'); time.sleep(8); all_tools(); type_in('دوّر على أداة', 'invoice'); find('قوالب ملفات')
 if any(n[0] == 'مدرس لغات' for n in nodes()): fail('the tool search did not narrow the list')
 shot('tools-find'); tap('المهام'); print('ok  PDF pages, a table and a template with no connection')
 
