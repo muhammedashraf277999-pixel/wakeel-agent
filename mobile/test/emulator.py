@@ -6,6 +6,13 @@ APP = 'app.wakeel.mobile'
 asked = []
 screens = []
 native = []
+FILM = {'title': 'Saving', 'cast': [{'name': 'Ali'}], 'music': {'mood': 'calm', 'volume': 4}, 'scenes': [{'say': 'Your salary ends early', 'kind': 'drawn', 'place': 'home', 'people': [{'who': 0, 'pose': 'think', 'mood': 'sad'}]}, {'say': 'Put ten percent away first', 'kind': 'drawn', 'place': 'cafe', 'cut': 'fade', 'people': [{'who': 0, 'pose': 'talk', 'mood': 'happy'}]}]}
+def written(req):
+    """Answers the parts of the app that ask for JSON."""
+    top = str(req['messages'][0]['content']); say = lambda o: {'role': 'assistant', 'content': json.dumps(o)}
+    if top.startswith('You write short videos'): return say(FILM)
+    if top.startswith('You cut a goal'): return say({'title': 'shopgoal', 'items': [{'title': 'study market', 'who': 'agent'}, {'title': 'write plan', 'who': 'agent'}]})
+    if top.startswith('You check whether'): return say({'reached': True, 'report': 'PLANREADY'})
 def control(req):
     """Plays a model that opens the allowed app and presses one of its tabs."""
     m = req['messages']
@@ -35,7 +42,7 @@ class H(BaseHTTPRequestHandler):
         else:
             req = json.loads(body); text = req['messages'][-1]['content']; check = 'You check an answer' in str(req['messages'][0]['content'])
             if not check: asked.append((time.time(), text))
-            out = {'model': 'auto', 'choices': [{'message': check and {'role': 'assistant', 'content': '{"ok":true}'} or control(req) or {'role': 'assistant', 'content': 'ANSWER ' + text}}]}
+            out = {'model': 'auto', 'choices': [{'message': check and {'role': 'assistant', 'content': '{"ok":true}'} or written(req) or control(req) or {'role': 'assistant', 'content': 'ANSWER ' + text}}]}
             if req.get('stream') and out['choices'][0]['message'].get('content'):
                 said = out['choices'][0]['message']['content']; self.send_response(200); self.send_header('content-type', 'text/event-stream'); self.end_headers()
                 def piece(x): self.wfile.write(f'data: {json.dumps({"model": "auto", "choices": [{"delta": {"content": x}}]}, ensure_ascii=False)}\n\n'.encode()); self.wfile.flush()
@@ -82,7 +89,7 @@ def model_gets(text, wait):
         if n: time.sleep(4); return n
         time.sleep(1)
     fail(f'the model never got: {text}')
-IN = {'ملفاتي': 'المساعد الشخصي', 'من غير إنترنت': 'المساعد الشخصي', 'مهام متسلسلة': 'المساعد الشخصي', 'أدواتي الخاصة': 'المساعد الشخصي', 'وكيل الشغل': 'التسويق والبيزنس', 'وكيل المحتوى': 'التسويق والبيزنس', 'اعمل ملف أو صورة': 'الاستوديو', 'المتابعة اليومية': 'البحث العميق', 'ابحث في النت': 'البحث العميق', 'كلّمه بصوتك': 'المساعد الشخصي'}
+IN = {'استوديو الفيديو': 'الاستوديو', 'المشاريع والأهداف': 'المساعد الشخصي', 'ملفاتي': 'المساعد الشخصي', 'من غير إنترنت': 'المساعد الشخصي', 'مهام متسلسلة': 'المساعد الشخصي', 'أدواتي الخاصة': 'المساعد الشخصي', 'وكيل الشغل': 'التسويق والبيزنس', 'وكيل المحتوى': 'التسويق والبيزنس', 'اعمل ملف أو صورة': 'الاستوديو', 'المتابعة اليومية': 'البحث العميق', 'ابحث في النت': 'البحث العميق', 'كلّمه بصوتك': 'المساعد الشخصي'}
 def tabs():
     """Back until the tabs show."""
     for _ in range(6):
@@ -116,12 +123,22 @@ def schedule(text, minutes):
 adb('root'); time.sleep(3); ports()
 adb('shell', 'settings', 'put', 'system', 'time_12_24', '24'); adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1') # a slow emulator's own launcher must not cover the app
 adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS'); time.sleep(20)
+if len(sys.argv) > 2: # the new version goes over an old one that has an account and work in it
+    print(adb('install', '-r', sys.argv[2])); launch(); find('اعمل الحساب', wait=120)
+    type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); tap('اكتبها تاني', edit=True); adb('shell', 'input', 'text', 'testpass2026'); hide_keyboard(); tap('اعمل الحساب', scroll=True); find('اربط النموذج الأول', wait=60)
+    tap('المهام'); tap('اربط النموذج الأول', wait=30); tap('FreeLLMAPI'); type_in('المفتاح', 'kkkk'); tap('جرّب الاتصال واحفظ', wait=30); find('خليه شغال والموبايل نايم')
+    type_in('اكتب مهمة سريعة', 'oldtask'); tap('ابعت المهمة'); model_gets('oldtask', 30); tap('oldtask'); find('ANSWER oldtask'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
+    tap('الشات'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'oldchat'); tap('ابعت الرسالة'); find('ANSWER oldchat'); shot('before'); was = re.search(r'versionName=(\S+)', adb('shell', 'dumpsys', 'package', APP))[1]
+    out = adb('install', '-r', sys.argv[1]); print(out, was, re.search(r'versionName=(\S+)', adb('shell', 'dumpsys', 'package', APP))[1])
+    if 'Success' not in out: fail('the new version does not go over the old one')
+    launch(); time.sleep(10); tabs(); tap('الشات'); find('oldchat', wait=60); shot('after'); tap('المهام'); tap('oldtask', wait=60); find('ANSWER oldtask'); tabs(); tap('المهام')
+    type_in('اكتب مهمة سريعة', 'newtask'); tap('ابعت المهمة'); model_gets('newtask', 60); print('ok  the update keeps the account, the key, the tasks and the chats'); sys.exit(0)
 print(adb('install', '-r', sys.argv[1])); adb('logcat', '-c'); launch()
 find('اعمل الحساب', wait=120); shot('login'); print('ok  app starts')
 type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); tap('اكتبها تاني', edit=True); adb('shell', 'input', 'text', 'testpass2026'); time.sleep(2); shot('keyboard'); hide_keyboard(); tap('اعمل الحساب', scroll=True)
 find('اربط النموذج الأول', wait=60); print('ok  account created')
 tool('من غير إنترنت'); type_in('الأمر', 'remind%sme%stomorrow%sat%s9%spm%sto%scall%sAli'); tap('نفّذ', scroll=True); find('21:00', wait=40); shot('plain'); print('ok  a reminder in plain words with no key')
-adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5); adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5); tap('المهام'); tap('اربط النموذج الأول', wait=30)
+tabs(); tap('المهام'); tap('اربط النموذج الأول', wait=30)
 tap('FreeLLMAPI'); type_in('المفتاح', 'kkkk'); tap('جرّب الاتصال واحفظ', wait=30)
 find('خليه شغال والموبايل نايم'); shot('home'); print('ok  model on this phone connected')
 type_in('اكتب مهمة سريعة', 'firsttask'); tap('ابعت المهمة'); model_gets('firsttask', 30); tap('firsttask'); find('ANSWER firsttask'); shot('result'); print('ok  task runs')
@@ -171,6 +188,26 @@ tabs(); tap('الأقسام'); tap('التسويق والبيزنس', scroll=Tru
 tool('وكيل الشغل'); type_in('الوظيفة اللي عايزها', 'accountant'); find('اعمل سيرة ذاتية', scroll=True); shot('job'); back()
 tool('وكيل المحتوى'); type_in('الموضوع', 'offer'); shot('content'); back()
 tool('مهام متسلسلة'); tap('مقال كامل'); find('الخطوة 1'); shot('flow'); back(); tool('أدواتي الخاصة'); find('اعملها'); shot('gadgets'); tabs(); tap('المهام'); print('ok  job, content and chain screens')
+def comes(label, wait):
+    """Waits without moving the page."""
+    end = time.time() + wait
+    while time.time() < end:
+        if any(label in t or label in d for t, _, d, *_ in nodes()): return
+        time.sleep(2)
+    fail(f'never came: {label}')
+def top():
+    for _ in range(6): adb('shell', 'input', 'swipe', '540', '700', '540', '2000', '150'); time.sleep(0.4)
+    time.sleep(1.5)
+# A goal done to its end alone.
+tool('المشاريع والأهداف'); type_in('الهدف', 'open%sa%sshop'); shot('projects'); tap('ابدأ ونفّذ لحد الآخر'); comes('PLANREADY', 120); shot('project'); print('ok  a goal is planned and done to its end by itself')
+# A film made on the phone from a drawn scene and a video of the person's own.
+adb('push', 'test/clip.mp4', '/sdcard/Download/clip.mp4'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/clip.mp4')
+tool('استوديو الفيديو'); type_in('الفيديو عن إيه؟', 'saving'); tap('شخصيات مرسومة'); shot('studio'); tap('اكتب المشاهد'); find('Your salary ends early', wait=60); time.sleep(20); shot('storyboard')
+tap('عدّل المشهد 2', scroll=True); tap('من عندي', scroll=True); tap('اختار صورة أو فيديو', scroll=True); time.sleep(4); shot('picker'); tap('clip.mp4', wait=60); time.sleep(3); shot('scene')
+tap('من غير راوي', scroll=True); top(); tap('اعمل الفيديو'); started = time.time(); comes('شغّل الفيديو', 700); print('film took', round(time.time() - started), 's'); shot('film')
+tap('احفظه أو شاركه'); time.sleep(5); movie = adb('exec-out', f'cat /data/data/{APP}/cache/shared/Saving.mp4', raw=True); open('shot-film.mp4', 'wb').write(movie)
+if movie[4:8] != b'ftyp' or len(movie) < 100_000: fail('the film did not come out')
+print('ok  a film is made on the phone', len(movie), 'aac' if b'mp4a' in movie else 'opus' if b'Opus' in movie else 'silent'); adb('shell', 'input', 'keyevent', '4'); time.sleep(2); tabs()
 # No connection at all, and no model asked.
 adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable'); time.sleep(3); before = len(asked)
 tool('من غير إنترنت'); find('مفيش إنترنت دلوقتي', wait=40); shot('offline')
