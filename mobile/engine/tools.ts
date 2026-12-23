@@ -50,6 +50,8 @@ export type RunCtx = {
   shut?: Map<string, string>
   /** Tells how far this step is. `whole` when it is nearly the entire task. */
   tick?: (label: string, done: number, total: number, o?: { whole?: boolean; kept?: boolean }) => void
+  /** Writes and makes a whole film, and keeps it in the studio. */
+  film?: (wish: Args) => Promise<string>
   /** Saves tasks that start one after another, each with the result of the one before. */
   flow?: (f: { title: string; steps: string[]; cron?: string; runAt?: number }) => Promise<void>
   /** Starts a daily news task. */
@@ -277,6 +279,8 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
       if (!x.images.cf && !x.images.agreed) { await x.db.run("insert into setting (k, v) values ('image_public', '1') on conflict (k) do nothing"); x.images.agreed = true }
       return `اترسمت واتحفظت باسم ${name} (${m.by})`
     } })
+  if (x.film) all.push({ title: 'عمل فيديو', def: def('make_video', 'Make a finished video file on the device, free: writes the scenes, reads them in an Egyptian voice, draws or finds the shots, adds music and words on the screen. Give everything the user said about it in about, and facts you found with their addresses. If the user wrote the script, set mine to true and put it whole in about.', {
+    about: S('the subject, the message, the audience, and any script or facts'), style: { type: 'string', enum: ['explain', 'story', 'ad', 'news', 'motivation', 'funny'] }, seconds: { type: 'integer', description: '10 to 180' }, kinds: { type: 'string', enum: ['drawn', 'real', 'photo', 'mix'], description: 'drawn animated characters, real clips of people, realistic pictures, or a mix' }, shape: { type: 'string', enum: ['tall', 'wide', 'square'] }, man: { type: 'boolean', description: 'a man reads it' }, mine: { type: 'boolean' } }, ['about']), run: a => x.film!(a) })
   if (x.team?.names.length) all.push({ title: 'توزيع على الوكلاء', web: true, def: def('ask_team', `Give separate parts of a large task to the user's specialist agents. They work at the same time and return their results to you. Put everything an agent needs in its job, because it does not see this conversation. Then check and merge what they bring. Not for small tasks. Agents:\n${x.team.names.map(n => `- ${n.name}: ${n.about}`).join('\n')}`.slice(0, 6000), {
     jobs: { type: 'array', maxItems: 4, items: { type: 'object', properties: { agent: { type: 'string', enum: x.team.names.map(n => n.name) }, job: S('the full request for this agent') }, required: ['agent', 'job'] } } }), run: async a => {
     const jobs = (Array.isArray(a.jobs) ? a.jobs as Args[] : []).slice(0, 4).map(j => ({ agent: str(j, 'agent', 80), job: str(j, 'job', 8000) }))

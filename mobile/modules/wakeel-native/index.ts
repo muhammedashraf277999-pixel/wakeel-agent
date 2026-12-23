@@ -8,7 +8,13 @@ export default requireNativeModule<{
   addListener(name: 'said', on: (e: { id: number; text: string }) => void): void
   addListener(name: 'shared', on: () => void): { remove(): void }
   pdfText(data: Uint8Array): Promise<string>
-  runPage(html: string, script: string): Promise<string>
+  runPage(html: string, script: string, seconds: number): Promise<string>
+  /** WAV of the phone's own voice, or null when it has none for the language. */
+  sayFile(text: string, man: boolean): Promise<Uint8Array | null>
+  /** Opens the phone's recorder or camera. Null when closed without recording. */
+  record(video: boolean): Promise<Uint8Array | null>
+  /** Plays a video in the phone's player. False when there is none. */
+  watch(data: Uint8Array): Promise<boolean>
   pdf(html: string): Promise<Uint8Array>
   wireOpen(host: string, port: number): Promise<number>
   wireWrite(id: number, data: Uint8Array): Promise<void>

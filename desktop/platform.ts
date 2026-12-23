@@ -1,5 +1,6 @@
 import { hashRaw } from '@node-rs/argon2'
 import Database from 'better-sqlite3-multiple-ciphers'
+import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -127,6 +128,18 @@ async function health() {
   return `الجهاز: ${hostname()} (${process.platform})\nالمعالج: ${cpus()[0]?.model.trim()}، ${cpus().length} نواة${process.platform === 'win32' ? '' : `، الحمل ${loadavg()[0].toFixed(1)}`}\nالرام: فاضي ${gb(freemem())} من ${gb(totalmem())}\nالتخزين: فاضي ${gb(d.bavail * d.bsize)} من ${gb(d.blocks * d.bsize)}\nشغال من ${Math.round(uptime() / 3600)} ساعة`
 }
 
+/** The computer's own voice, recorded. Windows only: its Arabic voice comes with the Arabic (Egypt) language pack. The words go in through the input, never through the command line. */
+const SPEAK = `$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.Encoding]::UTF8;$j=[Console]::In.ReadToEnd()|ConvertFrom-Json;Add-Type -AssemblyName System.Runtime.WindowsRuntime
+[void][Windows.Media.SpeechSynthesis.SpeechSynthesizer,Windows.Media,ContentType=WindowsRuntime];[void][Windows.Storage.Streams.DataReader,Windows.Storage.Streams,ContentType=WindowsRuntime]
+$as=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'})[0]
+function wait($o,$t){$k=$as.MakeGenericMethod($t).Invoke($null,@($o));[void]$k.Wait(60000);$k.Result}
+$s=New-Object Windows.Media.SpeechSynthesis.SpeechSynthesizer;$all=[Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices|?{$_.Language -like "$($j.lang)*"}
+$v=$all|Sort-Object {[int]($_.Language -ne 'ar-EG')},{[int](($_.Gender -eq 'Male') -ne $j.man)}|Select-Object -First 1;if(!$v){exit 3};$s.Voice=$v
+$r=wait ($s.SynthesizeTextToStreamAsync($j.text)) ([Windows.Media.SpeechSynthesis.SpeechSynthesisStream]);$d=New-Object Windows.Storage.Streams.DataReader($r.GetInputStreamAt(0));$n=wait ($d.LoadAsync([uint32]$r.Size)) ([uint32]);$b=New-Object byte[] $n;$d.ReadBytes($b);[Convert]::ToBase64String($b)`
+export const sayFile = process.platform !== 'win32' ? undefined : (text: string, man: boolean) => new Promise<Uint8Array | null>((ok, no) => {
+  const c = execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(SPEAK, 'utf16le').toString('base64')], { timeout: 90_000, maxBuffer: 60_000_000, windowsHide: true }, (e, out) => (e ? (e.code === 3 ? ok(null) : no(new Error('صوت الكمبيوتر ما اشتغلش'))) : ok(new Uint8Array(Buffer.from(out.trim(), 'base64')))))
+  c.stdin!.end(JSON.stringify({ text, man, lang: /[\u0600-\u06ff]/.test(text) ? 'ar' : 'en' }))
+})
 export type Vault = { encrypt(s: string): string; decrypt(s: string): string }
 export function nodePlatform(dir: string, vault: Vault, notify: Platform['notify'], fetch: Platform['fetch'] = guardedFetch): Platform {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -134,7 +147,7 @@ export function nodePlatform(dir: string, vault: Vault, notify: Platform['notify
   const secrets: Record<string, string> = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
   const flush = () => { writeFileSync(`${file}.new`, JSON.stringify(secrets), { mode: 0o600, flush: true }); renameSync(`${file}.new`, file) }
   return {
-    fetch, notify, tls, lan, health, online: async () => Object.values(networkInterfaces()).some(l => l?.some(i => !i.internal && !i.address.startsWith('fe80') && !i.address.startsWith('169.254'))), memory: totalmem(), mediaMax: 200_000_000,
+    fetch, notify, tls, lan, health, online: async () => Object.values(networkInterfaces()).some(l => l?.some(i => !i.internal && !i.address.startsWith('fe80') && !i.address.startsWith('169.254'))), memory: totalmem(), ...(sayFile ? { sayFile } : {}), mediaMax: 200_000_000,
     async openDb(name, key) {
       const d = new Database(join(dir, name))
       d.pragma("cipher = 'sqlcipher'"); d.pragma(`key = "x'${key}'"`)

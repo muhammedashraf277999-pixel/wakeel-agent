@@ -142,6 +142,27 @@ object Voice {
     var t: TextToSpeech? = null
     t = TextToSpeech(c.applicationContext) { s -> if (s == TextToSpeech.SUCCESS && t != null) { tts = t; done(say(t!!, text, other)) } else done(false) }
   }
+  /** The same voice into a recording. Its own copy of the speech service, so talking and recording do not stop each other. */
+  fun file(c: Context, text: String, man: Boolean): ByteArray? {
+    val up = java.util.concurrent.CountDownLatch(1); var good = false
+    val t = TextToSpeech(c.applicationContext) { good = it == TextToSpeech.SUCCESS; up.countDown() }
+    val f = File.createTempFile("say", ".wav", c.cacheDir)
+    try {
+      if (!up.await(20, java.util.concurrent.TimeUnit.SECONDS) || !good) return null
+      val egypt = Locale("ar", "EG"); val want = if (!Regex("[\\u0600-\\u06FF]").containsMatchIn(text)) Locale("en", "US") else if (t.isLanguageAvailable(egypt) >= TextToSpeech.LANG_COUNTRY_AVAILABLE) egypt else Locale("ar")
+      if (t.setLanguage(want) < TextToSpeech.LANG_AVAILABLE) return null
+      t.setPitch(if (man) 0.9f else 1.08f)
+      val done = java.util.concurrent.CountDownLatch(1); var ok = false
+      t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+        override fun onStart(id: String?) {}
+        override fun onDone(id: String?) { ok = true; done.countDown() }
+        @Deprecated("Deprecated in Java") override fun onError(id: String?) { done.countDown() }
+        override fun onError(id: String?, code: Int) { done.countDown() }
+      })
+      if (t.synthesizeToFile(text.take(TextToSpeech.getMaxSpeechInputLength() - 1), android.os.Bundle(), f, "film") != TextToSpeech.SUCCESS) return null
+      return if (done.await(120, java.util.concurrent.TimeUnit.SECONDS) && ok && f.length() > 100) f.readBytes() else null
+    } finally { t.shutdown(); f.delete() }
+  }
   fun stop() { tts?.stop(); player?.let { end(it) } }
 }
 

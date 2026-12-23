@@ -57,7 +57,7 @@ export const engine = createEngine({
   deleteDb: name => SQLite.deleteDatabaseAsync(name),
   argon2: Native.argon2, random: n => Crypto.getRandomBytes(n), mediaMax: 60_000_000, pdfText: Native.pdfText, notify: Native.notify,
   getSecret: k => getSecret(k), setSecret, delSecret,
-  runPage: (h, s) => net(Native.runPage(h, s)), pdf: h => net(Native.pdf(h)), health: Native.health, online: async () => !(await Native.health()).includes('الاتصال: مفيش'), folder, glance: Native.widget,
+  runPage: (h, s, sec) => net(Native.runPage(h, s, sec ?? 12)), sayFile: (s, man) => net(Native.sayFile(s, man)), pdf: h => net(Native.pdf(h)), health: Native.health, online: async () => !(await Native.health()).includes('الاتصال: مفيش'), folder, glance: Native.widget,
   tls: async (host, port) => wire(await net(Native.wireOpen(host, port))),
   lan: { name: Native.deviceName(), addresses: Native.lanAddresses, connect: async (h, port, t) => wire(await net(Native.lanConnect(h, port, t))), async listen(port) { const id = await net(Native.lanListen(port)); return { accept: async () => wire(await net(Native.lanAccept(id))), close: () => Native.lanShut(id) } } },
   calendar: { ready: Native.calendarReady, read: (a, b) => net(Native.calendarRead(a, b)), add: (t, n, a, b) => net(Native.calendarAdd(t, n, a, b)) },

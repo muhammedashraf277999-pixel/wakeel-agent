@@ -65,6 +65,7 @@ export const sections = (): Section[] => [
     { label: t('أفكار فيديوهات', 'Video ideas'), hint: t('قناة طبخ لطلبة الجامعة', 'A cooking channel for students'), want: 'هات 10 أفكار فيديو مختلفة فعلاً عن بعض في جدول: العنوان، وأول جملة، وليه هيتشاف، وأسهل طريقة أصوره بيها. وفي الآخر أنهي 3 أبدأ بيهم.' },
     { label: t('حلل فيديو', 'Study a video'), hint: t('الصق رابط الفيديو', 'Paste the video link'), want: 'اتفرج على الفيديو ده بـ watch_video، وحلله كصانع محتوى: البداية بتشد إزاي، وترتيب المشاهد بالتوقيت، وإيه اللي ناجح فيه، وإزاي أعمل واحد بفكرتي من غير ما أنقله.' },
   ], lists: [{ title: t('الأدوات', 'Tools'), list: [
+      ['videocam', t('استوديو الفيديو', 'Video studio'), '/studio', 'فيديو ريلز مونتاج أنيميشن صوت مصري نطق video reel animation voice'],
       ['color-wand', t('اعمل ملف أو صورة', 'Make a file or picture'), '/make', 'إنشاء مستند عرض بوستر شهادة رسم بياني تصميم وورد بوربوينت word powerpoint poster design chart certificate'],
   ] }] },
 ]

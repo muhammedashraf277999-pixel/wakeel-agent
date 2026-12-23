@@ -780,5 +780,31 @@ assert.ok(!readdirSync(dir).some(f => f.includes(b.id))); assert.deepEqual((awai
   const other = ['_layout', 'agent', 'incoming', 'install', 'local', 'login', 'new']
   assert.deepEqual(readdirSync('../mobile/app').filter(f => f.endsWith('.tsx')).map(f => f.slice(0, -4)).filter(f => !other.includes(f) && !list.includes(`'/${f}'`)), []); ok('every screen is in the list of tools, and the search finds them')
 }
+{
+  const F = await import('../../mobile/engine/film'), { wrap } = await import('../../mobile/engine/db'), { mp4 } = await import('../../mobile/engine/mp4')
+  // Sound: tones with pauses, as a voice reading three parts.
+  const tone = (s: number) => Array.from({ length: s * 24000 }, (_, i) => Math.round(Math.sin(i / 9) * 9000)), quiet = (s: number) => Array(Math.round(s * 24000)).fill(0) as number[], pcm = (l: number[]) => new Uint8Array(Int16Array.from(l).buffer)
+  const three = pcm([...tone(1), ...quiet(0.3), ...tone(1), ...quiet(1.5), ...tone(2), ...quiet(1.5), ...tone(1)]), cut = F.split(three, 3)!
+  assert.deepEqual(cut.map(c => Math.round(c.length / 4800) / 10), [2.4, 2.2, 1.1]); assert.equal(F.split(three, 2), null); assert.equal(F.split(pcm(quiet(1)), 1), null)
+  const time = F.timing(cut[1], ['أهلا', 'بيكم'], 8, 80); assert.equal(time.mouth.length, 80); assert.ok(time.words[0][1] >= 8 && time.words[0][2] <= time.words[1][2] && time.words[1][2] <= 80)
+  assert.equal(F.sayAs('الـ API، جميل جداً!', { [F.sayKey('api')]: 'إيه بي آي', [F.sayKey('جدا')]: 'جِدّن' }), 'الـ إيه بي آي، جميل جِدّن!'); ok('a reading is cut at its long pauses only, and corrected words are said the new way')
+
+  let n = 0; const uid = () => `00000000-0000-7000-8000-${String(++n).padStart(12, '0')}`
+  const made = F.filmFrom('sure: {"title":"توفير","scenes":[{"say":"أهلا بيكم","kind":"drawn","place":"moon","people":[{"who":0,"pose":"talk"}]},{"say":"نبدأ","kind":"real","want":"man walking","clip":{"url":"https://evil.test/x"},"file":"x"}],"cast":[{"name":"علي","top":"red"}]} ok', { shape: 'tall' }, uid)
+  assert.equal(made.scenes[0].place, 'studio'); assert.equal(made.scenes[1].clip, null); assert.equal(made.cast[0].top, '#2F6FDE'); assert.throws(() => F.filmFrom('no', {}, uid)); assert.ok(!F.film.safeParse({ ...made, scenes: [] }).success); ok('scenes written by a model are made whole, and never bring addresses or files')
+
+  // The whole way with a page that returns empty pictures: only what changed is made again.
+  const scripts: string[] = [], asked: string[] = [], b64 = (d: Uint8Array) => Buffer.from(d).toString('base64'), voiceOf = pcm(tone(1))
+  const p = { ...nodePlatform(mkdtempSync(join(tmpdir(), 'wakeel-')), vault, () => {}), sayFile: async (s: string) => { asked.push(s); return new Uint8Array([1, 2, 3]) },
+    fetch: async (u: string) => u.startsWith('https://api.pexels.com/') ? { status: 200, headers: {}, url: u, body: Buffer.from(JSON.stringify({ videos: [{ id: 5, duration: 9, url: 'https://www.pexels.com/video/5/', image: 'https://images.pexels.com/5.jpg', user: { name: 'Sara' }, video_files: [{ width: 1080, height: 1920, link: 'https://videos.pexels.com/big.mp4', file_type: 'video/mp4' }, { width: 720, height: 1280, link: 'https://videos.pexels.com/ok.mp4', file_type: 'video/mp4' }, { width: 720, height: 1280, link: 'https://evil.test/ok.mp4', file_type: 'video/mp4' }] }] })) } : { status: u === 'https://videos.pexels.com/ok.mp4' ? 200 : 404, headers: {}, url: u, body: new Uint8Array(6000) },
+    runPage: async (_h: string, s: string) => { scripts.push(s); const f = Number(s.match(/"frames":(\d+)/)?.[1]); return s.includes('shoot()') ? JSON.stringify({ size: Array(f).fill(2), key: [0], desc: b64(new Uint8Array(8)), last: 'x', data: b64(new Uint8Array(f * 2)) }) : s.startsWith('(async()=>{const S=') ? b64(voiceOf) : JSON.stringify({ opus: false, size: [4], desc: b64(new Uint8Array(2)), data: b64(new Uint8Array(4)) }) } } as any
+  const d = await wrap(await p.openDb('f.db', 'cd'.repeat(32))), id = uid(), f = { ...made, voice: { by: 'device' as const, man: true } }, x = { p, db: d, providers: [], pexels: 'k', images: { cf: null, agreed: false }, say: {} as Record<string, string>, uid, runId: null }
+  await d.run('insert into film values (?,?,?,1,1)', id, f.title, JSON.stringify(f)); const go = async () => { scripts.length = asked.length = 0; const r = await F.makeFilm(x, id, f, () => true); return { ...r, shots: scripts.filter(s => s.includes('shoot()')).length, said: asked.length } }
+  const one = await go(); assert.equal(one.shots, 2); assert.equal(one.said, 2); assert.deepEqual(one.credits, ['Sara على Pexels: https://www.pexels.com/video/5/']); assert.equal((await d.one<{ mime: string }>('select mime from file'))!.mime, 'video/mp4')
+  const two = await go(); assert.equal(two.shots, 0); assert.equal(two.said, 0)
+  x.say = { [F.sayKey('نبدأ')]: 'نِبْدأ' }; const three2 = await go(); assert.equal(three2.said, 1); assert.deepEqual(asked, ['نِبْدأ'])
+  await assert.rejects(F.makeFilm(x, id, { ...f, scenes: [{ ...f.scenes[1], clip: { url: 'https://evil.test/ok.mp4', page: 'https://evil.test/', by: 'x', from: 0 } }] }, () => true), /Pexels/); await assert.rejects(F.makeFilm(x, id, f, () => false)); await d.close()
+  const file = Buffer.from(mp4(720, 1280, 30, [{ size: [2, 2], key: [0], desc: new Uint8Array(8), data: new Uint8Array(4) }], null)); assert.equal(file.toString('latin1', 4, 8), 'ftyp'); ok('a film is made from its scenes, and after a change only that part is made again')
+}
 await e.close()
 console.log(`${passed} checks passed`); process.exit(0)

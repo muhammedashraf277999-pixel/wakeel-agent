@@ -4,7 +4,7 @@ import type { Q } from './db'
 import { ApiError, bytes, text, type Platform, type Row, type Val } from './platform'
 
 // Everything except the activity log, which belongs to one device.
-const TABLES = ['setting', 'provider', 'agent', 'tool', 'chat', 'course', 'lesson', 'exam', 'deck', 'card', 'study', 'task', 'run', 'step', 'file', 'memory', 'saved', 'event', 'expense'] as const
+const TABLES = ['setting', 'provider', 'agent', 'tool', 'chat', 'course', 'lesson', 'exam', 'deck', 'card', 'study', 'task', 'run', 'step', 'file', 'memory', 'saved', 'event', 'expense', 'film'] as const
 const MAGIC = 'WKBK1', MAX = 60_000_000
 export type Lock = { salt: Uint8Array; key: Uint8Array }
 export const lockWith = async (p: Platform, password: string): Promise<Lock> => { const salt = p.random(16); return { salt, key: await p.argon2(password, salt) } }

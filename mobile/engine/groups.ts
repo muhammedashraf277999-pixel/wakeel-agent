@@ -9,6 +9,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/[اإ]يميل|بريد|رسال|جيميل|رد على|ابعت|mail|inbox|reply|send/i, ['search_email', 'read_email', 'draft_email', 'send_email']],
   [/اتعلم|علمني|كورس|درس|دروس|[اإ]شرح|ذاكر|مذاكرة|امتحان|اختبار|كروت|مادة|learn|course|lesson|study|exam|quiz|cards|teach/i, ['make_cards', 'set_lessons', 'make_quiz']],
   [/صور|ارسم|رسم|رسمة|لوجو|شعار|بوستر|تصميم|صمم|غلاف|[اإ]علان|بوست|بانر|كارت|عرض|شرائح|picture|image|photo|draw|logo|poster|design|banner|cover|slide|presentation|powerpoint/i, ['make_image', 'make_design', 'make_chart']],
+  [/فيديو|مونتاج|ريلز|ريل\b|انيميشن|[أا]نيميشن|كرتون|video|reel|animation|cartoon/i, ['make_video']],
   [/رسم بياني|بيان|شارت|تقرير|[اإ]حصا|نسب|مبيعات|أرقام|ارقام|عرض|شرائح|chart|graph|report|statistic|sales|figures|slide|presentation/i, ['make_chart', 'analyze_table']],
   [/بحث|تقرير|دراسة|عميق|شامل|مصادر|قارن|research|report|study|sources|compare/i, ['deep_research']],
   [/وكيل|وكلاء|فريق|agent|team/i, ['ask_team']],

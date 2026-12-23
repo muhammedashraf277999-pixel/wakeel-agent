@@ -37,19 +37,20 @@ export function wav(d: Uint8Array, rate = 24_000) {
 }
 const voices = new Map<string, string>()
 /** An Egyptian voice from Google's library, asked for once. Without one, a standard voice reads the dialect as it is written. */
-async function voiceOf(p: Platform, v: Key) {
-  const had = voices.get(v.id); if (had) return had
-  let name = 'Kore'
-  try { const r = await ask(p, v, 'voices?region_code=EG&page_size=50'), l = r.status === 200 ? (JSON.parse(text(r.body)).voices ?? []) as { id?: string; language_code?: string; accent?: string }[] : []; name = l.find(z => z.id && (/egypt/i.test(z.accent ?? '') || z.language_code?.toLowerCase() === 'ar-eg'))?.id ?? name } catch (e) { if (e instanceof NetworkError) throw e }
-  voices.set(v.id, name); return name
+async function voiceOf(p: Platform, v: Key, man = false) {
+  const key = `${v.id}|${man}`, had = voices.get(key); if (had) return had
+  let name = man ? 'Charon' : 'Kore'
+  try { const r = await ask(p, v, 'voices?region_code=EG&page_size=50'), l = r.status === 200 ? (JSON.parse(text(r.body)).voices ?? []) as { id?: string; language_code?: string; accent?: string; gender?: string }[] : [], fit = l.filter(z => z.id && (/egypt/i.test(z.accent ?? '') || z.language_code?.toLowerCase() === 'ar-eg')); name = (fit.find(z => z.gender && /^f/i.test(z.gender) !== man) ?? fit.find(z => !z.gender))?.id ?? name } catch (e) { if (e instanceof NetworkError) throw e }
+  voices.set(key, name); return name
 }
 const STYLE = 'warm, relaxed and friendly, like an Egyptian from Cairo talking to a friend, at a natural pace'
 /** Says it in an Egyptian voice. Null when no key can now, so the device's own voice takes over. */
-export async function sayGemini(p: Platform, all: Provider[], words: string): Promise<Uint8Array | null> {
+export async function sayGemini(p: Platform, all: Provider[], words: string, as: { man?: boolean; style?: string } = {}): Promise<Uint8Array | null> {
+  const style = as.style ?? STYLE
   for (const v of own(all)) for (const model of ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview']) {
     const k = `${v.id}|${model}`; if (!ready(k)) continue
     const old = model.includes('preview')
-    const r = await ask(p, v, `models/${model}:generateContent`, { contents: [{ role: 'user', parts: [old ? { text: `Say in Egyptian Arabic (Cairo), ${STYLE}: ${words}` } : { text: words, speech_metadata: { style: STYLE } }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: old ? { prebuiltVoiceConfig: { voiceName: 'Kore' } } : { voice: await voiceOf(p, v) } } } }, 12_000_000).catch(() => null)
+    const r = await ask(p, v, `models/${model}:generateContent`, { contents: [{ role: 'user', parts: [old ? { text: `Say in Egyptian Arabic (Cairo), ${style}: ${words}` } : { text: words, speech_metadata: { style } }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: old ? { prebuiltVoiceConfig: { voiceName: as.man ? 'Charon' : 'Kore' } } : { voice: await voiceOf(p, v, as.man) } } } }, 12_000_000).catch(() => null)
     if (!r) return null
     const sound = r.status === 200 ? parts(r.body).find(x => x.inlineData)?.inlineData : undefined
     if (sound) return wav(Uint8Array.from(atob(sound.data), c => c.charCodeAt(0)), Number(sound.mimeType?.match(/rate=(\d+)/)?.[1]) || 24_000)

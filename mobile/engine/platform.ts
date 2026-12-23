@@ -21,7 +21,9 @@ export interface Platform {
   /** Pages end with a form feed. */ pdfText(data: Uint8Array): Promise<string>
   notify(title: string, text: string): void
   /** Loads `html` in a hidden page with no network and no files, and gives the text that the promise in `script` ends with. */
-  runPage?(html: string, script: string): Promise<string>
+  runPage?(html: string, script: string, /** How long it may take. */ seconds?: number): Promise<string>
+  /** Says it in the device's own voice into a WAV recording. Null when no voice for its language is installed. */
+  sayFile?(text: string, man: boolean): Promise<Uint8Array | null>
   /** Prints `html` on A4 pages. */
   pdf?(html: string): Promise<Uint8Array>
   /** An encrypted connection whose certificate is checked against `host`. */

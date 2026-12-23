@@ -30,13 +30,15 @@ function show() {
 
 /** A hidden page with no network at all, gone when the work is done. */
 async function sealed<T>(html: string, limit: number, fn: (w: BrowserWindow) => Promise<T>): Promise<T> {
-  const w = new BrowserWindow({ show: false, width: 800, height: 1100, webPreferences: { partition: randomUUID(), sandbox: true, contextIsolation: true, nodeIntegration: false, webgl: false } }), s = w.webContents.session
-  s.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|blob):/.test(d.url) }))
+  const w = new BrowserWindow({ show: false, width: 800, height: 1100, webPreferences: { partition: randomUUID(), sandbox: true, contextIsolation: true, nodeIntegration: false, webgl: false, backgroundThrottling: false } }), s = w.webContents.session
+  s.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(data|blob):|^app:\/\/page\/$/.test(d.url) }))
   s.setPermissionRequestHandler((_w, _p, cb) => cb(false)); w.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault())
   try {
     await s.setProxy({ proxyRules: 'http://127.0.0.1:9', proxyBypassRules: '<-loopback>' })
-    await w.loadURL(`data:text/html;charset=utf-8;base64,${Buffer.from(html).toString('base64')}`)
+    // An address of its own, which counts as secure, so the page may encode video. It answers with this page only.
+    s.protocol.handle('app', () => new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } }))
+    await w.loadURL('app://page/')
     return await Promise.race([fn(w), new Promise<never>((_, no) => { setTimeout(() => no(new Error('أخد وقت طويل')), limit); w.webContents.on('render-process-gone', () => no(new Error('استهلك ذاكرة كبيرة واتوقف'))) })])
   } finally { w.destroy() }
 }
@@ -50,7 +52,7 @@ app.whenReady().then(async () => {
   const engine = createEngine({ ...nodePlatform(join(app.getPath('userData'), 'data'), {
     encrypt: s => safeStorage.encryptString(s).toString('base64'), decrypt: s => safeStorage.decryptString(Buffer.from(s, 'base64')),
   }, (title, body) => { const n = new Notification({ title, body }); n.on('click', show); n.show() }),
-    runPage: (html, script) => sealed(html, 15_000, async w => String(await w.webContents.executeJavaScript(script))),
+    runPage: (html, script, seconds = 15) => sealed(html, seconds * 1000, async w => String(await w.webContents.executeJavaScript(script))),
     pdf: html => sealed(html, 60_000, async w => new Uint8Array(await w.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true }))),
     folder: { ...folder, pick: async () => { const o = { properties: ['openDirectory' as const] }, r = win ? await dialog.showOpenDialog(win, o) : await dialog.showOpenDialog(o); return r.canceled ? null : { root: r.filePaths[0], name: basename(r.filePaths[0]) || r.filePaths[0] } } },
   })

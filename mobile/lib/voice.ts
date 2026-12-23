@@ -1,6 +1,7 @@
 import Native from '../modules/wakeel-native'
 import { getLang } from './i18n'
 import { natural } from './natural'
+import { pickBytes } from './transfer'
 
 /** What the person said, or null. */
 export const listen = (voice?: string, _handsFree?: boolean) => Native.listen(voice ?? (getLang() === 'ar' ? 'ar-EG' : 'en-US'))
@@ -12,3 +13,7 @@ export const speakPlain = (text: string) => { Native.speak(text, 'en-US').catch(
 export const speaking = () => Native.speaking()
 export const stopSpeaking = () => Native.stopSpeaking()
 export const manualStop = false
+/** A recording from the phone's recorder or camera. Many phones have no recorder that answers, and then a file is chosen. */
+export const record = async (video = false) => { try { return await Native.record(video) } catch (e) { if (video) throw e; return (await pickBytes())?.data ?? null } }
+export const playBytes = (d: Uint8Array) => Native.play(d)
+export const canFilm = true

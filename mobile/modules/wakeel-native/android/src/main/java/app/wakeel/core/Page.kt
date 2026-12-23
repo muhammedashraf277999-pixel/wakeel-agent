@@ -50,9 +50,9 @@ object Page {
   }
   private fun eval(w: WebView, js: String): Any? = ui<Any?> { ok -> w.evaluateJavascript(js) { ok(Result.success(JSONTokener(it ?: "null").nextValue())) } }
 
-  fun run(c: Context, html: String, script: String): String = page(c, html, 0) { w, alive ->
+  fun run(c: Context, html: String, script: String, seconds: Int = 12): String = page(c, html, 0) { w, alive ->
     eval(w, "window.__r=null;(async()=>($script))().then(r=>{window.__r=String(r)},e=>{window.__r='error: '+e});0")
-    val end = System.nanoTime() + 12_000_000_000
+    val end = System.nanoTime() + seconds.coerceIn(1, 1800) * 1_000_000_000L
     var out: String? = null
     while (out == null) {
       if (System.nanoTime() > end) throw ControlError("ERR_PAGE", "أخد وقت طويل")

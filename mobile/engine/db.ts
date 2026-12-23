@@ -80,6 +80,13 @@ create table file_text (file_id text primary key references file on delete casca
 create table translated (k text primary key, v text not null, at integer not null);
 pragma user_version = 7;`
 
+// Films of the studio. Their finished parts stay on this device, so changing one scene makes only that one again.
+const V8 = `
+alter table task add column film text;
+create table film (id text primary key, title text not null, body text not null, created_at integer not null, updated_at integer not null);
+create table film_part (film_id text not null references film on delete cascade, scene text not null, kind text not null, hash text not null, meta text not null, data blob not null, primary key (film_id, scene, kind));
+pragma user_version = 8;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
@@ -90,6 +97,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 5) await raw.exec(`begin; ${V5} commit;`)
   if (user_version < 6) await raw.exec(`begin; ${V6} commit;`)
   if (user_version < 7) await raw.exec(`begin; ${V7} commit;`)
+  if (user_version < 8) await raw.exec(`begin; ${V8} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

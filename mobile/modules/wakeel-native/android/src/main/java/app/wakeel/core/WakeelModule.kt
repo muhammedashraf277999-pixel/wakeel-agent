@@ -34,6 +34,10 @@ import java.util.concurrent.Executors
 
 private const val LISTEN = 7431
 private const val SHOOT = 7432
+private const val FILM = 7434
+private const val WATCH = 7436
+private const val RECORD = 7435
+private const val HEARD = 10_000_000L
 private const val TAKEN = "wakeel_taken"
 
 class WakeelModule : Module() {
@@ -47,7 +51,10 @@ class WakeelModule : Module() {
   @Volatile private var gift: Intent? = null
   private var listening: Promise? = null
   private var shooting: Promise? = null
+  private var recording: Promise? = null
+  private val reel get() = File(File(context.cacheDir, "shots").apply { mkdirs() }, "film.mp4")
   private val shot get() = File(File(context.cacheDir, "shots").apply { mkdirs() }, "photo.jpg")
+  private val seen get() = File(File(context.cacheDir, "shots").apply { mkdirs() }, "watch.mp4")
   private fun open(i: Intent) = try { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (e: RuntimeException) { false }
 
   @SuppressLint("BatteryLife")
@@ -78,7 +85,8 @@ class WakeelModule : Module() {
       PDDocument.load(data).use { PDFTextStripper().apply { pageEnd = "\u000c" }.getText(it).removeSuffix("\u000c") }
     } }
     // ---- sealed pages, mail connections, calendar, health, voice, widget
-    AsyncFunction("runPage") { html: String, script: String, promise: Promise -> job(promise) { Page.run(context, html, script) } }
+    AsyncFunction("runPage") { html: String, script: String, seconds: Int, promise: Promise -> job(promise) { Page.run(context, html, script, seconds) } }
+    AsyncFunction("sayFile") { text: String, man: Boolean, promise: Promise -> job(promise) { Voice.file(context, text, man) } }
     AsyncFunction("pdf") { html: String, promise: Promise -> job(promise) { Page.pdf(context, html) } }
     AsyncFunction("wireOpen") { host: String, port: Int, promise: Promise -> job(promise) { Wires.open(host, port) } }
     AsyncFunction("wireWrite") { id: Int, data: ByteArray, promise: Promise -> job(promise) { Wires.write(id, data); null } }
@@ -118,10 +126,35 @@ class WakeelModule : Module() {
         appContext.throwingActivity.startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, to).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION), SHOOT)
       } catch (e: ActivityNotFoundException) { shooting = null; promise.reject(CodedException("ERR_PHOTO", "مفيش تطبيق كاميرا على الموبايل", null)) }
     }
+    // The phone's own recorder or camera app records, so this app never needs the microphone or the camera.
+    AsyncFunction("record") { video: Boolean, promise: Promise ->
+      recording?.resolve(null); recording = promise
+      try {
+        val i = if (video) Intent(MediaStore.ACTION_VIDEO_CAPTURE).putExtra(MediaStore.EXTRA_DURATION_LIMIT, 60).putExtra(MediaStore.EXTRA_OUTPUT, FileProvider.getUriForFile(context, "${context.packageName}.shots", reel)).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION) else Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION)
+        appContext.throwingActivity.startActivityForResult(i, if (video) FILM else RECORD)
+      } catch (e: ActivityNotFoundException) { recording = null; promise.reject(CodedException("ERR_RECORD", if (video) "مفيش تطبيق كاميرا على الموبايل" else "مفيش مسجل صوت على الموبايل. سجّل بأي تطبيق وارفع الملف", null)) }
+    }
+    // A video plays in the phone's own player, which may read this one file until the player is closed.
+    AsyncFunction("watch") { data: ByteArray, promise: Promise ->
+      try {
+        seen.writeBytes(data); val u = FileProvider.getUriForFile(context, "${context.packageName}.shots", seen)
+        appContext.throwingActivity.startActivityForResult(Intent(Intent.ACTION_VIEW).setDataAndType(u, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), WATCH); promise.resolve(true)
+      } catch (e: ActivityNotFoundException) { seen.delete(); promise.resolve(false) }
+    }
     AsyncFunction("shrinkPhoto") { data: ByteArray, promise: Promise -> job(promise) { Photo.shrink(data) } }
     OnActivityResult { _, r -> if (r.requestCode == SHOOT) {
       val p = shooting; shooting = null
       if (p != null) if (r.resultCode == Activity.RESULT_OK) job(p) { try { Photo.shrink(shot.readBytes()) } finally { shot.delete() } } else p.resolve(null)
+    } else if (r.requestCode == WATCH) { seen.delete()
+    } else if (r.requestCode == FILM || r.requestCode == RECORD) {
+      val p = recording; recording = null
+      if (p != null) if (r.resultCode != Activity.RESULT_OK) { reel.delete(); p.resolve(null) } else job(p) {
+        try { if (r.requestCode == FILM) { if (reel.length() > 60_000_000) throw Refused("الفيديو أكبر من 60 ميجا. صوّر أقصر"); reel.readBytes() } else r.data?.data?.let { u -> context.contentResolver.openInputStream(u)?.use { s ->
+          val out = java.io.ByteArrayOutputStream(); val b = ByteArray(65536)
+          while (true) { val n = s.read(b); if (n < 0) break; out.write(b, 0, n); if (out.size() > HEARD) throw Refused("التسجيل طويل. سجّل أقصر") }
+          out.toByteArray()
+        } } } finally { reel.delete() }
+      }
     } else if (r.requestCode == LISTEN) {
       listening?.resolve(if (r.resultCode == Activity.RESULT_OK) r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null); listening = null
     } }

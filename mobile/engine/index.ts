@@ -12,10 +12,11 @@ import { calendarBetween, entryText, isIcal, readIcal } from './calendar'
 import { rootOf, undo } from './folder'
 import { b64, EMAIL, imap, type Account } from './mail'
 import { brief, dueEvents, finishEvent, saveEvent, snoozeEvent, spending } from './planner'
-import { chat, form, getJsonless, isAllowedProvider, isLoopback, listModels, transcribe, type Message, type ToolCall } from './net'
+import { film, keep, makeFilm, peek, plain as soundOf, sayKey, SHAPES, spell, stock, told, wish, writeFilm, type Film, type SayAs, type Studio } from './film'
+import { chat, form, getJsonless, isAllowedProvider, isLoopback, listModels, transcribe, type Message, type Provider, type ToolCall } from './net'
 import { ApiError, errorText, hex, LockedError, NetworkError, StoppedByUser, text, unhex, type Platform, type Row } from './platform'
 import { hearGemini, sayGemini, SPOKEN, TERMS } from './voice'
-import { hasGemini } from './gemini'
+import { hasGemini, isGemini } from './gemini'
 import { closedSite, findAll, plain, UA, wanted, words, youtubeFeed } from './web'
 import { best, createRouter, kindOf, QuotaError, type Source } from './route'
 import { inspect, listSkills, searchRegistry, source, suggest } from './store'
@@ -31,8 +32,8 @@ import { draftGadget, filled, gadget, runGadget, saveGadget, values } from './ga
 import { skillsFor } from './skills'
 import { ask as askTest, scores, TESTS, type Mark, type Marks } from './quality'
 import { sealedRun, SEALED } from './page'
-import { TRUST } from './trust'
-import { forgetPages, passages } from './wide'
+import { TRUST, trust } from './trust'
+import { forgetPages, passages, readWide, wideText } from './wide'
 import { helperTools, toolset, type AllowedApp, type Installed, type RunCtx, type Tool } from './tools'
 
 type Step = { id: string; seq: number; kind: 'model' | 'tool'; status: string; input: string | null; output: string | null }
@@ -349,6 +350,11 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     let steps = await load(db)
     const paceKey = t.digest ? 'digest' : `${t.chat_id ? 'chat' : 'task'}|${kind}`, first = steps.length === 0 && !run.tries, w = newWork(got.spent || usualOf(got.paces, paceKey)); x.work.set(taskId, w)
     const ctx: RunCtx = { p, db, chatId: t.chat_id, shut: new Map(), tick: (label, done, total, o) => tick(w, label, done, total, o),
+      ...(p.runPage && got.providers.length ? { film: async (a: Row) => {
+        const o = wish.parse(Object.fromEntries(Object.entries({ ...a, about: String(a.about ?? '').slice(0, 4000) }).filter(([k]) => k in wish.shape))), id = uid(), f = await writeFilm(m => ctx.ask('deep', m), o, '', ctx.seen.join('\n').match(/https?:\/\/[^\s)>\]"]+/g)?.filter((u, i, l) => l.indexOf(u) === i && o.about.includes(u)) ?? [], uid)
+        const s = await studio(db, got.providers); if (!s.pexels) for (const z of f.scenes) if (z.kind === 'real') z.kind = s.images.cf ? 'photo' : 'drawn' // no key yet: the film still comes out
+        await saveFilm(db, id, f); return told(f, await makeFilm({ ...s, runId: run.id, tick: (label, done, total) => tick(w, label, done, total, {}) }, id, f, alive))
+      } } : {}),
       follow: a => followTalk(db, a, agent.id, run.id),
       images: got.pictures, providers: got.providers, uid, ask: async (kind, messages) => { const r = await router.chat(got.providers, kind, null, messages, []); const out = typeof r.message.content === 'string' ? r.message.content.trim() : ''; if (!out) throw new Error('النموذج ما كتبش رد'); return out }, apps: got.apps, folder: got.folder, mail: got.mail, ical: got.ical,
       hold: async () => { for (let i = 0; phoneRun && phoneRun !== run.id; i++) { if (i > 240 || !x.live) throw new Error('مهمة تانية بتستخدم الموبايل'); await sleep(500) } phoneRun = run.id }, agentId: agent.id, runId: run.id, canSchedule: !t.by_run && !t.cron, seen: [t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))],
@@ -425,7 +431,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     }
     // A plain request ("remind me tomorrow at 9") is done by fixed rules when no model can be reached.
     const plainly = async () => {
-      if (steps.length || t.cron || t.watch || t.after || digest || got.images.length) return false
+      if (t.film || steps.length || t.cron || t.watch || t.after || digest || got.images.length) return false
       const o = understand(t.prompt); if (!o) return false
       if ('say' in o) { await finish('done', o.say); return true }
       let out: string, status: 'done' | 'failed' = 'done'
@@ -434,6 +440,9 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       await finish(status, status === 'done' ? `${out}\n\nاتنفذت من غير نموذج ذكاء اصطناعي.` : out); return true
     }
     try {
+      if (t.film) { // made from the studio: what is ready stays, so a second try only makes the rest
+        const f = await filmOf(db, t.film); return await finish('done', told(f, await makeFilm({ ...await studio(db, got.providers), runId: run.id, tick: ctx.tick }, t.film, f, alive)))
+      }
       if (!got.providers.length) return await plainly() || await finish('failed', 'اربط نموذج من الإعدادات')
       if (p.online && !got.providers.some(r => isLoopback(r.base_url)) && !await p.online().catch(() => true) && await plainly()) return
       if (digest) {
@@ -567,6 +576,18 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       }
       await finish('failed', errorText(e)).catch(() => {})
     } finally { x.saying.delete(taskId); x.work.delete(taskId); if (phoneRun === run.id) phoneRun = '' }
+  }
+
+  // ---------- the studio
+  const filmOf = async (q: Q, id: string) => film.parse(JSON.parse(found(await q.one('select body from film where id = ?', id)).body))
+  const sceneOf = (f: Film, id: string) => { const s = f.scenes.find(z => z.id === id); if (!s) throw new ApiError(404, 'المشهد غير موجود'); return s }
+  const saveFilm = (q: Q, id: string, f: Film) => q.run('insert into film (id, title, body, created_at, updated_at) values (?,?,?,?,?) on conflict (id) do update set title = excluded.title, body = excluded.body, updated_at = excluded.updated_at', id, f.title, JSON.stringify(f), Date.now(), Date.now())
+  const spoken = async (q: Q): Promise<SayAs> => JSON.parse(await setting(q, 'say_as') ?? '{}')
+  const studio = async (q: Q, providers: Provider[]): Promise<Studio> => ({ p, db: q as Db, providers, uid, runId: null, say: await spoken(q), pexels: await setting(q, 'pexels'), images: { cf: JSON.parse(await setting(q, 'cloudflare') ?? 'null'), agreed: !!await setting(q, 'image_public') } })
+  const keysOf = async (q: Q) => sources(await q.all('select * from provider order by pos')) as Provider[]
+  const asking = async (q: Q, kind: 'deep' | 'fast') => {
+    const all = await keysOf(q); if (!all.length) throw new ApiError(409, 'اربط نموذج الأول من الإعدادات')
+    return async (m: Message[]) => { try { const r = await router.chat(all as Parameters<typeof router.chat>[0], kind, null, m, []); return typeof r.message.content === 'string' ? r.message.content : '' } catch (e) { throw e instanceof ApiError ? e : new ApiError(502, errorText(e)) } }
   }
 
   const mailOf = async (q: Q): Promise<Account | null> => JSON.parse(await setting(q, 'mail') ?? 'null')
@@ -1076,6 +1097,45 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       }
       await audit(db, 'image_source')
     })],
+    // ---- the studio
+    ['GET', /^\/films$/, async (_b, _m, { db }) => ({ ready: !!p.runPage, pexels: !!await setting(db, 'pexels'), photo: !!await setting(db, 'cloudflare') || !!await setting(db, 'image_public'), egypt: (await keysOf(db)).some(v => isGemini(v.base_url)), say: await spoken(db), films: await db.all("select f.id, f.title, f.updated_at as at, (select t.id from task t where t.film = f.id order by t.created_at desc limit 1) as task, (select t.status from task t where t.film = f.id order by t.created_at desc limit 1) as status from film f order by f.updated_at desc limit 100") })],
+    ['GET', new RegExp(`^/films/${ID}$`), async (_b, m, { db }) => ({ film: await filmOf(db, m[1]), own: (await db.all("select scene from film_part where film_id = ? and kind = 'own'", m[1])).map(r => r.scene), task: await db.one('select id, status from task where film = ? order by created_at desc limit 1', m[1]) ?? null, file: await db.one("select f.id, f.name, f.mime from file f join run r on r.id = f.run_id join task t on t.id = r.task_id where t.film = ? and f.mime = 'video/mp4' order by f.created_at desc limit 1", m[1]) ?? null })],
+    ['POST', /^\/films$/, on(z.object({ id: id36, film }).strict(), async (b, _m, { db }) => { await saveFilm(db, b.id, b.film) })],
+    ['DELETE', new RegExp(`^/films/${ID}$`), on(none, (_b, m, { db }) => db.tx(async q => { if (!await q.run('delete from film where id = ?', m[1])) throw new ApiError(404, 'غير موجود'); await audit(q, 'film_deleted') }))],
+    ['POST', /^\/films\/write$/, on(z.object({ id: id36, wish }).strict(), async (b, _m, { db }) => {
+      const ask = await asking(db, 'deep'), w = b.wish; let notes = '', from: string[] = []
+      if (w.search && !w.mine) { const r = await readWide(p, [w.about.slice(0, 300)], await setting(db, 'tavily') ?? undefined, await keysOf(db) as Parameters<typeof readWide>[3], 8, 25_000).catch(() => null); if (r) { from = r.pages.filter(z => z.body).map(z => z.url).filter(u => trust(u) > 0).sort((a, b) => trust(b) - trust(a)).slice(0, 6); notes = wideText(r, [w.about.slice(0, 300)], 9000) } }
+      await saveFilm(db, b.id, await writeFilm(ask, w, notes, from, uid)); await audit(db, 'film_written')
+    })],
+    ['POST', new RegExp(`^/films/${ID}/make$`), on(z.object({ task: id36 }).strict(), (b, m, { db }) => db.tx(async q => {
+      const f = await filmOf(q, m[1]), busy = await q.one("select id from task where film = ? and status not in ('done','failed','cancelled')", m[1]); if (busy) return { task: busy.id }
+      await firstAgent(q); const r = await createTask(q, { id: b.task, title: `فيديو: ${f.title}`.slice(0, 200), prompt: `اعمل فيديو "${f.title}" من الاستوديو`, telegram: false }); await q.run('update task set film = ? where id = ?', m[1], b.task)
+      await q.run("delete from film_part where kind in ('media','shot') and film_id in (select id from film where updated_at < ?)", Date.now() - 30 * 86_400_000) // large, and made again when needed
+      return { task: r.id }
+    }))],
+    ['POST', new RegExp(`^/films/${ID}/still$`), on(z.object({ scene: id36 }).strict(), async (b, m, { db }) => { const f = await filmOf(db, m[1]); return { data: await peek(await studio(db, await keysOf(db)), m[1], f, sceneOf(f, b.scene)) } })],
+    ['POST', new RegExp(`^/films/${ID}/voice$`), on(z.object({ scene: id36, data: z.instanceof(Uint8Array).refine(d => d.length > 0 && d.length <= 10_000_000, 'التسجيل طويل').nullable() }).strict(), async (b, m, { db }) => {
+      sceneOf(await filmOf(db, m[1]), b.scene)
+      if (!b.data) return void await db.run("delete from film_part where film_id = ? and scene = ? and kind = 'own'", m[1], b.scene)
+      const d = await soundOf(p, b.data).catch(() => { throw new ApiError(400, 'الجهاز معرفش يقرا التسجيل ده') }); if (!d) throw new ApiError(400, 'التسجيل مفيهوش صوت مسموع'); await keep(db, m[1], b.scene, 'own', 'own', {}, d)
+    })],
+    ['POST', /^\/films\/stock$/, on(z.object({ query: z.string().trim().min(2).max(200), shape: z.enum(SHAPES) }).strict(), async (b, _m, { db }) => Promise.all((await stock(p, await setting(db, 'pexels'), b.query, b.shape)).slice(0, 12).map(async ({ image, ...s }) => {
+      const u = new URL(image); u.search = '?auto=compress&w=260' // small pictures, fetched here so the screen itself never goes to the network
+      return { ...s, image: /(^|\.)pexels\.com$/.test(u.hostname) ? await p.fetch(u.href, { timeout: 15_000, max: 300_000 }).then(r => (r.status === 200 ? r.body : null), () => null) : null }
+    })))],
+    ['POST', /^\/films\/key$/, on(z.object({ key: z.string().trim().max(200).regex(/^[\w-]*$/) }).strict(), async (b, _m, { db }) => { if (b.key) await stock(p, b.key, 'nature', 'tall'); await put(db, 'pexels', b.key || null); await audit(db, 'pexels_key') })],
+    // How a word is said: heard, written three ways, tried, then kept for every film after this.
+    ['POST', /^\/films\/spell$/, on(z.object({ word: z.string().trim().min(1).max(40), sound: z.instanceof(Uint8Array).refine(d => d.length > 0 && d.length <= 10_000_000).optional() }).strict(), async (b, _m, { db }) => {
+      const ask = await asking(db, 'fast'); return { ways: await spell(p, await keysOf(db), b.word, b.sound ? { mime: detectMime('a', b.sound)?.replace('video/', 'audio/') ?? 'audio/ogg', data: b.sound } : null, s => ask([{ role: 'user', content: s }])) }
+    })],
+    ['POST', /^\/films\/hear$/, on(z.object({ text: z.string().trim().min(1).max(300), by: z.enum(['egypt', 'device']), man: z.boolean() }).strict(), async (b, _m, { db }) => {
+      const d = b.by === 'egypt' ? await sayGemini(p, await keysOf(db) as Parameters<typeof sayGemini>[1], b.text, { man: b.man }) : await p.sayFile?.(b.text, b.man)
+      if (!d) throw new ApiError(429, b.by === 'egypt' ? 'الصوت المصري مش متاح دلوقتي: حصته المجانية خلصت أو مفيش مفتاح Gemini' : 'مفيش صوت عربي على الجهاز'); return { data: d }
+    })],
+    ['POST', /^\/films\/say$/, on(z.object({ word: z.string().trim().min(1).max(40), as: z.string().trim().min(1).max(80).nullable() }).strict(), (b, _m, { db }) => db.tx(async q => {
+      const l = await spoken(q), k = sayKey(b.word); if (!k) throw new ApiError(400, 'اكتب كلمة'); if (b.as) l[k] = b.as; else delete l[k]
+      if (Object.keys(l).length > 500) throw new ApiError(409, 'القاموس وصل 500 كلمة'); await put(q, 'say_as', JSON.stringify(l))
+    }))],
     ['POST', /^\/search-key$/, on(z.object({ key: z.string().trim().max(200) }).strict(), async (b, _m, { db }) => { await put(db, 'tavily', b.key || null); await audit(db, 'search_key') })],
     ['POST', /^\/telegram$/, on(z.object({ token: z.string().trim().regex(/^\d+:[\w-]{20,}$/).optional() }).strict(), async (b, _m, { db }) => {
       const token = b.token ?? await setting(db, 'tg_token')
