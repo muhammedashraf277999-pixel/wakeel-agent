@@ -95,6 +95,18 @@ create table item (id text primary key, project_id text not null references proj
 create index item_project on item (project_id, seq);
 pragma user_version = 9;`
 
+// What was learned from the person's own words, a room for each client or project, and the earlier texts of a result that was changed.
+const V10 = `
+create table rule (id text primary key, body text not null, keys text not null default '', said text not null default '', created_at integer not null, updated_at integer not null);
+create table space (id text primary key, title text not null, about text not null default '', created_at integer not null, updated_at integer not null);
+alter table chat add column space_id text;
+alter table task add column space_id text;
+alter table file add column space_id text;
+alter table project add column space_id text;
+create table revision (id text primary key, run_id text not null references run on delete cascade, body text not null, note text not null default '', at integer not null);
+create index revision_run on revision (run_id, at);
+pragma user_version = 10;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
@@ -107,6 +119,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 7) await raw.exec(`begin; ${V7} commit;`)
   if (user_version < 8) await raw.exec(`begin; ${V8} commit;`)
   if (user_version < 9) await raw.exec(`begin; ${V9} commit;`)
+  if (user_version < 10) await raw.exec(`begin; ${V10} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }
