@@ -118,6 +118,18 @@ try {
   await seen('عدّل المشهد 1').click(); await seen('الصوت والنطق').click(); await seen('سجّل المشهد بصوتك').waitFor(); await shot('scene'); await seen('عدّل المشهد 1').click()
   await w.getByRole('radio', { name: 'من غير راوي', exact: true }).filter({ visible: true }).first().click(); await press('اعمل الفيديو'); await w.waitForFunction(() => { const v = document.querySelector('video'); return v && v.videoWidth === 720 && v.duration > 4 }, null, { timeout: 180_000 }); await w.waitForTimeout(500); await shot('film')
   const video = await w.evaluate(async () => { const f = (await window.wakeel.call('GET', '/files')).value.find(z => z.name.endsWith('.mp4')); return Array.from((await window.wakeel.call('GET', `/files/${f.id}`)).value.data) }); writeFileSync('shot-film.mp4', Buffer.from(video)); assert.equal(Buffer.from(video.slice(4, 8)).toString(), 'ftyp'); console.log('ok  a film from its subject to a video that plays', video.length)
+  // The person's own clip and own recording, square and in 1080.
+  const own = await w.evaluate(async clip => {
+    const call = async (...a) => { const r = await window.wakeel.call(...a); if (!('value' in r)) throw new Error(JSON.stringify(r)); return r.value }, id = n => `00000000-0000-7000-8000-0000000001${n}`, sound = new DataView(new ArrayBuffer(44 + 96000)), put = (at, s) => [...s].forEach((c, i) => sound.setUint8(at + i, c.charCodeAt(0)))
+    put(0, 'RIFF'); sound.setUint32(4, 36 + 96000, true); put(8, 'WAVEfmt '); sound.setUint32(16, 16, true); sound.setUint16(20, 1, true); sound.setUint16(22, 1, true); sound.setUint32(24, 24000, true); sound.setUint32(28, 48000, true); sound.setUint16(32, 2, true); sound.setUint16(34, 16, true); put(36, 'data'); sound.setUint32(40, 96000, true)
+    for (let i = 0; i < 48000; i++) sound.setInt16(44 + i * 2, Math.sin(i / 20) * 9000 * (Math.sin(i / 3000) > 0 ? 1 : 0), true)
+    const file = await call('POST', '/files', { name: 'mine.mp4', data: new Uint8Array(clip) }), old = (await call('GET', `/films/${(await call('GET', '/films')).films[0].id}`)).film, s = old.scenes[0]
+    await call('POST', '/films', { id: id('01'), film: { ...old, title: 'own', shape: 'square', size: 1080, scenes: [{ ...s, id: id('02'), kind: 'mine', file: file.id, say: 'ده تسجيلي أنا' }, { ...s, id: id('03'), say: 'وده كمان' }] } })
+    for (const k of ['02', '03']) await call('POST', `/films/${id('01')}/voice`, { scene: id(k), data: new Uint8Array(sound.buffer) })
+    await call('POST', `/films/${id('01')}/make`, { task: id('04') }); let g; for (let i = 0; i < 240; i++) { g = await call('GET', `/films/${id('01')}`); if (['done', 'failed'].includes(g.task.status)) break; await new Promise(r => setTimeout(r, 500)) }
+    if (g.task.status !== 'done') throw new Error((await call('GET', `/tasks/${id('04')}`)).runs[0].error)
+    return Array.from((await call('GET', `/files/${g.file.id}`)).data)
+  }, [...readFileSync('../mobile/test/clip.mp4')]); writeFileSync('shot-own.mp4', Buffer.from(own)); assert.ok(own.length > 200_000); console.log('ok  a film with the own clip and voice', own.length)
   // A narrow window has the phone's menu.
   await home(); await w.setViewportSize({ width: 420, height: 860 }); await w.waitForTimeout(800); await press('القائمة'); await seen('اقفل القائمة').waitFor(); await shot('menu'); await seen('اقفل القائمة').click(); await w.getByRole('button', { name: 'اقفل القائمة' }).waitFor({ state: 'detached' }); await press('القائمة'); await shot('menu'); await seen('كل الأدوات').click(); await w.getByLabel('دوّر على أداة').waitFor(); await shot('sections-narrow'); await w.setViewportSize({ width: 1280, height: 860 }); await w.waitForTimeout(800); console.log('ok  the side menu on a narrow window')
   // Tools that need no model.
