@@ -120,6 +120,6 @@ export function Screen({ title, back, end, wide, action, children, onRefresh, re
     </Row>
     <ScrollView ref={scroll} scrollEventThrottle={100} onScroll={end ? e => { const n = e.nativeEvent; low.current = n.contentOffset.y + n.layoutMeasurement.height > n.contentSize.height - 120 } : undefined} onContentSizeChange={end ? () => { if (low.current) scroll.current?.scrollToEnd({ animated: false }) } : undefined} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12, paddingBottom: 32, width: '100%', maxWidth: wide ? 1040 : 720, alignSelf: 'center' }}
       refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={c.accent} colors={[c.accent]} /> : undefined}>{children}</ScrollView>
-    {footer ? <View style={{ padding: 16, paddingBottom: 16 + (back ? inset.bottom : 0), width: '100%', maxWidth: 720, alignSelf: 'center' }}>{footer}</View> : null}
+    {footer ? <View style={{ gap: 10, padding: 16, paddingBottom: 16 + (back ? inset.bottom : 0), width: '100%', maxWidth: 720, alignSelf: 'center' }}>{footer}</View> : null}
   </KeyboardAvoidingView>
 }

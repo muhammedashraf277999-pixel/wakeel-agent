@@ -56,7 +56,7 @@ export default function Provider() {
   const load = async () => { setLoading(true); setError(''); try {
     const got = await api<{ baseUrl: string; models: string[] }>('POST', '/providers/models', { ...(id ? { id } : {}), ...address() })
     setModels(got.models); set(p => ({ ...p, baseUrl: got.baseUrl, model: got.models.includes(p.model) || auto ? p.model : got.models[0] ?? p.model }))
-  } catch (e) { setError((e as Error).message) } setLoading(false) }
+  } catch (e) { setError(o => o || (e as Error).message) } setLoading(false) }
   // Asked for when a field is left, never while typing: half an address may be somebody else's.
   const ready = () => { if (custom && !busy && !loading && !models.length && f.apiKey.trim() && /[a-z0-9]\.[a-z]|localhost|127\.0/i.test(f.baseUrl)) load() }
   const pickModel = (v: string) => { set(p => ({ ...p, model: v })); if ((custom || failed) && v) setAuto(0) }
@@ -69,8 +69,8 @@ export default function Provider() {
     await leave()
   })
   const local = preset?.name === 'FreeLLMAPI'
-  return <Screen back title={t('مزود النموذج', 'Model provider')} footer={<Button icon="link" busy={busy === 'save'} disabled={!!busy || !name || !f.baseUrl.trim() || (!id && !f.apiKey.trim()) || (!auto && !f.model.trim())} title={busy === 'save' ? t('بجرب النماذج...', 'Trying the models...') : t('جرّب الاتصال واحفظ', 'Test and save')}
-      onPress={() => save(false)} />}>
+  return <Screen back title={t('مزود النموذج', 'Model provider')} footer={<>{error ? <Note bad text={error} /> : null}<Button icon="link" busy={busy === 'save'} disabled={!!busy || !name || !f.baseUrl.trim() || (!id && !f.apiKey.trim()) || (!auto && !f.model.trim())} title={busy === 'save' ? t('بجرب النماذج...', 'Trying the models...') : t('جرّب الاتصال واحفظ', 'Test and save')}
+      onPress={() => save(false)} /></>}>
     {id ? null : <Chips value={preset?.name ?? other} onChange={v => { if (v === 'more') return setWhole(true); const p = presets.find(x => x.name === v); setModels([]); setError(''); setFailed(false); setAuto(1); set({ name: p?.name ?? '', baseUrl: p?.url ?? '', apiKey: '', model: '' }) }} items={[...presets.filter((p, i) => whole || i < 5 || p.name === 'FreeLLMAPI' || p.name === preset?.name).map(p => ({ v: p.name, label: p.name })), { v: other, label: t('غيره', 'Other') }, ...(whole ? [] : [{ v: 'more', label: t('مزودين أكتر…', 'More providers…') }])]} />}
     {all && !all.length && !id ? <Note text={t('أول مرة؟ ابدأ بـ Gemini: مجاني وبيشوف الصور والفيديو. مش محتاج تدفع حاجة ولا تكتب بيانات بنك.', 'First time? Start with Gemini: free, and it sees pictures and video. No payment or bank details are needed.')} /> : null}
     {preset && !id ? <><T dim>{preset.note()}</T>{steps(preset.name) ? <Card><T style={{ lineHeight: 28 }}>{steps(preset.name)}</T></Card> : null}
@@ -82,7 +82,6 @@ export default function Provider() {
     {!auto || custom || failed ? <Field ltr label={t('النموذج', 'Model')} hint={!custom ? undefined : loading ? t('بجيب قائمة النماذج...', 'Getting the list of models...') : models.length ? t(`لقيت ${models.length} نموذج. سيبها فاضية والوكيل يختار الأنسب، أو اختار واحد من تحت.`, `Found ${models.length} models. Leave this empty for the best one each time, or choose one below.`) : t('القائمة بتيجي لوحدها بعد العنوان والمفتاح. لو ما جاتش، اكتب اسم النموذج زي ما هو في موقع المزود.', 'The list comes by itself after the address and key. If it does not, type the model name as the provider writes it.')} autoCapitalize="none" autoCorrect={false} value={f.model} onChangeText={pickModel} /> : null}
     {models.length > 1 && (!auto || custom || failed) ? <Chips value={f.model} onChange={pickModel} items={near.slice(0, 24).map(m => ({ v: m, label: m }))} /> : null}
     {!models.length && (!auto || custom || failed) && (id || f.apiKey) ? <Button kind="soft" disabled={!!busy} busy={loading} title={t('اعرض النماذج المتاحة', 'Show available models')} onPress={load} /> : null}
-    {error ? <Note bad text={error} /> : null}
     {failed && f.model.trim() ? <Button kind="soft" icon="save-outline" disabled={!!busy} title={t('احفظه من غير تجربة', 'Save it without a test')} onPress={() => save(true)} /> : null}
     {key?.refused || key?.resting ? <Button kind="soft" icon="refresh" busy={busy === 'reset'} title={t('جرّب المفتاح ده تاني دلوقتي', 'Try this key again now')} onPress={() => act('reset', async () => { await api('POST', `/keys/${id}/reset`); await leave() })} /> : null}
     {id ? <Button kind="bad" busy={busy === 'del'} title={t('حذف المزود', 'Delete provider')} onPress={() => act('del', async () => { await api('DELETE', `/providers/${id}`); await leave() })} /> : null}
