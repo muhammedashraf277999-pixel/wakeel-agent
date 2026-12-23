@@ -4,4 +4,7 @@ export const THEMES = {
   orange: ['B9501A', '863A0F', 'FBEBE1', '4A1F08', 'F6DCCB', 'DDD2CB', 'FDF7F3'], black: ['333A3F', '1F2427', 'ECEEEF', '15191C', 'DADEE0', 'CFD3D5', 'F6F7F7'],
 }
 export type Theme = keyof typeof THEMES
+/** A set of the app's, or one made from the person's own color. */
+export type Look = Theme | string[]
+export const setOf = (l: Look) => (typeof l === 'string' ? THEMES[l] : l)
 export const themeOf = (v: unknown): Theme => (typeof v === 'string' && Object.hasOwn(THEMES, v) ? v as Theme : 'green')

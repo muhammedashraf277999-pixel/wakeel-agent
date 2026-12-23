@@ -1,5 +1,6 @@
 import { docx, officeText, sheetsOf, translateOffice, type Sheet } from './office'
-import { themeOf, THEMES } from './themes'
+import { brandOn, contact, lookOf } from './brand'
+import { THEMES } from './themes'
 import { calendarBetween } from './calendar'
 import { localText } from './cron'
 import type { Q } from './db'
@@ -247,6 +248,7 @@ const chartTool = tool('رسم بياني', 'make_chart', 'Draw a clear chart fr
 const designTool = tool('تصميم', 'make_design', 'Make a finished design with written words on it, drawn on the device so Arabic comes out right: social post, story, banner or cover, certificate. Few words. An optional background picture is the name of one of the user\'s pictures or one made by make_image.', { shape: { type: 'string', enum: Object.keys(SHAPES) }, title: S('up to 7 words; on a certificate its title'), subtitle: S('one line; on a certificate the person\'s name'), points: { type: 'array', maxItems: 6, items: { type: 'string' } }, badge: S('tiny label, like an offer'), footer: S('contact, date or signature line'), theme: themeArg, photo: S('picture file name') }, ['shape', 'title'], async (a, x) => {
   const shape = word(a.shape, 20) as Design['shape'], title = need(a, 'title', 160); if (!Object.hasOwn(SHAPES, shape)) throw new Error('اختار shape من المتاح')
   let photo: string | undefined; if (word(a.photo, 300)) { const f = await latest(x, word(a.photo, 300)); if (!f.mime.startsWith('image/')) throw new Error('الخلفية لازم تكون صورة'); if (f.data.length > 8_000_000) throw new Error('الصورة كبيرة، استخدم واحدة أقل من 8 ميجا'); photo = b64(f.data) }
-  return drawn(x, designScript({ shape, title, subtitle: word(a.subtitle, 240), points: (Array.isArray(a.points) ? a.points : []).filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 6).map(s => s.trim().slice(0, 160)), badge: word(a.badge, 40), footer: word(a.footer, 160), theme: themeOf(a.theme), photo }), title)
+  const brand = await brandOn(x.db)
+  return drawn(x, designScript({ shape, title, subtitle: word(a.subtitle, 240), points: (Array.isArray(a.points) ? a.points : []).filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 6).map(s => s.trim().slice(0, 160)), badge: word(a.badge, 40), footer: word(a.footer, 160) || (brand ? contact(brand).slice(0, 160) : ''), theme: lookOf(a.theme, brand, !!x.runId), photo, ...(brand?.logo ? { logo: brand.logo } : {}) }), title)
 })
 export const deskTools: Tool[] = [chartTool, designTool, search, analyze, translate, plan, forget]

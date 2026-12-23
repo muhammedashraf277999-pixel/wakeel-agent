@@ -6,7 +6,8 @@ import { calendarBetween, entryText } from './calendar'
 import { change, diff, inside, isText, listFolder, logReport, type Root } from './folder'
 import { draftMail, EMAIL, readMail, searchMail, sendMail, type Account } from './mail'
 import { docx, officeText, pdfPage, picture, picturesIn, pptx, structure, tableOf, sheetsFrom, xlsx, type Pics, type Sheet } from './office'
-import { themeOf, THEMES } from './themes'
+import { brandOn, lookOf } from './brand'
+import { THEMES } from './themes'
 import { sealedRun, SEALED } from './page'
 import { gadget, runGadget, saveGadget, type Gadget } from './gadget'
 import { isMedia, saveFile } from './files'
@@ -141,15 +142,15 @@ builtin.push(
     return `${r.totals.map(t => `${t.category}: ${t.total} ${t.currency}`).join('\n') || 'لا توجد مصاريف'}\n\n${r.items.slice(0, 200).map(i => `${localText(new Date(i.at)).slice(0, 10)} ${i.amount} ${i.currency} ${i.category} ${i.note}`).join('\n')}`
   } },
   { title: 'مستند', def: def('make_document', 'Create a real Word, PowerPoint, Excel or PDF file for the user. The name ending chooses the kind. For .docx and .pdf write `content` in Markdown (headings, lists, tables, **bold**). For .pptx write Markdown where each # or ## heading starts a slide with up to 7 short points. For .xlsx fill `sheets`: rows of cells, first row the headers, numbers as numbers, formulas like =SUM(B2:B9). A line starting with > is a highlighted note, and ![caption](file name) alone on a line places a picture or chart you made. The app does the design, headers, page numbers and colors.', { name: S('file name ending in .docx, .pptx, .xlsx or .pdf'), content: S('Markdown, for docx, pdf and pptx'), sheets: { type: 'array', items: { type: 'object', properties: { name: S('sheet name'), rows: { type: 'array', items: { type: 'array', items: {} } } }, required: ['name', 'rows'] } }, theme: { type: 'string', enum: Object.keys(THEMES) } }, ['name']), run: async (a, x) => {
-    const name = str(a, 'name', 200), ext = name.split('.').at(-1)!.toLowerCase(), theme = themeOf(a.theme), md = () => a.plain ? structure(str(a, 'content', 500_000), ext === 'pptx' ? '' : undefined) : str(a, 'content', 500_000)
+    const name = str(a, 'name', 200), ext = name.split('.').at(-1)!.toLowerCase(), brand = await brandOn(x.db), theme = lookOf(a.theme, brand, !!x.runId), md = () => a.plain ? structure(str(a, 'content', 500_000), ext === 'pptx' ? '' : undefined) : str(a, 'content', 500_000)
     const pics: Pics = new Map(); if (ext !== 'xlsx') for (const n of picturesIn(md()).slice(0, 30)) { const f = await x.db.one<{ data: Uint8Array }>('select data from file where name = ? order by created_at desc limit 1', n), z = f && picture(f.data); if (!z) throw new Error(f ? `الصورة ${n} نوعها مش مناسب للمستندات، استخدم PNG أو JPG` : `مفيش صورة اسمها ${n}. اعملها الأول أو شيل سطرها`); pics.set(n, z) }
     let data: Uint8Array
     if (ext === 'xlsx') {
       const sheets = a.plain && typeof a.content === 'string' ? sheetsFrom(md()) : typeof a.table === 'string' ? [{ name: name.replace(/\.xlsx$/i, ''), rows: tableOf(str(a, 'table', 500_000)) }] : (Array.isArray(a.sheets) ? a.sheets as Sheet[] : []).filter(s => Array.isArray(s?.rows) && s.rows.length)
       if (!sheets.length || sheets.length > 50 || sheets.some(s => s.rows.length > 20_000 || s.rows.some(r => !Array.isArray(r) || r.length > 200))) throw new Error('اكتب sheets وفيها rows')
       data = xlsx(sheets, theme)
-    } else if (ext === 'docx') data = docx(md(), theme, pics); else if (ext === 'pptx') data = pptx(md(), theme, pics)
-    else if (ext === 'pdf' && x.p.pdf) data = await x.p.pdf(pdfPage(md(), theme, pics)); else throw new Error('الاسم لازم ينتهي بـ docx أو pptx أو xlsx أو pdf')
+    } else if (ext === 'docx') data = docx(md(), theme, pics, brand); else if (ext === 'pptx') data = pptx(md(), theme, pics, brand)
+    else if (ext === 'pdf' && x.p.pdf) data = await x.p.pdf(pdfPage(md(), theme, pics, brand)); else throw new Error('الاسم لازم ينتهي بـ docx أو pptx أو xlsx أو pdf')
     return `تم حفظ ${await saveFile(x.db, x.uid(), name, data, x.runId)}`
   } },
   { title: 'مشروع برمجي', def: def('write_project', 'Create a program of several files, given to the user as one zip. Include a README with how to run it. Send every file complete.', { name: S('project name'), files: { type: 'array', items: { type: 'object', properties: { path: S('e.g. src/index.js'), content: S('full content') }, required: ['path', 'content'] } } }), run: async (a, x) => {

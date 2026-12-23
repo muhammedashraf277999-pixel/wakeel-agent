@@ -21,7 +21,7 @@ export type Shot = {
   /** Small pictures that pop up beside the person, as emoji. */ things: string[]; title: string; accent: string
   subs: (typeof SUBS)[number]; /** What is on the screen, with the first and last frame of each word. */ words: [string, number, number][]
   /** How far the mouth is open, 0 to 9, a digit for every frame. */ mouth: string
-  cut: (typeof CUTS)[number]; /** The last picture of the scene before, as JPEG. */ before?: string; credit?: string
+  cut: (typeof CUTS)[number]; /** The last picture of the scene before, as JPEG. */ before?: string; credit?: string; /** Base64 of the person's logo, shown small in a corner. */ logo?: string
 }
 
 export const STAGE = String.raw`
@@ -185,6 +185,7 @@ async function stage(){
       let i=0;ls.forEach((l,j)=>{const y=y0+j*lh;if(big){g.strokeStyle='rgba(6,10,24,.92)';g.lineWidth=size*.2;g.strokeText(l,W/2,y)}g.fillStyle='#FFFFFF';g.fillText(l,W/2,y);
         if(big){const ws=l.split(' '),total=g.measureText(l).width,sp=g.measureText(' ').width;let x=W/2+(ar?total/2:-total/2);g.save();for(const z of ws){const w=g.measureText(z).width,now=q[i];if(now&&f>=now[1]&&f<now[2]){g.beginPath();g.rect(ar?x-w-sp*.4:x-sp*.4,y-lh*.6,w+sp*.8,lh*1.2);g.clip();g.fillStyle='#FFD84D';g.fillText(l,W/2,y)}x+=(ar?-1:1)*(w+sp);i++}g.restore()}})}
     if(D.credit){g.font='500 '+Math.round(22*U)+'px '+F;g.textAlign='left';g.direction='ltr';g.textBaseline='bottom';g.fillStyle='rgba(255,255,255,.75)';g.fillText(D.credit,18*U,H-14*U)}
+    if(logo){const k=Math.min(W*.2/logo.width,H*.06/logo.height,1e3),w=logo.width*k,h=logo.height*k,p=9*U,x=W-w-28*U,y=28*U;g.globalAlpha=.94;g.fillStyle='#FFFFFF';g.beginPath();g.roundRect(x-p,y-p,w+2*p,h+2*p,10*U);g.fill();g.drawImage(logo,x,y,w,h);g.globalAlpha=1}
     const cf=Math.round(fps*.5);if(before&&D.cut!=='cut'&&f<cf){const e=ease((f+1)/cf);
       if(D.cut==='fade'){g.globalAlpha=1-e;g.drawImage(before,0,0,W,H)}
       else if(D.cut==='zoom'){g.globalAlpha=1-e;const z=1+e*.5;g.drawImage(before,W/2-W*z/2,H/2-H*z/2,W*z,H*z)}
