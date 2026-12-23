@@ -78,7 +78,13 @@ def tap(label, **k): x, y = find(label, **k); adb('shell', 'input', 'tap', str(x
 def hide_keyboard():
     time.sleep(1)
     if 'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
-def type_in(label, text): tap(label, edit=True); adb('shell', 'input', 'text', text); hide_keyboard()
+def type_in(label, text):
+    """Types, and waits until the field holds all of it: a busy emulator hands the letters over late."""
+    tap(label, edit=True); adb('shell', 'input', 'text', text); whole = text.replace('%s', ' ')
+    for _ in range(8):
+        if any('EditText' in cls and (whole in t or t == '•' * len(whole)) for t, cls, *_ in nodes()): break
+        time.sleep(1.5)
+    hide_keyboard()
 def shot(name): open(f'shot-{name}.png', 'wb').write(adb('exec-out', 'screencap', '-p', raw=True))
 def launch(): adb('shell', 'monkey', '-p', APP, '-c', 'android.intent.category.LAUNCHER', '1')
 def ports(): adb('reverse', 'tcp:3001', 'tcp:3001')
