@@ -742,6 +742,16 @@ await refused(api('POST', '/password', { old: 'nope', next: 'jadid-sirr-2027' })
 await api('POST', '/logout'); await refused(api('POST', '/login', { id: b.id, password: 'tani-sirr-2026' }), 401); await api('POST', '/login', { id: b.id, password: 'jadid-sirr-2027' }); ok('password change')
 // ---- no model, no internet
 {
+  const { mend, near, hits: tool } = await import('../../mobile/engine/find'), { orderOf } = await import('../../mobile/engine/offline'), { find } = await import('../../mobile/engine/desk'), { offered } = await import('../../mobile/engine/groups'), now = new Date(2026, 11, 22, 15, 30)
+  for (const [a, b] of [['فركني', 'فكرني'], ['النهاردة', 'النهاردة'], ['اسعاار', 'اسعار'], ['بوربونت', 'بوربوينت'], ['translte', 'translate']] as const) assert.equal(mend(a), b)
+  for (const s of ['كلم سارة ومروان وإبراهيم عن 1500', 'سورة البقرة', 'تقييم الموقع', 'عرفات ونجلاء', 'Prince Ali 2024', 'محمود ومصطفى ومنصور وخالد وكريمة وسميرة وفاطمة وجميلة وشريف وابتسام ومريم وإسماعيل وعبدالله وياسمين وهشام وفريدة ورشيدة', 'القاهرة الإسكندرية المنصورة طنطا الجيزة أسيوط سوهاج']) assert.equal(mend(s), s)
+  assert.ok(!near('علي', 'عالي') && !near('150', '1500') && near('الفاتوره', 'الفاتروه'))
+  const o = orderOf('فركني بكرة 9 الصبح أكلم مروان', now) as any; assert.deepEqual([o.tool, o.args.title, o.args.at], ['add_event', 'أكلم مروان', '2026-12-23T09:00']); assert.equal((orderOf('صرفتت 50 جنيه مواصلات', now) as any).args.amount, 50); assert.equal(orderOf('اشرحلي الجاذبية', now), null)
+  assert.ok(!tool('مصارف', 'المصاريف فلوس')); assert.ok(tool('مصارف', 'المصاريف فلوس', true)); assert.ok(offered(mend('اعمل لي فيدوي عن القهوة'))('make_video'))
+  const docs = [{ name: 'a.txt', mime: 'text/plain', pages: ['ميزانية المشروع 777 جنيه'] }]; assert.match(find(docs, 'ميزانيه المشورع')[0].text, /777/); assert.equal(find(docs, 'طيارة')[0], undefined)
+  ok('misspelled words are understood, and names and numbers stay as typed')
+}
+{
   const now = new Date(2026, 11, 22, 15, 30), ev = (s: string) => { const o = understand(s, now) as any; assert.equal(o?.tool, 'add_event', s); return [o.args.title, o.args.at.slice(5), o.args.repeat, o.args.before] }
   assert.deepEqual(ev('فكرني بكرة 9 أكلم أحمد'), ['أكلم أحمد', '12-23T09:00', 'none', 0]); assert.deepEqual(ev('ذكّرني بكره الساعة ٩ ونص بالليل أدفع الفاتورة'), ['أدفع الفاتورة', '12-23T21:30', 'none', 0]); assert.deepEqual(ev('فكرني بعد نص ساعة أطفي الفرن'), ['أطفي الفرن', '12-22T16:00', 'none', 0])
   assert.deepEqual(ev('فكرني كل جمعة الساعة 12 الضهر أزور جدتي'), ['أزور جدتي', '12-25T12:00', 'weekly', 0]); assert.deepEqual(ev('فكرني النهارده 9 أتصل بعمر'), ['أتصل بعمر', '12-22T21:00', 'none', 0]); assert.deepEqual(ev('فكرني اشتري 3 كيلو لحمة بكرة'), ['اشتري 3 كيلو لحمة', '12-23T09:00', 'none', 0])

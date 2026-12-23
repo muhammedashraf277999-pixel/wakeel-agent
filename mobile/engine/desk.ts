@@ -13,7 +13,7 @@ import { nextTime, parseLocal, type Repeat } from './planner'
 import { layDay } from './offline'
 import { bytes, text } from './platform'
 import { hashOf } from './store'
-import { flat } from './study'
+import { flat, near } from './find'
 import type { RunCtx, Tool } from './tools'
 
 // Desk work on the person's own files and day: find, read, count, translate, plan. What can be computed is computed here, not by the model.
@@ -64,7 +64,9 @@ const stems = (s: string) => [...new Set((flat(s).match(/[\p{L}\p{N}]{2,}/gu) ??
 export type Hit = { file: string; at: string; text: string; score: number }
 /** Rare words count for more, and a passage with all the words comes before one that repeats a single word. */
 export function find(docs: { name: string; mime: string; pages: string[] }[], query: string, most = 8): Hit[] {
-  const want = stems(query), parts: (Hit & { has: string[] })[] = []
+  // A misspelled word that no file has is read as the closest one that a file does have.
+  const whole = flat(docs.map(d => d.pages.join('\n')).join('\n')), typed = stems(query), lost = typed.filter(w => w.length > 3 && !whole.includes(w)), known = lost.length ? stems(whole.slice(0, 2_000_000)) : []
+  const want = [...new Set(typed.map(w => (lost.includes(w) ? known.find(k => near(w, k)) ?? w : w)))], parts: (Hit & { has: string[] })[] = []
   for (const d of docs) for (const [n, page] of d.pages.entries()) for (let at = 0; at < Math.max(1, page.length); at += 600) {
     const t = page.slice(at, at + 800), low = flat(t); parts.push({ file: d.name, at: place(d, n, page, at), text: t.trim(), score: 0, has: want.filter(w => low.includes(w)) })
   }

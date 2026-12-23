@@ -1,4 +1,5 @@
 import { calculate } from './calc'
+import { mend } from './find'
 import { flat } from './study'
 
 // Plain requests understood by fixed rules, so they work with no model, no key and no internet.
@@ -120,6 +121,9 @@ export function understand(text: string, now = new Date()): Order | null {
   if ((m = f.match(/^(?:اكتب |سجل |احفظ |ضيف )?(?:لي )?(?:ملاحظه|ملحوظه|نوت|note)\s*[:،-]?\s+/)) && s.length > m[0].length) { const body = s.slice(m[0].length); return { tool: 'write_file', args: { name: `ملاحظة ${body.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 40).trim()} ${iso(now)} ${pad(now.getHours())}-${pad(now.getMinutes())}.txt`, content: body } } }
   return null
 }
+
+/** The order as typed, and if that says nothing, with its misspelled words read as the ones they are closest to. */
+export const orderOf = (text: string, now?: Date) => understand(text, now) ?? understand(mend(text), now)
 
 /** "study two hours, gym, call Ali" into a day around what is booked. The order they wrote is kept. */
 export function layDay(todo: string, busy: { at: number; end: number }[], from: number, now = Date.now()) {

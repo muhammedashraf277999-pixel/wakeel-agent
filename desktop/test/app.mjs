@@ -33,7 +33,7 @@ createServer((req, res) => {
       const piece = content => res.write(`data: ${JSON.stringify({ model: 'auto', choices: [{ delta: { content } }] })}\n\n`)
       res.setHeader('content-type', 'text/event-stream'); piece('أول الكلام'); finish = () => { piece(' وآخره'); res.end('data: [DONE]\n\n') }; return
     }
-    res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: `ANSWER ${m.at(-1).content}` } }] }))
+    res.end(JSON.stringify({ model: 'auto', choices: [{ message: { role: 'assistant', content: `ANSWER ${m.findLast(x => x.role === 'user' && !String(x.content).startsWith('مراجعة قبل')).content}` } }] }))
   })
 }).listen(31415, '127.0.0.1')
 const dir = mkdtempSync(join(tmpdir(), 'wakeel-')), executablePath = process.argv[2]
