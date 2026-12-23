@@ -7,6 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -57,11 +58,14 @@ const plainAsks: string[] = [], drawn: string[] = []
 const call = (name: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
 const checks: string[] = [], users0 = (m: Msg[]) => m.filter(x => x.role === 'user').map(x => String(x.content)).join('\n')
 let planned = 0, sections = 0, stumble = 0
+const judged: string[] = []
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   const pic = Array.isArray(m[1]?.content), prompt: string = pic ? m[1].content[0].text : m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
   const say = (content: string) => ({ role: 'assistant', content })
   if (m.length === 1 && String(m[0].content).includes('<need>')) return say('Here: ' + JSON.stringify({ own: [{ title: 'تقرير مبيعات', description: 'كل أسبوع', body: 'خطوة 1' }], skills: ['nope'], search: ['notes'] }))
   const all = m.map(x => String(x.content)).join('\n')
+  if (all.includes('You cut a goal into items')) return say('Plan: ' + JSON.stringify({ title: 'متجر هدوم', items: [{ title: 'دراسة السوق', who: 'agent' }, { title: 'اختيار الاسم', who: 'me', gate: true, days: 1 }, { title: 'ملف الخطة', who: 'agent', note: 'ملف واحد' }, { nothing: 1 }] }))
+  if (all.includes('You check whether a goal')) { judged.push(prompt); return say(JSON.stringify(judged.length === 1 ? { reached: false, report: 'ناقص', items: [{ title: 'رقم الميزانية', who: 'agent' }] } : { reached: true, report: 'الخطة جاهزة' })) }
   if (all.includes('Split this into')) { planned++; return say('```json\n' + JSON.stringify({ questions: [{ q: 'كام السعر؟', search: ['price', 'سعر'] }, { q: 'إيه العيوب؟', search: ['faults'] }] }) + '\n```') }
   if (all.includes('Name up to')) return say('{"questions":[{"q":"فاضل إيه؟","search":["rest"]}]}')
   if (all.includes('You write one section')) { sections++; return say(`جزء ${prompt.match(/Question: (.+)/)![1]} 77 جنيه [1] وكمان [9]`) }
@@ -765,6 +769,18 @@ await api('POST', '/logout'); await refused(api('POST', '/login', { id: b.id, pa
   ok('two devices pair with a one-time code, share everything sealed, and lose neither side\'s edits')
 }
 
+{
+  // A goal from its first plan to its report, with a stop for the person in the middle, and nothing sent or repeated.
+  const id = randomUUID(), P = () => api('GET', `/projects/${id}`), step = (p: any, n: number) => p.items[n]
+  await api('POST', '/providers', { id: randomUUID(), name: 'FreeLLMAPI', baseUrl: base, apiKey: 'sk-fake', model: 'auto' })
+  await api('POST', '/projects', { id, goal: 'عايز أفتح متجر هدوم', auto: true }); await refused(api('POST', '/projects', { id: randomUUID(), goal: 'x', auto: true }), 400)
+  let g = await until('gate', async () => { const v = await P(); return v.items.length === 3 && step(v, 0).status === 'done' && v }); await new Promise(r => setTimeout(r, 300)); g = await P()
+  assert.equal(g.title, 'متجر هدوم'); assert.equal(step(g, 2).status, 'todo'); assert.equal(judged.length, 0); await refused(api('DELETE', `/projects/${randomUUID()}`), 404)
+  await api('PATCH', `/items/${step(g, 1).id}`, { action: 'done' }); g = await until('report', async () => { const v = await P(); return v.closed && v })
+  assert.equal(g.report, 'الخطة جاهزة'); assert.equal(g.items.length, 4); assert.ok(g.items.every((i: any) => i.status === 'done')); assert.equal(judged.length, 2); assert.match(step(g, 2).result, /دراسة السوق/) // later steps are given what the earlier ones brought
+  const task = await api('GET', `/tasks/${step(g, 0).task_id}`); assert.equal(task.runs.length, 1)
+  await api('POST', '/projects', { id: randomUUID(), goal: 'مشروع فاضي', auto: false, plan: false }); assert.equal((await api('GET', '/projects')).length, 2); await api('DELETE', `/projects/${id}`); await refused(P(), 404); ok('a goal is planned, waits for the person where it must, is checked, completed and reported')
+}
 const acts = (await api('GET', '/activity')).map((x: any) => x.action); assert.ok(acts.includes('password_changed') && acts.includes('login'))
 await refused(api('POST', '/remove-account', { password: 'x' }), 401); await api('POST', '/remove-account', { password: 'jadid-sirr-2027' })
 assert.ok(!readdirSync(dir).some(f => f.includes(b.id))); assert.deepEqual((await api('GET', '/accounts')).accounts.map((x: any) => x.name), ['أحمد']); ok('deleting an account removes its file')

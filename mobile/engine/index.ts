@@ -13,6 +13,8 @@ import { rootOf, undo } from './folder'
 import { b64, EMAIL, imap, type Account } from './mail'
 import { brief, dueEvents, finishEvent, saveEvent, snoozeEvent, spending } from './planner'
 import { film, keep, makeFilm, peek, plain as soundOf, sayKey, SHAPES, spell, stock, told, wish, writeFilm, type Film, type SayAs, type Studio } from './film'
+import { flat } from './find'
+import { addItems, askFor, brief as goalSoFar, itemsFrom, itemsOf, JUDGE, MOST, next as nextStep, PLANNER, ROUNDS, settle, verdict, type Item, type NewItem, type Project } from './project'
 import { chat, form, getJsonless, isAllowedProvider, isLoopback, listModels, transcribe, type Message, type Provider, type ToolCall } from './net'
 import { ApiError, errorText, hex, LockedError, NetworkError, StoppedByUser, text, unhex, type Platform, type Row } from './platform'
 import { hearGemini, sayGemini, SPOKEN, TERMS } from './voice'
@@ -117,7 +119,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     p.phone?.allow((await appsOf(db)).map(a => a.id))
     router.load(await setting(db, 'lanes'))
     const mine: Session = s = { me, db, live: true, busy: new Set(), saying: new Map(), work: new Map(), spoken: new Set(), sync: syncer(p, db, uid, (a, d) => audit(db, a, d ?? null)) }
-    loop(mine, opt.tick ?? 1000, () => work(mine)); loop(mine, opt.tick ?? 1000, () => deliver(mine)); loop(mine, 50, () => poll(mine)); loop(mine, opt.tick ?? 5000, () => remind(mine)); loop(mine, opt.tick ?? 60_000, () => watchNews(mine)); loop(mine, opt.tick ?? 3000, () => mine.sync.tick())
+    loop(mine, opt.tick ?? 1000, () => work(mine)); loop(mine, opt.tick ?? 1000, () => deliver(mine)); loop(mine, 50, () => poll(mine)); loop(mine, opt.tick ?? 5000, () => remind(mine)); loop(mine, opt.tick ?? 60_000, () => watchNews(mine)); loop(mine, opt.tick ?? 3000, () => mine.sync.tick()); loop(mine, opt.tick ?? 3000, () => drive(mine))
     return { id: me.id, name: me.name }
   }
   async function close() {
@@ -355,9 +357,10 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         const s = await studio(db, got.providers); if (!s.pexels) for (const z of f.scenes) if (z.kind === 'real') z.kind = s.images.cf ? 'photo' : 'drawn' // no key yet: the film still comes out
         await saveFilm(db, id, f); return told(f, await makeFilm({ ...s, runId: run.id, tick: (label, done, total) => tick(w, label, done, total, {}) }, id, f, alive))
       } } : {}),
+      ...(t.item ? {} : { goals: (a: Row) => goalTalk(db, a) }),
       follow: a => followTalk(db, a, agent.id, run.id),
       images: got.pictures, providers: got.providers, uid, ask: async (kind, messages) => { const r = await router.chat(got.providers, kind, null, messages, []); const out = typeof r.message.content === 'string' ? r.message.content.trim() : ''; if (!out) throw new Error('النموذج ما كتبش رد'); return out }, apps: got.apps, folder: got.folder, mail: got.mail, ical: got.ical,
-      hold: async () => { for (let i = 0; phoneRun && phoneRun !== run.id; i++) { if (i > 240 || !x.live) throw new Error('مهمة تانية بتستخدم الموبايل'); await sleep(500) } phoneRun = run.id }, agentId: agent.id, runId: run.id, canSchedule: !t.by_run && !t.cron, seen: [t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))],
+      hold: async () => { for (let i = 0; phoneRun && phoneRun !== run.id; i++) { if (i > 240 || !x.live) throw new Error('مهمة تانية بتستخدم الموبايل'); await sleep(500) } phoneRun = run.id }, agentId: agent.id, runId: run.id, canSchedule: !t.by_run && !t.cron && !t.item, seen: [t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))],
       flow: async f => void await db.tx(q => createFlow(q, { id: uid(), telegram: !!t.telegram || !!t.chat_id, agentId: agent.id, ...f }, uid, run.id)),
       schedule: async n => void await db.tx(q => createTask(q, { id: uid(), title: n.title, prompt: n.prompt, cron: n.cron, runAt: n.runAt, watch: false, agentId: agent.id, telegram: !!t.telegram || !!t.chat_id }, run.id)),
       save: (title, prompt) => saveTask(db, uid(), title, prompt),
@@ -427,7 +430,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         await q.run('update task set status = ?, next_run_at = ?, updated_at = ? where id = ?', fresh.cron || again ? 'scheduled' : status, fresh.cron ? +nextRun(fresh.cron) : null, Date.now(), taskId)
       })
       if (status === 'done') await learn().catch(() => {})
-      if (!same && !more && !(t.chat_id && x.reading?.id === t.chat_id && Date.now() - (x.reading?.at ?? 0) < 4000)) p.notify(status === 'done' ? `خلصت: ${t.title}` : `لم تكتمل: ${t.title}`, bare(out).slice(0, 300))
+      if (!same && !more && !(t.item && status === 'done') && !(t.chat_id && x.reading?.id === t.chat_id && Date.now() - (x.reading?.at ?? 0) < 4000)) p.notify(status === 'done' ? `خلصت: ${t.title}` : `لم تكتمل: ${t.title}`, bare(out).slice(0, 300))
     }
     // A plain request ("remind me tomorrow at 9") is done by fixed rules when no model can be reached.
     const plainly = async () => {
@@ -578,6 +581,64 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     } finally { x.saying.delete(taskId); x.work.delete(taskId); if (phoneRun === run.id) phoneRun = '' }
   }
 
+  // ---------- goals
+  const projectOf = async (q: Q, id: string) => found(await q.one('select * from project where id = ?', id)) as Project
+  const newProject = (q: Q, id: string, title: string, goal: string, auto: boolean) => q.run('insert into project (id, title, goal, auto, created_at, updated_at) values (?,?,?,?,?,?) on conflict (id) do nothing', id, title.replace(/\s+/g, ' ').trim().slice(0, 120), goal, auto ? 1 : 0, Date.now(), Date.now())
+  const days = (d: unknown) => (typeof d === 'number' && d >= 0 && d <= 1000 ? d : null)
+  async function startItem(q: Q, pr: Project, it: Item) {
+    const id = uid(); await firstAgent(q); await createTask(q, { id, title: `${pr.title}: ${it.title}`.slice(0, 200), prompt: askFor(pr, await itemsOf(q, pr.id), it), telegram: false })
+    await q.run('update task set item = ? where id = ?', it.id, id); await q.run("update item set status = 'doing', task_id = ?, result = null where id = ?", id, it.id)
+  }
+  /** Moves every goal that runs by itself one step on. Each step is saved first, so nothing is lost or done twice when the app stops. */
+  const rest = new Map<string, { at: number; n: number }>()
+  async function drive(x: Session) {
+    for (const { id } of await x.db.all<{ id: string }>("select id from project p where closed = 0 and (auto = 1 or exists (select 1 from item where project_id = p.id and status = 'doing')) order by updated_at")) {
+      if ((rest.get(id)?.at ?? 0) > Date.now()) continue
+      const todo = await x.db.tx(async q => {
+        const items = await settle(q, id), pr = await projectOf(q, id); if (!pr.auto) return null
+        const n = nextStep(items)
+        if (n.do === 'item') { await startItem(q, pr, n.item); return null }
+        if (n.do === 'me') { if (pr.said !== n.item.id) { await q.run('update project set said = ? where id = ?', n.item.id, id); p.notify(`محتاجك: ${pr.title}`, `الخطوة دي عليك علشان أكمل: ${n.item.title}`) } return null }
+        return n.do === 'wait' ? null : { n: n.do, pr, items }
+      })
+      if (!todo) continue
+      try {
+        const ask = await asking(x.db, 'deep'), { pr, items } = todo
+        if (todo.n === 'plan') await planned(x.db, pr, ask)
+        else {
+          const v = verdict(await ask([{ role: 'system', content: JUDGE }, { role: 'user', content: goalSoFar(pr, items) }])); if (!v) throw new Error('الموديل ما راجعش النتيجة')
+          const more = !v.reached && pr.round < ROUNDS && v.items.length && items.length + v.items.length <= MOST
+          await x.db.tx(async q => {
+            if (!(await q.one<Project>('select * from project where id = ? and auto = 1 and closed = 0', id))) return
+            if (more) { await addItems(q, id, v.items, uid); await q.run('update project set round = round + 1, updated_at = ? where id = ?', Date.now(), id) }
+            else { await q.run('update project set auto = 0, closed = 1, report = ?, updated_at = ? where id = ?', v.report || items.filter(i => i.result).map(i => `## ${i.title}\n${i.result}`).join('\n\n').slice(0, 12_000), Date.now(), id); await audit(q, 'goal_finished') }
+          })
+          if (!more) p.notify(v.reached ? `الهدف خلص: ${pr.title}` : `وقفت عند اللي أقدر عليه: ${pr.title}`, bare(v.report).slice(0, 300))
+        }
+        rest.delete(id)
+      } catch { const n = (rest.get(id)?.n ?? 0) + 1; rest.set(id, { n, at: Date.now() + (opt.retryNet ?? 60_000) * Math.min(60, 2 ** (n - 1)) }) } // no connection, no key or no quota now: the same step comes again, each time later
+    }
+  }
+  async function planned(db: Db, pr: Project, ask: (m: Message[]) => Promise<string>) {
+    const raw = await ask([{ role: 'system', content: PLANNER }, { role: 'user', content: `<goal>\n${pr.goal}\n</goal>\nToday: ${new Date().toDateString()}` }]), l = itemsFrom(raw, 12); if (!l.length) throw new ApiError(502, 'الموديل ما كتبش خطة. جرّب تاني')
+    const title = raw.match(/"title"\s*:\s*"([^"\n]{3,100})"/)?.[1]
+    await db.tx(async q => { if ((await itemsOf(q, pr.id)).length) return; await addItems(q, pr.id, l, uid); await q.run('update project set title = ?, updated_at = ? where id = ?', title ?? pr.title, Date.now(), pr.id) })
+  }
+  async function goalTalk(db: Db, a: Row): Promise<string> {
+    const s = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : ''), all = await db.all<Project>('select * from project order by closed, updated_at desc limit 50')
+    const list = async (l: Project[]) => (await Promise.all(l.map(async z => `## ${z.title}${z.closed ? ' (خلص)' : z.auto ? ' (الوكيل شغال فيه)' : ''}\n${(await itemsOf(db, z.id)).map(i => `${i.status === 'done' ? '✓' : i.status === 'stuck' ? '✕' : '○'} ${i.title}${i.who === 'me' ? '' : ' [الوكيل]'}${i.due ? `، لحد ${localText(new Date(i.due)).slice(0, 10)}` : ''}`).join('\n') || 'لسه بيتخطط'}`))).join('\n\n') || 'مفيش مشاريع لسه.'
+    if (a.action === 'list') return list(all.slice(0, 12))
+    if (a.action === 'start') { const goal = s(a.goal, 6000); if (goal.length < 5) throw new Error('اكتب goal'); const id = uid(); await newProject(db, id, goal, goal, a.auto !== false); if (a.auto === false) await planned(db, await projectOf(db, id), await asking(db, 'deep')); await audit(db, 'goal_started'); return a.auto === false ? list([await projectOf(db, id)]) : 'بدأ. الخطة بتتكتب دلوقتي، وكل خطوة هتتنفذ في الخلفية لحد الآخر، وهيوصل إشعار لما يخلص أو لو محتاج حاجة. المتابعة من شاشة المشاريع.' }
+    const name = s(a.project, 120), like = all.find(z => !z.closed && flat(z.title) === flat(name)) ?? all.find(z => !z.closed && name.length > 2 && flat(z.title).includes(flat(name)))
+    if (a.action === 'add') {
+      const l: NewItem[] = (Array.isArray(a.items) ? a.items as Row[] : []).slice(0, 20).flatMap(i => (s(i?.title, 150).length > 1 ? [{ title: s(i.title, 150), note: s(i.note, 1200), who: 'me' as const, gate: false, days: days(i.days) }] : [])); if (!l.length || name.length < 2) throw new Error('اكتب project و items')
+      return db.tx(async q => { const id = like?.id ?? uid(); if (!like) await newProject(q, id, name, name, false); await addItems(q, id, l, uid); return `اتضاف ${l.length} في مشروع "${like?.title ?? name}".` })
+    }
+    const want = flat(s(a.item, 150)); if (!like || want.length < 2) throw new Error('اكتب project و item بالاسم')
+    const it = (await itemsOf(db, like.id)).find(i => i.status !== 'done' && flat(i.title).includes(want)); if (!it) throw new Error('ملقتش الخطوة دي في المشروع')
+    await db.run("update item set status = 'done' where id = ? and status <> 'doing'", it.id); return `خلصت: ${it.title}`
+  }
+
   // ---------- the studio
   const filmOf = async (q: Q, id: string) => film.parse(JSON.parse(found(await q.one('select body from film where id = ?', id)).body))
   const sceneOf = (f: Film, id: string) => { const s = f.scenes.find(z => z.id === id); if (!s) throw new ApiError(404, 'المشهد غير موجود'); return s }
@@ -656,6 +717,10 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     if (hour >= 10 && hour < 22 && await setting(x.db, 'review_day') !== today) {
       const r = await x.db.one<{ n: number; title: string }>('select count(*) as n, c.title from lesson l join course c on c.id = l.course_id where l.review_at <= ?', Date.now())
       if (r?.n) { await put(x.db, 'review_day', today); p.notify('وقت المراجعة، دقيقتين بس', `${r.title}: أسئلة سريعة علشان ما تنساش اللي اتعلمته`) }
+    }
+    if (hour >= 9 && hour < 22 && await setting(x.db, 'late_day') !== today) {
+      const l = await x.db.all<{ title: string }>("select i.title from item i join project p on p.id = i.project_id where p.closed = 0 and i.who = 'me' and i.status <> 'done' and i.due < ? order by i.due limit 20", new Date().setHours(23, 59, 59, 0))
+      if (l.length) { await put(x.db, 'late_day', today); p.notify(l.length === 1 ? 'خطوة ميعادها النهارده' : `${l.length} خطوات ميعادها جه`, l.slice(0, 4).map(i => i.title).join('، ')) }
     }
     const goal = Number(await setting(x.db, 'goal')) || null
     if (goal && hour >= 19 && hour < 23 && await setting(x.db, 'goal_day') !== today) {
@@ -1097,6 +1162,36 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       }
       await audit(db, 'image_source')
     })],
+    // ---- goals
+    ['GET', /^\/projects$/, async (_b, _m, { db }) => db.all("select p.id, p.title, p.auto, p.closed, (select count(*) from item where project_id = p.id) as items, (select count(*) from item where project_id = p.id and status = 'done') as done, (select count(*) from item where project_id = p.id and status <> 'done' and due < ?) as late, (select title from item where project_id = p.id and status = 'doing' limit 1) as now from project p order by p.closed, p.updated_at desc limit 100", Date.now())],
+    ['GET', new RegExp(`^/projects/${ID}$`), async (_b, m, { db }) => ({ ...await projectOf(db, m[1]), items: (await db.all('select i.*, t.status as task from item i left join task t on t.id = i.task_id where i.project_id = ? order by i.seq, i.id', m[1])), files: await db.all('select f.id, f.name, f.mime from file f join run r on r.id = f.run_id join item i on i.task_id = r.task_id where i.project_id = ? order by f.created_at desc limit 50', m[1]) })],
+    ['POST', /^\/projects$/, on(z.object({ id: id36, goal: z.string().trim().min(5).max(6000), auto: z.boolean(), plan: z.boolean().default(true) }).strict(), async (b, _m, { db }) => {
+      if (b.auto && !(await keysOf(db)).length) throw new ApiError(409, 'اربط نموذج الأول من الإعدادات')
+      await newProject(db, b.id, b.goal, b.goal, b.auto); await audit(db, 'goal_started'); if (!b.auto && b.plan) await planned(db, await projectOf(db, b.id), await asking(db, 'deep'))
+    })],
+    ['PATCH', new RegExp(`^/projects/${ID}$`), on(z.object({ auto: z.boolean().optional(), closed: z.boolean().optional(), title: z.string().trim().min(1).max(120).optional() }).strict(), (b, m, { db }) => db.tx(async q => {
+      await projectOf(q, m[1])
+      if (b.title) await q.run('update project set title = ? where id = ?', b.title, m[1])
+      if (b.closed !== undefined) await q.run('update project set closed = ?, auto = 0 where id = ?', b.closed ? 1 : 0, m[1])
+      if (b.auto) { await q.run("update item set status = 'todo', task_id = null where project_id = ? and status = 'stuck' and who = 'agent'", m[1]); await q.run('update project set auto = 1, closed = 0, round = 0, said = null where id = ?', m[1]); rest.delete(m[1]) }
+      if (b.auto === false || b.closed) { // the running item stops too, and stays to be done
+        for (const i of await q.all<Item>("select * from item where project_id = ? and status = 'doing'", m[1])) { await q.run("update task set status = 'cancelled', next_run_at = null, updated_at = ? where id = ?", Date.now(), i.task_id); await q.run("update run set status = 'cancelled', finished_at = ? where task_id = ? and status in ('running','waiting_approval')", Date.now(), i.task_id); await q.run("update item set status = 'todo', task_id = null where id = ?", i.id) }
+        await q.run('update project set auto = 0 where id = ?', m[1])
+      }
+      await q.run('update project set updated_at = ? where id = ?', Date.now(), m[1]); await audit(q, 'goal_changed')
+    }))],
+    ['DELETE', new RegExp(`^/projects/${ID}$`), on(none, (_b, m, { db }) => db.tx(async q => {
+      if (await q.one("select 1 from item where project_id = ? and status = 'doing'", m[1])) throw new ApiError(409, 'وقّف الشغل اللي ماشي الأول')
+      if (!await q.run('delete from project where id = ?', m[1])) throw new ApiError(404, 'غير موجود'); await audit(q, 'goal_deleted')
+    }))],
+    ['POST', new RegExp(`^/projects/${ID}/items$`), on(z.object({ id: id36, title: z.string().trim().min(2).max(150), who: z.enum(['me', 'agent']), days: z.number().int().min(0).max(1000).nullable() }).strict(), (b, m, { db }) => db.tx(async q => { await projectOf(q, m[1]); if (!await q.one('select 1 from item where id = ?', b.id)) await addItems(q, m[1], [{ title: b.title, note: '', who: b.who, gate: false, days: b.days }], () => b.id) }))],
+    ['PATCH', new RegExp(`^/items/${ID}$`), on(z.object({ action: z.enum(['done', 'todo', 'run', 'remove']) }).strict(), (b, m, { db }) => db.tx(async q => {
+      const i = found(await q.one('select * from item where id = ?', m[1])) as Item; if (i.status === 'doing') throw new ApiError(409, 'الوكيل شغال فيها دلوقتي')
+      if (b.action === 'remove') await q.run('delete from item where id = ?', i.id)
+      else if (b.action === 'run') await startItem(q, await projectOf(q, i.project_id), i)
+      else await q.run('update item set status = ? where id = ?', b.action, i.id)
+      await q.run('update project set updated_at = ? where id = ?', Date.now(), i.project_id)
+    }))],
     // ---- the studio
     ['GET', /^\/films$/, async (_b, _m, { db }) => ({ ready: !!p.runPage, pexels: !!await setting(db, 'pexels'), photo: !!await setting(db, 'cloudflare') || !!await setting(db, 'image_public'), egypt: (await keysOf(db)).some(v => isGemini(v.base_url)), say: await spoken(db), films: await db.all("select f.id, f.title, f.updated_at as at, (select t.id from task t where t.film = f.id order by t.created_at desc limit 1) as task, (select t.status from task t where t.film = f.id order by t.created_at desc limit 1) as status from film f order by f.updated_at desc limit 100") })],
     ['GET', new RegExp(`^/films/${ID}$`), async (_b, m, { db }) => ({ film: await filmOf(db, m[1]), own: (await db.all("select scene from film_part where film_id = ? and kind = 'own'", m[1])).map(r => r.scene), task: await db.one('select id, status from task where film = ? order by created_at desc limit 1', m[1]) ?? null, file: await db.one("select f.id, f.name, f.mime from file f join run r on r.id = f.run_id join task t on t.id = r.task_id where t.film = ? and f.mime = 'video/mp4' order by f.created_at desc limit 1", m[1]) ?? null })],

@@ -12,6 +12,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/فيديو|مونتاج|ريلز|ريل\b|انيميشن|[أا]نيميشن|كرتون|video|reel|animation|cartoon/i, ['make_video']],
   [/رسم بياني|بيان|شارت|تقرير|[اإ]حصا|نسب|مبيعات|أرقام|ارقام|عرض|شرائح|chart|graph|report|statistic|sales|figures|slide|presentation/i, ['make_chart', 'analyze_table']],
   [/بحث|تقرير|دراسة|عميق|شامل|مصادر|قارن|research|report|study|sources|compare/i, ['deep_research']],
+  [/مشروع|مشاريع|هدف|خطوات|لوحدك|من [اأ]ول|تابع معايا|عليّ?ا|اجتماع|project|goal|meeting|by yourself|task/i, ['projects']],
   [/وكيل|وكلاء|فريق|agent|team/i, ['ask_team']],
   [/احفظ|[اإ]نسى|انسي|قائمتي|مهمة ثابتة|save|forget/i, ['save_task', 'forget']],
   [/[اأ]داة|[اأ]دوات|مهارة|tool|skill/i, ['find_tool', 'make_tool']],
