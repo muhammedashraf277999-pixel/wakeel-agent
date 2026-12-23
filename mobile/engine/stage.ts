@@ -196,7 +196,7 @@ async function stage(){
 /** Pictures only, to look at a scene before making it. */
 async function still(at){const s=await stage();const out=[];for(const f of at){await s.frame(Math.max(0,Math.min(D.frames-1,f)));out.push(s.c.toDataURL('image/jpeg',.86).split(',')[1])}return JSON.stringify(out)}
 /** Every frame, encoded: lengths, which ones are key frames, and the bytes. */
-async function shoot(say){
+async function shoot(){
   if(typeof VideoEncoder==='undefined')throw new Error('no encoder');
   const s=await stage(),{W,H,fps,bitrate}=D;let cfg=null;
   for(const codec of ['avc1.4d0028','avc1.42e01f','avc1.42001f']){for(const more of [{hardwareAcceleration:'prefer-software'},{}]){const q={codec,width:W,height:H,bitrate,framerate:fps,avc:{format:'avc'},...more};try{if((await VideoEncoder.isConfigSupported(q)).supported){cfg=q;break}}catch{}}if(cfg)break}
@@ -204,7 +204,7 @@ async function shoot(say){
   const parts=[],size=[],key=[];let desc='',bad=null;
   const enc=new VideoEncoder({output:(x,m)=>{const u=new Uint8Array(x.byteLength);x.copyTo(u);parts.push(u);size.push(u.length);key.push(x.type==='key'?1:0);if(m&&m.decoderConfig&&m.decoderConfig.description)desc=text64(new Uint8Array(ArrayBuffer.isView(m.decoderConfig.description)?m.decoderConfig.description.buffer.slice(m.decoderConfig.description.byteOffset,m.decoderConfig.description.byteOffset+m.decoderConfig.description.byteLength):m.decoderConfig.description))},error:e=>{bad=e}});
   enc.configure(cfg);
-  for(let f=0;f<D.frames;f++){if(bad)throw bad;await s.frame(f);const v=new VideoFrame(s.c,{timestamp:Math.round(f*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(v,{keyFrame:f%(fps*2)===0});v.close();while(enc.encodeQueueSize>4)await new Promise(r=>setTimeout(r,2));if(say&&f%10===0)say(f/D.frames)}
+  for(let f=0;f<D.frames;f++){if(bad)throw bad;await s.frame(f);const v=new VideoFrame(s.c,{timestamp:Math.round(f*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(v,{keyFrame:f%(fps*2)===0});v.close();while(enc.encodeQueueSize>4)await new Promise(r=>enc.addEventListener('dequeue',r,{once:true}))}
   await enc.flush();enc.close();if(bad)throw bad;
   const all=new Uint8Array(size.reduce((a,b)=>a+b,0));let at=0;for(const p of parts){all.set(p,at);at+=p.length}
   return JSON.stringify({size,key,desc,last:s.c.toDataURL('image/jpeg',.9).split(',')[1],data:text64(all)});
