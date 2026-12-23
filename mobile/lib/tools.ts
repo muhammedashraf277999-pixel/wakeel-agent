@@ -43,6 +43,7 @@ export const tools = (): { title: string; list: Tool[]; /** Also in the settings
   { title: t('ظبط الوكيل', 'Set up the agent'), setup: true, list: [
     ['extension-puzzle', t('الإضافات والمهارات', 'Add-ons and skills'), '/store', 'أدوات متجر تنزيل تثبيت mcp github store install'],
     ['key', t('مفتاح جديد', 'New key'), '/provider', 'إضافة ربط مفاتيح نموذج موديل جوجل راوتر api gemini groq openrouter model'],
+    ['speedometer', t('اختبار الجودة', 'Quality test'), '/quality', 'قارن موديل موديلات أحسن أدق سرعة تقييم compare models accuracy benchmark'],
     ['image', t('إنشاء الصور', 'Making pictures'), '/images', 'صورة رسم cloudflare draw'],
     ['mail', t('Gmail وتقويم جوجل', 'Gmail and Calendar'), '/google', 'إيميل بريد جيميل email'],
     ['bulb', t('ذاكرتك', 'What it remembers'), '/memory', 'فاكر معلومات تفضيلات memory'],

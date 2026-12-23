@@ -47,17 +47,19 @@ export type Source = Provider & { id: string; models: string[]; auto: boolean }
 type Pick = { v: Provider; key: string; fit: number; fixed: boolean }
 /** `until: null` means the key itself was refused, and stays off until the person saves it again or resets it. */
 type Rest = { until: number | null; times: number; why: number }
-type State = { rest: Record<string, Rest>; use: Record<string, { day: string; calls: number; tokens: number; model: string; at: number; quota?: { limit: number; left: number } }>; /** How many requests a key gave in a day before it ran out. */ most: Record<string, number>; /** Milliseconds each model takes to begin answering. */ speed: Record<string, number> }
+type State = { rest: Record<string, Rest>; use: Record<string, { day: string; calls: number; tokens: number; model: string; at: number; quota?: { limit: number; left: number } }>; /** How many requests a key gave in a day before it ran out. */ most: Record<string, number>; /** Milliseconds each model takes to begin answering. */ speed: Record<string, number>; /** Shares of the person's own quality test, by kind of work. */ good: Record<string, Partial<Record<Kind, number>>> }
 
 /** Spreads the work over all keys: the best model for the job first, then whichever rested longest. */
 export function createRouter(p: Platform, pause?: number) {
-  let state: State = { rest: {}, use: {}, most: {}, speed: {} }, turn = 0
+  let state: State = { rest: {}, use: {}, most: {}, speed: {}, good: {} }, turn = 0
   const used = new Map<string, number>(), today = () => new Date().toDateString()
   /** Keys arrive on a phone by syncing too, but the model itself stays on the computer. */
   const here = (s: Source) => !!p.memory || !onOllama(s.base_url)
+  /** What a model really did on this key moves it up or down, but never above one made for far bigger work. */
+  const measured = (key: string, kind: Kind) => { const n = state.good[key]?.[kind]; return n === undefined ? 0 : (n - 0.7) * 2 }
   const picks = (all: Source[], kind: Kind): Pick[] => all.filter(here).flatMap(s => {
     const names = s.auto ? [...new Set([...best(s.models.filter(m => !s.base_url.includes('//openrouter.ai') || /:free$|^openrouter\/free$/.test(m)), kind).slice(0, 4), s.model])] : [s.model]
-    return names.map(model => ({ v: { ...s, model }, key: `${s.id}|${model}`, fit: fit(model, kind), fixed: !s.auto }))
+    return names.map(model => ({ v: { ...s, model }, key: `${s.id}|${model}`, fit: fit(model, kind) + measured(`${s.id}|${model}`, kind), fixed: !s.auto }))
   })
   /** Before the first try, the hosts known for speed go first. */
   const speed = (x: Pick) => state.speed[x.key] ?? (/groq\.com|cerebras\.ai/.test(x.v.base_url) ? 500 : 1500)
@@ -104,8 +106,10 @@ export function createRouter(p: Platform, pause?: number) {
       if (quota) throw new QuotaError(Math.max(1000, Math.min(...list.flatMap(x => { const u = state.rest[x.key]?.until; return u && u > Date.now() ? [u - Date.now()] : [] }), 60_000)))
       throw last ?? new NetworkError('لا يوجد اتصال')
     },
+    /** Marks of the quality test. */
+    learn: (key: string, marks: Partial<Record<Kind, number>>) => { state.good[key] = marks },
     forget: (id: string) => { for (const k of Object.keys(state.rest)) if (k === id || k.startsWith(`${id}|`)) delete state.rest[k] },
-    load: (s: string | null) => { state = { rest: {}, use: {}, most: {}, speed: {}, ...(s ? JSON.parse(s) : {}) }; used.clear() },
+    load: (s: string | null) => { state = { rest: {}, use: {}, most: {}, speed: {}, good: {}, ...(s ? JSON.parse(s) : {}) }; used.clear() },
     dump: () => JSON.stringify(state),
     /** What the screen shows about one key. Never the key itself. */
     status: (s: Source) => {

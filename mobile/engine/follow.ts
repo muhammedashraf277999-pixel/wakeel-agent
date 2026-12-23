@@ -4,7 +4,7 @@ import { closedSite, pageText, UA, wanted, words, youtubeFeed } from './web'
 
 /** One subject of the daily follow-up. Each is gathered and written apart from the others. */
 export type Topic = { id: string; topic: string; /** Whole sites, and single pages that are compared with their last visit. */ sites: string[]; /** Only the chosen addresses, not the rest of the web. */ only?: boolean; seen: string[]; /** The lines each page had last time, as short marks. */ pages?: Record<string, string> }
-export type Follow = { topics: Topic[]; alert?: boolean }
+export type Follow = { topics: Topic[]; alert?: boolean; /** What the person said was wrong with earlier summaries. */ notes?: string[] }
 /** What the agent may ask for in the person's name. */
 export type FollowAsk = { action: 'list' | 'add' | 'change' | 'remove' | 'time'; topic?: string; new_topic?: string; links?: string[]; remove_links?: string[]; only?: boolean; time?: string }
 /** Digests made before 3.10 had one subject. */

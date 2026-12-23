@@ -1,5 +1,6 @@
 import { NetworkError, text, type Platform } from './platform'
 import type { Provider } from './net'
+import { trust, trustText } from './trust'
 import { blocks, closedSite, findAll, pageText, plain, searchAll, UA, wanted, words, type Hit } from './web'
 
 export type Page = Hit & { from: string; body?: string; why?: string; /** How many words of the subject the page has. */ about: number }
@@ -45,7 +46,7 @@ export async function readWide(p: Platform, queries: string[], tavily: string | 
     } catch (e) { x.why = e instanceof NetworkError ? 'ما ردش' : 'بتمنع القراءة أو مقفولة' } finally { opened?.(++done, count) }
   }))
   const read = pages.filter(x => x.body), on = read.filter(x => x.about >= 0.5)
-  return { found: pages.length, read: read.length, pages: [...(on.length ? on : read).sort((a, b) => b.about - a.about), ...pages.filter(x => !x.body)] }
+  return { found: pages.length, read: read.length, pages: [...(on.length ? on : read).sort((a, b) => b.about + trust(b.url) * 0.15 - a.about - trust(a.url) * 0.15), ...pages.filter(x => !x.body)] }
 }
 /** What the agent gets: the passages of every page that mentions the subject, longest for the best ones, then what could not be opened. */
 export function wideText(w: Wide, queries: string[], room = 14_500) {
@@ -54,7 +55,7 @@ export function wideText(w: Wide, queries: string[], room = 14_500) {
   const foot = shut.length ? `ما اتفتحتش (العنوان والملخص بس):\n${shut.map(x => `${x.title.slice(0, 120)}\n${x.url.slice(0, 300)}\n${x.note.slice(0, 160)}`).join('\n\n')}` : ''
   let left = room - head.length - foot.length; const out: string[] = []
   for (const [i, x] of read.entries()) {
-    const top = `${x.title.slice(0, 150)}\n${x.url}\n`, share = Math.min(left, Math.max(350, Math.round(left / Math.max(1, Math.min(read.length - i, 14)) * (i < 5 ? 1.6 : 1)))) - top.length - 2
+    const top = `${x.title.slice(0, 150)}${trustText(x.url) && ` (${trustText(x.url)})`}\n${x.url}\n`, share = Math.min(left, Math.max(350, Math.round(left / Math.max(1, Math.min(read.length - i, 14)) * (i < 5 ? 1.6 : 1)))) - top.length - 2
     if (share < 150) continue
     const s = top + passages(x.body!, want, share); out.push(s); left -= s.length + 2
   }

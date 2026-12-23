@@ -1,6 +1,7 @@
 import { openStories, type Story } from './news'
 import type { Provider } from './net'
 import type { Platform } from './platform'
+import { trust, trustText } from './trust'
 import { searchAll, words } from './web'
 
 export const latin = (s: string) => s.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/(\d)[,٬](?=\d{3})/g, '$1')
@@ -35,8 +36,10 @@ export async function checkFacts(p: Platform, claims: Claim[], tavily: string | 
       const hit = forms.map(f => says(f, `${s.title}\n${s.note}\n${s.body ?? ''}`)).sort((a, b) => Number(b?.ok ?? 0) - Number(a?.ok ?? 0) || Number(!!b) - Number(!!a))[0]
       if (hit && !(hit.ok && yes.some(y => copy(y.text, hit.text)))) (hit.ok ? yes : other).push({ from: s.from, url: s.url, text: hit.text })
     }
-    const verdict = yes.length > 1 ? `مؤكد من ${yes.length} مصادر منفصلة` : yes.length ? 'مصدر واحد بس' : 'غير مؤكد: مالقيتش مصدر بيقول نفس الكلام'
-    return `## ${c.claim}\nالحكم: ${verdict}\n${[...yes.slice(0, 3).map(y => `- ${y.from} ${y.url}\n  "${y.text}"`), ...other.slice(0, 2).map(y => `- قريب بس مش نفس الأرقام أو التفاصيل: ${y.from} ${y.url}\n  "${y.text}"`)].join('\n')}`
+    // Forums and personal pages repeat each other, so alone they confirm nothing.
+    yes.sort((a, b) => trust(b.url) - trust(a.url)); const firm = yes.filter(y => trust(y.url) > 0)
+    const verdict = firm.length > 1 ? `مؤكد من ${firm.length} مصادر منفصلة` : firm.length ? 'مصدر واحد بس' : yes.length ? 'غير مؤكد: كلام أشخاص بس، من غير مصدر معروف' : 'غير مؤكد: مالقيتش مصدر بيقول نفس الكلام'
+    return `## ${c.claim}\nالحكم: ${verdict}\n${[...yes.slice(0, 3).map(y => `- ${y.from}${trustText(y.url) && ` (${trustText(y.url)})`} ${y.url}\n  "${y.text}"`), ...other.slice(0, 2).map(y => `- قريب بس مش نفس الأرقام أو التفاصيل: ${y.from} ${y.url}\n  "${y.text}"`)].join('\n')}`
   }
   const got = await Promise.allSettled(claims.slice(0, 4).map(one)), good = got.flatMap(g => (g.status === 'fulfilled' ? [g.value] : []))
   if (!good.length) throw (got[0] as PromiseRejectedResult).reason
