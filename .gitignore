@@ -11,3 +11,4 @@ desktop/release
 mobile/dist
 mobile/android
 shot-*
+__pycache__/
