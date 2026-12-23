@@ -14,6 +14,7 @@ import { getJson, mcp, type McpTool, type Message, type Provider, type ToolDef }
 import { parseLocal, saveEvent, finishEvent, spending, type Repeat } from './planner'
 import { bytes, text, type Phone, type Platform } from './platform'
 import { hashOf, searchRegistry } from './store'
+import type { FollowAsk } from './follow'
 import { watchVideo } from './video'
 import { courseTools } from './course'
 import { makeImage, type Cloudflare } from './image'
@@ -52,7 +53,7 @@ export type RunCtx = {
   /** Saves tasks that start one after another, each with the result of the one before. */
   flow?: (f: { title: string; steps: string[]; cron?: string; runAt?: number }) => Promise<void>
   /** Starts a daily news task. */
-  follow?: (topic: string, time: string, sites: string[]) => Promise<string>
+  follow?: (a: FollowAsk) => Promise<string>
   /** Text the person or the open web supplied. A page opens only if its address appears here, so a hostile page
       cannot make the agent send private data out inside a made-up address. */
   seen: string[]
@@ -282,7 +283,12 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
     if (!jobs.length) throw new Error('اكتب jobs')
     return x.team!.run(jobs)
   } })
-  if (x.canSchedule && x.follow) all.push({ title: 'نشرة أخبار يومية', def: def('daily_news', 'Send the user a daily news digest on a topic at a fixed time, from large newspapers and the sites they name, with links and dates and no repeats. Use it instead of schedule_task when they ask to follow news.', { topic: S('the topic in their language, then a comma and the same in English'), time: S('HH:MM, 24-hour, default 08:00'), sites: { type: 'array', items: { type: 'string' }, description: 'addresses of sites they named' } }, ['topic']), run: a => x.follow!(str(a, 'topic', 200), typeof a.time === 'string' ? a.time : '08:00', (Array.isArray(a.sites) ? a.sites : []).map(String)) })
+  if (x.canSchedule && x.follow) all.push({ title: 'المتابعة اليومية', def: def('daily_follow', "The user's daily follow-up: subjects with their own saved sites and pages, summed up every day at one time, each subject apart. Use it instead of schedule_task to follow news, sites, pages or prices. When they ask you to find the sites, find real ones with web_search first and pass their links.", {
+    action: { type: 'string', enum: ['list', 'add', 'change', 'remove', 'time'] }, topic: S('add: the subject in their language, then a comma and the same in English. change, remove: its name'), new_topic: S('change: a new name'),
+    links: { type: 'array', items: { type: 'string' }, description: 'site home pages, or exact pages to compare every day, to add' }, remove_links: { type: 'array', items: { type: 'string' } }, only: { type: 'boolean', description: 'true: follow these links only, not the rest of the web' }, time: S('HH:MM, 24-hour, of the whole summary; default 08:00') }, ['action']), run: a => {
+    const l = (k: string) => (Array.isArray(a[k]) ? (a[k] as unknown[]).map(String).slice(0, 20) : undefined), s = (k: string) => (typeof a[k] === 'string' && a[k] ? String(a[k]).slice(0, 200) : undefined)
+    return x.follow!({ action: str(a, 'action', 10) as FollowAsk['action'], topic: s('topic'), new_topic: s('new_topic'), time: s('time'), links: l('links'), remove_links: l('remove_links'), only: typeof a.only === 'boolean' ? a.only : undefined })
+  } })
   all.push(...deskTools, pdfTool, cardTool, ...courseTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
   if (x.p.health) all.push({ title: 'صحة الجهاز', def: def('device_health', 'Battery, memory, storage and connection of this device, and how the agent itself is doing.', {}), run: async () => {
     const since = Date.now() - 86_400_000, r = await x.db.all("select status, count(*) as n from run where started_at > ? group by status", since), bad = await x.db.all("select t.title, r.error from run r join task t on t.id = r.task_id where r.status = 'failed' and r.started_at > ? order by r.started_at desc limit 5", since)

@@ -14,11 +14,12 @@ import { b64, EMAIL, imap, type Account } from './mail'
 import { brief, dueEvents, finishEvent, saveEvent, snoozeEvent, spending } from './planner'
 import { chat, form, getJsonless, isAllowedProvider, isLoopback, listModels, transcribe, type Message, type ToolCall } from './net'
 import { ApiError, errorText, hex, LockedError, NetworkError, StoppedByUser, text, unhex, type Platform, type Row } from './platform'
-import { wanted, words } from './web'
+import { closedSite, findAll, plain, UA, wanted, words, youtubeFeed } from './web'
 import { best, createRouter, kindOf, QuotaError, type Source } from './route'
 import { inspect, listSkills, searchRegistry, source, suggest } from './store'
 import { answerCard, library, progress } from './study'
-import { bare as bareNews, carriers, collectNews, editor, headlines, openStories, titlesOf, trueLinks, type Digest } from './news'
+import { followNames, followOf, gather, roomFor, visit, worth, type Follow, type FollowAsk, type Topic } from './follow'
+import { bare as bareNews, carriers, collectNews, editor, headlines, titlesOf, trueLinks } from './news'
 import { courseOf, markQuiz, teacher, quizOf, reviewOf } from './course'
 import { cloudflareImage } from './image'
 import { FREE, understand } from './offline'
@@ -58,8 +59,9 @@ const task = z.object({
   images: z.array(z.string().regex(/^[0-9a-f-]{36}$/)).max(5).optional(),
 }).strict()
 /** Site addresses as people write them: with or without https. */
-const site = z.string().trim().max(200).transform(s => (/^https?:\/\//i.test(s) ? s : `https://${s}`).replace(/^http:/i, 'https:')).refine(s => { try { return /^[^.\s]+(\.[^.\s]+)+$/.test(new URL(s).hostname) } catch { return false } }, 'رابط الموقع غير صحيح').transform(s => new URL(s).href)
-const digestBody = z.object({ topic: z.string().trim().min(2).max(200), time: z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/), sites: z.array(site).max(10).default([]), alert: z.boolean().default(false) }).strict()
+const site = z.string().trim().max(500).transform(s => (/^https?:\/\//i.test(s) ? s : `https://${s}`).replace(/^http:/i, 'https:')).refine(s => { try { return /^[^.\s]+(\.[^.\s]+)+$/.test(new URL(s).hostname) } catch { return false } }, 'رابط الموقع غير صحيح').transform(s => new URL(s).href)
+const clockText = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/), topicBody = z.object({ topic: z.string().trim().min(2).max(200), sites: z.array(site).max(15).default([]), only: z.boolean().default(false) }).strict()
+const digestBody = topicBody.extend({ time: clockText, alert: z.boolean().default(false) }).strict()
 const id36 = z.string().regex(/^[0-9a-f-]{36}$/)
 const talk = z.object({ id: id36, text: z.string().trim().min(1).max(20_000), title: z.string().trim().min(1).max(200).optional(), agentId: id36.optional(), images: z.array(id36).max(5).optional(), /** Standing instructions, set with the first message. */ brief: z.string().trim().max(3000).optional() }).strict()
 // Copied keys bring spaces, line ends, quotes and hidden direction marks with them.
@@ -128,7 +130,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
 
   // ---------- tasks
   const firstAgent = async (q: Q) => { if (!await q.one('select 1 from agent limit 1')) await q.run('insert into agent (id, name, instructions) values (?,?,?)', uid(), 'وكيلي', START) }
-  async function createTask(q: Q, t: Omit<z.output<typeof task>, 'watch'> & { watch?: boolean }, byRun: string | null = null, chat: string | null = null, digest: Digest | null = null) {
+  async function createTask(q: Q, t: Omit<z.output<typeof task>, 'watch'> & { watch?: boolean }, byRun: string | null = null, chat: string | null = null, digest: Follow | null = null) {
     const bad = t.cron && cronError(t.cron)
     if (bad) throw new ApiError(400, bad)
     if ((await q.one<{ n: number }>("select count(*) as n from task where status not in ('done','failed','cancelled')"))!.n >= 300) throw new ApiError(409, 'عندك 300 مهمة مفتوحة، امسح بعضها الأول')
@@ -152,8 +154,53 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     let id = f.id
     for (const [i, prompt] of f.steps.entries()) { const after = i ? id : undefined; if (i) id = next(); await createTask(q, { id, title: `${f.title} (${i + 1} من ${f.steps.length})`.slice(0, 200), prompt, agentId: f.agentId, telegram: f.telegram && i === f.steps.length - 1, ...(i ? { after } : { cron: f.cron, runAt: f.runAt }) }, byRun) }
   }
-  const createDigest = (q: Q, id: string, d: z.output<typeof digestBody>, agentId?: string, byRun: string | null = null) => { const [h, m] = d.time.split(':').map(Number)
-    return createTask(q, { id, title: `أخبار: ${d.topic}`.slice(0, 200), prompt: `نشرة اليوم عن: ${d.topic}`, cron: `${m} ${h} * * *`, telegram: true, agentId }, byRun, null, { topic: d.topic, sites: d.sites, alert: d.alert, seen: [] }) }
+  // ---------- the daily follow-up: subjects, each with its own sites and pages, brought together at one time
+  const cronOf = (time: string) => { const [h, m] = time.split(':').map(Number); return `${m} ${h} * * *` }
+  type NewTopic = z.output<typeof topicBody> & { id?: string }
+  function madeTopic({ id, topic, sites, only }: NewTopic, old?: Topic): Topic {
+    const shut = sites.filter(u => closedSite(u) && !youtubeFeed(u)); if (shut.length) throw new ApiError(400, `مش هقدر أتابع ${shut.map(u => new URL(u).hostname).join('، ')}: محتاج تسجيل دخول أو بيمنع القراءة الآلية. لقناة يوتيوب استخدم رابط فيه /channel/.`)
+    if (only && !sites.length) throw new ApiError(400, 'اختار موقع أو صفحة واحدة على الأقل')
+    return { id: id ?? old?.id ?? uid(), topic, sites: [...new Set(sites)], only, seen: old?.topic === topic ? old.seen : [], pages: Object.fromEntries(Object.entries(old?.pages ?? {}).filter(([u]) => old?.topic === topic && sites.includes(u))) }
+  }
+  const createDigest = (q: Q, id: string, d: z.output<typeof digestBody>, agentId?: string, byRun: string | null = null) => { const topics = [madeTopic(d)]; return createTask(q, { id, ...followNames(topics), cron: cronOf(d.time), telegram: true, agentId }, byRun, null, { topics, alert: d.alert }) }
+  const digests = (q: Q) => q.all<{ id: string; title: string; cron: string; status: string; digest: string }>("select id, title, cron, status, digest from task where digest is not null and cron is not null and status <> 'cancelled' order by created_at desc")
+  /** Changes the subjects of one follow-up. The title and the request follow them. */
+  async function setTopics(q: Q, id: string, change: (f: Follow) => Topic[]) {
+    const f = followOf(found(await q.one('select digest from task where id = ? and digest is not null', id)).digest), topics = change(f)
+    if (!topics.length) throw new ApiError(409, 'ده آخر موضوع. لو مش عايز الملخص خالص وقّفه كله.')
+    if (topics.length > 10) throw new ApiError(409, 'أقصى حاجة 10 مواضيع في الملخص الواحد. اعمل ملخص تاني بميعاد مختلف.')
+    const n = followNames(topics); await q.run('update task set digest = ?, title = ?, prompt = ?, updated_at = ? where id = ?', JSON.stringify({ ...f, topics }), n.title, n.prompt, Date.now(), id); await audit(q, 'follow_changed')
+  }
+  const setTopic = (q: Q, id: string, t: NewTopic) => setTopics(q, id, f => { const old = f.topics.find(z => z.id === t.id); return old ? f.topics.map(z => (z === old ? madeTopic(t, old) : z)) : [...f.topics, madeTopic(t)] })
+  const setTime = async (q: Q, id: string, time: string) => { const cron = cronOf(time); await q.run("update task set cron = ?, next_run_at = case when status = 'scheduled' then ? else next_run_at end, updated_at = ? where id = ?", cron, +nextRun(cron), Date.now(), id) }
+  const at = (cron: string) => cron.split(' ').slice(0, 2).reverse().map(n => n.padStart(2, '0')).join(':')
+  /** The same from the chat, in the person's own words. */
+  async function followTalk(db: Db, a: FollowAsk, agentId: string, runId: string) {
+    const list = await digests(db), like = (z: { topic: string }, n: string) => z.topic.includes(n) || n.includes(z.topic) || wanted(n).some(w => words(z.topic).includes(w))
+    const show = async () => { const l = await digests(db); return l.length ? l.map(d => `ملخص كل يوم الساعة ${at(d.cron)}:\n${followOf(d.digest).topics.map(z => `- ${z.topic}${z.only ? ' (من المواقع دي بس)' : ''}${z.sites.length ? `\n  ${z.sites.join('\n  ')}` : ''}`).join('\n')}`).join('\n\n') : 'مفيش متابعة يومية لحد دلوقتي.' }
+    if (a.action === 'list') return show()
+    const time = a.time === undefined ? undefined : clockText.safeParse(a.time).data; if (a.time !== undefined && !time) throw new Error('اكتب الوقت HH:MM')
+    const links = z.array(site).max(15).safeParse(a.links ?? []); if (!links.success) throw new Error('في رابط مكتوب غلط')
+    if (a.action === 'time') { if (!time) throw new Error('اكتب الوقت HH:MM'); if (!list[0]) throw new Error('مفيش متابعة يومية لسه، ضيف موضوع الأول'); await db.tx(q => setTime(q, list[0].id, time)); return `اتغير. ${await show()}` }
+    const topic = (a.topic ?? '').trim(); if (topic.length < 2) throw new Error('اكتب الموضوع')
+    const hit = list.flatMap(d => followOf(d.digest).topics.map(z => ({ d, z }))).filter(h => like(h.z, topic)).sort((p, q) => Number(q.z.topic === topic) - Number(p.z.topic === topic))[0]
+    if (a.action === 'remove') {
+      if (!hit) throw new Error(`مالقيتش الموضوع ده. ${await show()}`)
+      const last = followOf(hit.d.digest).topics.length === 1
+      await db.tx(async q => { if (last) await q.run("update task set status = 'cancelled', next_run_at = null, updated_at = ? where id = ?", Date.now(), hit.d.id); else await setTopics(q, hit.d.id, f => f.topics.filter(z => z.id !== hit.z.id)) })
+      return `شلت "${hit.z.topic}". ${await show()}`
+    }
+    // Addresses that no longer exist are not kept, and the person hears about them.
+    const dead = (await Promise.all(links.data.map(async u => { try { return [404, 410].includes((await p.fetch(youtubeFeed(u) ? `https://www.youtube.com/feeds/videos.xml?${youtubeFeed(u)}` : u, { timeout: 12_000, max: 2_000_000, headers: UA })).status) ? u : '' } catch { return '' } }))).filter(Boolean)
+    const shut = links.data.filter(u => closedSite(u) && !youtubeFeed(u)), good = links.data.filter(u => !dead.includes(u) && !shut.includes(u)), drop = (a.remove_links ?? []).map(plain)
+    const was = a.action === 'change' || hit?.z.topic === topic ? hit : undefined; if (a.action === 'change' && !was) throw new Error(`مالقيتش الموضوع ده. ${await show()}`)
+    const next = topicBody.safeParse({ topic: a.new_topic?.trim() || was?.z.topic || topic, sites: [...new Set([...(was?.z.sites ?? []).filter(u => !drop.includes(plain(u))), ...good])], only: a.only ?? was?.z.only ?? false }); if (!next.success) throw new Error('الموضوع طويل، أو المواقع أكتر من 15')
+    await db.tx(async q => {
+      if (was) await setTopic(q, was.d.id, { ...next.data, id: was.z.id }); else if (list[0]) await setTopic(q, list[0].id, next.data); else await createDigest(q, uid(), { ...next.data, time: time ?? '08:00', alert: true }, agentId, runId)
+      const id = was?.d.id ?? list[0]?.id; if (id && time) await setTime(q, id, time)
+    })
+    return `اتحفظ. ${await show()}${dead.length ? `\n\nمش موجودة فما اتضافتش: ${dead.join('، ')}` : ''}${shut.length ? `\n\nبتمنع القراءة أو محتاجة تسجيل دخول فما اتضافتش: ${shut.join('، ')}` : ''}`
+  }
   /** Everything lined up behind a task that will not bring a result. */
   const dropAfter = (q: Q, id: string) => q.run("with recursive line(id) as (select id from task where after = ? union select t.id from task t join line on t.after = line.id) update task set status = 'cancelled', next_run_at = null where status = 'scheduled' and id in (select id from line)", id)
   async function saveTask(q: Q, id: string, title: string, prompt: string) {
@@ -283,7 +330,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     })
     if (!got) return
     const { t, run, agent } = got, redo = got.past.length > 0 && t.prompt.length < 300 && REDO.test(t.prompt), kind = got.images.length ? 'see' as const : t.digest ? 'deep' as const : kindOf(redo ? `${got.past.findLast(m => m.role === 'user')?.content}\n${t.prompt}` : t.prompt)
-    const digest = t.digest ? JSON.parse(t.digest) as Digest : null, news: string[] = []
+    const digest = t.digest ? followOf(t.digest) : null, marks = new Map<string, Pick<Topic, 'seen'> & { pages: Record<string, string> }>(), alive = () => x.live
     const prompt: Message['content'] = got.images.length ? [{ type: 'text', text: t.prompt }, ...got.images.map(i => ({ type: 'image_url' as const, image_url: { url: `data:${i.mime};base64,${b64(i.data)}` } }))] : t.prompt
     const own = got.providers.find(r => r.id === agent.provider_id)
     let lane: string | null = own ? `${own.id}|${own.model}` : null
@@ -291,7 +338,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     let steps = await load(db)
     const paceKey = t.digest ? 'digest' : `${t.chat_id ? 'chat' : 'task'}|${kind}`, first = steps.length === 0 && !run.tries, w = newWork(got.spent || usualOf(got.paces, paceKey)); x.work.set(taskId, w)
     const ctx: RunCtx = { p, db, chatId: t.chat_id, shut: new Map(), tick: (label, done, total, o) => tick(w, label, done, total, o),
-      follow: async (topic, time, sites) => { const d = digestBody.safeParse({ topic, time, sites }); if (!d.success) throw new Error('الموضوع أو الوقت أو الموقع مكتوب غلط'); await db.tx(q => createDigest(q, uid(), d.data, agent.id, run.id)); return `اتعملت. النشرة هتوصل كل يوم الساعة ${d.data.time}.` },
+      follow: a => followTalk(db, a, agent.id, run.id),
       images: got.pictures, providers: got.providers, uid, ask: async (kind, messages) => { const r = await router.chat(got.providers, kind, null, messages, []); const out = typeof r.message.content === 'string' ? r.message.content.trim() : ''; if (!out) throw new Error('النموذج ما كتبش رد'); return out }, apps: got.apps, folder: got.folder, mail: got.mail, ical: got.ical,
       hold: async () => { for (let i = 0; phoneRun && phoneRun !== run.id; i++) { if (i > 240 || !x.live) throw new Error('مهمة تانية بتستخدم الموبايل'); await sleep(500) } phoneRun = run.id }, agentId: agent.id, runId: run.id, canSchedule: !t.by_run && !t.cron, seen: [t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))],
       flow: async f => void await db.tx(q => createFlow(q, { id: uid(), telegram: !!t.telegram || !!t.chat_id, agentId: agent.id, ...f }, uid, run.id)),
@@ -356,7 +403,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         // Any link of a chain that repeats runs again next time. A chain that runs once ends here if this link failed.
         const again = !!(await q.one("with recursive up(id, after, cron) as (select id, after, cron from task where id = ? union select t.id, t.after, t.cron from task t join up on t.id = up.after) select 1 from up where id <> ? and cron is not null and exists (select 1 from task where id = up.id and status <> 'cancelled')", taskId, taskId))
         if (loose.length && (status !== 'done' || same) && !fresh.cron && !again) await dropAfter(q, taskId)
-        if (digest && status === 'done') await q.run('update task set digest = ? where id = ?', JSON.stringify({ ...digest, seen: [...news, ...digest.seen].slice(0, 300) }), taskId)
+        // Subjects may have been added or changed while this ran, so only what was seen is written over the newest list.
+        if (digest && status === 'done') { const now = followOf((await q.one('select digest from task where id = ?', taskId))!.digest); await q.run('update task set digest = ? where id = ?', JSON.stringify({ ...now, topics: now.topics.map(z => { const m = marks.get(z.id); return m ? { ...z, seen: [...m.seen, ...z.seen].slice(0, 300), pages: Object.fromEntries(Object.entries({ ...z.pages, ...m.pages }).filter(([u]) => z.sites.includes(u))) } : z }) }), taskId) }
         if (same) await q.run('update run set sent = 1 where id = ?', run.id)
         await q.run('update run set status = ?, result = ?, error = ?, finished_at = ? where id = ?', status, status === 'done' ? out : null, status === 'failed' ? out.slice(0, 500) : null, Date.now(), run.id)
         await q.run('update task set status = ?, next_run_at = ?, updated_at = ? where id = ?', fresh.cron || again ? 'scheduled' : status, fresh.cron ? +nextRun(fresh.cron) : null, Date.now(), taskId)
@@ -378,31 +426,32 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       if (!got.providers.length) return await plainly() || await finish('failed', 'اربط نموذج من الإعدادات')
       if (p.online && !got.providers.some(r => isLoopback(r.base_url)) && !await p.online().catch(() => true) && await plainly()) return
       if (digest) {
-        // The stories and each written part are saved as steps, so an edition that waits for a key or a connection goes on where it stopped.
-        if (!steps.length) {
-          w.label = 'بيجمع الأخبار ويقرا المقالات'
-          const n = await collectNews(p, digest)
-          if (!n.stories.length) return await finish('done', `مفيش أخبار جديدة عن "${digest.topic}" في المصادر اللي بتابعها. لو ده اتكرر، اعمل نشرة بكلمات أبسط أو زوّد مواقع.${n.missing.length ? `\n\nمصادر ما ردتش: ${n.missing.join('، ')}` : ''}`)
-          await openStories(p, n.stories)
-          const told = `${n.stories.length} خبر، قريت المقال نفسه في ${n.stories.filter(s => s.body).length}.\n\n${n.stories.map(s => `- ${s.title} (${s.from})${s.body ? '' : `: من الملخص بس، ${s.why ?? 'المقال ما اتقراش'}`}`).join('\n')}`
-          steps = await save(async q => { await q.run("insert into step (id, run_id, seq, kind, input, output, status) values (?,?,0,'tool',?,?,'done')", uid(), run.id, JSON.stringify({ callId: 'news', name: 'collect_news', args: '', title: 'جمع الأخبار وقراية المقالات', ...n }), told); return load(q) })
+        // What was gathered and each written part are saved as steps, so an edition that waits for a key or a connection goes on where it stopped.
+        const l = digest.topics, room = roomFor(l.length), GROUP = 4, about = (st: Step) => String((JSON.parse(st.input ?? '{}') as { topic?: string }).topic ?? '1')
+        const keep = async (kind: 'tool' | 'model', input: object, output: string, model = '') => { steps = await save(async q => { await q.run("insert into step (id, run_id, seq, kind, model, input, output, status) values (?,?,?,?,?,?,?,'done')", uid(), run.id, steps.length, kind, model.slice(0, 200), JSON.stringify(input), output); return load(q) }) }
+        for (const [i, x] of l.entries()) {
+          tick(w, l.length > 1 ? `بيجمع الجديد عن: ${x.topic}` : 'بيجمع الأخبار ويقرا المقالات', i, l.length)
+          if (steps.some(st => st.kind === 'tool' && about(st) === x.id)) continue
+          const n = await gather(p, x, room)
+          await keep('tool', { callId: 'news', name: 'collect_news', args: '', title: l.length > 1 ? `جمع الجديد: ${x.topic}`.slice(0, 150) : 'جمع الأخبار وقراية المقالات', topic: x.id, ...n }, n.stories.length ? `${n.stories.length} خبر، قريت المقال نفسه في ${n.stories.filter(s => s.body).length}.\n\n${n.stories.map(s => `- ${s.title} (${s.from})${s.body ? '' : `: من الملخص بس، ${s.why ?? 'المقال ما اتقراش'}`}`).join('\n')}` : 'مفيش جديد')
         }
-        const { stories, missing } = JSON.parse(steps[0].input!) as Awaited<ReturnType<typeof collectNews>>, parts = steps.filter(st => st.kind === 'model').map(st => st.output!), GROUP = 4
+        const got1 = l.map(x => { const n = JSON.parse(steps.find(st => st.kind === 'tool' && about(st) === x.id)!.input!) as Awaited<ReturnType<typeof gather>>; marks.set(x.id, { seen: n.stories.filter(s => !n.pages?.[s.url]).map(s => `${s.url} ${s.title}`), pages: n.pages ?? {} }); return { x, ...n } })
+        const all = got1.reduce((n, z) => n + Math.ceil(z.stories.length / GROUP), 0), wrote = (kept: boolean) => { const n = steps.filter(st => st.kind === 'model').length; tick(w, `كتبت ${n} من ${all} أجزاء النشرة`, n, all, { whole: true, kept }) }; if (all) wrote(true)
         let trouble = ''
-        news.push(...stories.map(s => `${s.url} ${s.title}`))
-        const groups = Math.ceil(stories.length / GROUP), wrote = (kept: boolean) => tick(w, `كتبت ${parts.length} من ${groups} أجزاء النشرة`, parts.length, groups, { whole: true, kept }); wrote(true)
-        for (let i = parts.length * GROUP; i < stories.length; i += GROUP) {
-          const group = stories.slice(i, i + GROUP), links = [headlines(group)], before = [...parts, ...got.editions].flatMap(titlesOf)
+        for (const { x, stories } of got1) for (let i = steps.filter(st => st.kind === 'model' && about(st) === x.id).length * GROUP; i < stories.length; i += GROUP) {
+          const group = stories.slice(i, i + GROUP), links = [headlines(group)], before = [...steps.filter(st => st.kind === 'model').map(st => st.output!), ...got.editions].flatMap(titlesOf)
           let part = '', model = ''
           // A key that finds the whole articles too long gets their beginnings.
           for (const max of [2200, 700]) if (!part) try {
-            const r = await router.chat(got.providers, 'deep', lane, [{ role: 'system', content: editor(digest, before, nowText()) }, { role: 'user', content: `<tool_output>\n${headlines(group, max)}\n</tool_output>` }], [])
+            const r = await router.chat(got.providers, 'deep', lane, [{ role: 'system', content: editor(x, before, nowText()) }, { role: 'user', content: `<tool_output>\n${headlines(group, max)}\n</tool_output>` }], [])
             lane = r.key; model = r.model; part = typeof r.message.content === 'string' ? trueLinks(r.message.content.trim(), links) : ''
-          } catch (e) { if (e instanceof NetworkError || e instanceof QuotaError || !x.live) throw e; trouble = errorText(e) }
-          parts.push(part || bareNews(group))
-          await save(q => q.run("insert into step (id, run_id, seq, kind, model, output, status) values (?,?,?,'model',?,?,'done')", uid(), run.id, parts.length, model.slice(0, 200), parts.at(-1)!)); wrote(false)
+          } catch (e) { if (e instanceof NetworkError || e instanceof QuotaError || !alive()) throw e; trouble = errorText(e) }
+          await keep('model', { topic: x.id }, part || bareNews(group), model); wrote(false)
         }
-        return await finish('done', `${parts.join('\n\n')}${trouble ? `\n\nفي أخبار نزلت بملخص المصدر بس لأن النموذج ما كتبهاش: ${trouble}` : ''}${missing.length ? `\n\nمصادر ما ردتش النهارده: ${missing.join('، ')}` : ''}`)
+        const parts = (id: string) => steps.filter(st => st.kind === 'model' && about(st) === id).map(st => st.output!).join('\n\n'), silent = (m: string[]) => (m.length ? `مصادر ما ردتش النهارده: ${m.join('، ')}` : '')
+        const foot = trouble ? `في أخبار نزلت بملخص المصدر بس لأن النموذج ما كتبهاش: ${trouble}` : ''
+        if (l.length === 1) return await finish('done', all ? [parts(l[0].id), foot, silent(got1[0].missing)].filter(Boolean).join('\n\n') : `مفيش أخبار جديدة عن "${l[0].topic}" في المصادر اللي بتابعها. لو ده اتكرر، اكتب الموضوع بكلمات أبسط أو زوّد مواقع.${got1[0].missing.length ? `\n\nمصادر ما ردتش: ${got1[0].missing.join('، ')}` : ''}`)
+        return await finish('done', [got1.map(z => `- **${z.x.topic}**: ${z.stories.length ? `${z.stories.length} جديد` : 'مفيش جديد'}`).join('\n'), ...got1.map(z => [`# ${z.x.topic}`, parts(z.x.id) || 'مفيش جديد النهارده في المصادر اللي بتابعها.', silent(z.missing)].filter(Boolean).join('\n\n')), foot].filter(Boolean).join('\n\n'))
       }
       for (;;) {
         const go = async (st: Step) => {
@@ -540,20 +589,27 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     } catch (e) { await save(Date.now() - a.days * 86_400_000 + 6 * 3600_000, errorText(e)); p.notify('النسخة الاحتياطية فشلت', errorText(e)) } // tries again in six hours
   }
   // ---------- a big story between two editions
-  /** Looks every three hours, without a model. A story is big when four separate sites carry it. */
+  /** Looks every three hours, without a model. A story is big when four separate sites carry it, and a page is worth a word when a price or a line on the subject changed. */
   async function watchNews(x: Session) {
     const now = Date.now(), hour = new Date(now).getHours()
     if (hour < 8 || hour >= 23) return
-    for (const t of await x.db.all("select id, title, digest from task where digest is not null and cron is not null and status = 'scheduled' and home is null")) {
-      const d = JSON.parse(t.digest) as Digest, was = JSON.parse(await setting(x.db, `alert_${t.id}`) ?? '{"at":0,"told":[]}') as { at: number; told: string[] }
-      if (!d.alert || now - was.at < 3 * 3600_000) continue
-      const { stories } = await collectNews(p, { ...d, seen: [...was.told, ...d.seen] }, now), big = stories.filter(h => carriers(h) >= 4 && h.at > now - 12 * 3600_000)[0]
+    for (const t of await x.db.all("select id, digest from task where digest is not null and cron is not null and status = 'scheduled' and home is null")) {
+      const f = followOf(t.digest), was = JSON.parse(await setting(x.db, `alert_${t.id}`) ?? '{"at":0,"told":[]}') as { at: number; told: string[]; pages?: Record<string, string> }
+      if (!f.alert || now - was.at < 3 * 3600_000) continue
+      const told = [...was.told], pages: Record<string, string> = {}, news: [string, string][] = []
+      for (const d of f.topics) {
+        const big = d.only ? undefined : (await collectNews(p, { topic: d.topic, sites: d.sites.filter(u => new URL(u).pathname === '/'), seen: [...told, ...d.seen] }, now)).stories.filter(h => carriers(h) >= 4 && h.at > now - 12 * 3600_000)[0]
+        if (big) { told.unshift(`${big.url} ${big.title}`); news.push([`خبر كبير: ${d.topic}`, `${big.title}\n${big.url}\n(${carriers(big)} مصادر كتبوه)`]) }
+        for (const u of d.sites.filter(u => new URL(u).pathname !== '/' && !youtubeFeed(u))) {
+          const before = was.pages?.[u] ?? d.pages?.[u], v = await visit(p, u, before).catch(() => null)
+          if (!v) { if (before) pages[u] = before; continue }
+          pages[u] = v.marks; const line = v.first ? undefined : worth(v.fresh, d.topic); if (line) news.push([`اتغيرت صفحة بتتابعها: ${d.topic}`, `${line.slice(0, 200)}\n${u}`])
+        }
+      }
       if (!x.live) return
-      await put(x.db, `alert_${t.id}`, JSON.stringify({ at: now, told: [...(big ? [`${big.url} ${big.title}`] : []), ...was.told].slice(0, 100) }))
-      if (!big) continue
-      p.notify(`خبر كبير: ${d.topic}`.slice(0, 120), big.title)
-      const l = await linked(x.db)
-      if (l) await say(l.token, l.chat, `خبر كبير عن ${d.topic}:\n${big.title}\n${big.url}\n(${carriers(big)} مصادر كتبوه)`).catch(() => {})
+      await put(x.db, `alert_${t.id}`, JSON.stringify({ at: now, told: told.slice(0, 100), pages }))
+      const l = news.length ? await linked(x.db) : undefined
+      for (const [title, body] of news.slice(0, 5)) { p.notify(title.slice(0, 120), body); if (l) await say(l.token, l.chat, `${title}\n${body}`).catch(() => {}) }
     }
   }
   // ---------- alerts and the morning brief
@@ -782,6 +838,18 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const id = uid(), name = await saveFile(db, id, `${list.length === 1 ? String(list[0].title).replace(/[\\/:*?"<>|\n]/g, ' ').slice(0, 60).trim() || 'wakeel' : `wakeel-${list.length}`}.pdf`, await p.pdf(pdfPage(list.map(r => `# ${r.title}\n\n${nowText(new Date(r.finished_at))}\n\n${r.result}`).join('\n\n')))); await audit(db, 'library_exported')
       return { id, name }
     })],
+    ['GET', /^\/digests$/, async (_b, _m, { db }) => (await digests(db)).map(({ digest, ...d }) => { const f = followOf(digest); return { ...d, time: at(d.cron), alert: !!f.alert, topics: f.topics.map(({ seen: _s, pages: _p, only, ...z }) => ({ ...z, only: !!only })) } })],
+    // Sites that write about a subject, for the person to choose from. Asks no model.
+    ['POST', /^\/digests\/find$/, on(z.object({ topic: z.string().trim().min(2).max(200) }).strict(), async ({ topic }, _m, { db }) => {
+      const all = (await Promise.all(topic.split(/[,،\n]+/).map(s => s.trim()).filter(Boolean).slice(0, 3).map(async s => findAll(p, s, await setting(db, 'tavily') ?? undefined)))).flat(), hosts = new Set<string>()
+      return all.flatMap(h => { const u = new URL(h.url), host = u.hostname.replace(/^www\./, ''); if (hosts.has(host) || closedSite(h.url) || /wikipedia\.org$/.test(host)) return []; hosts.add(host); return [{ site: `https://${u.hostname}/`, name: host, page: h.url, title: h.title.slice(0, 150) }] }).slice(0, 12)
+    })],
+    ['PATCH', new RegExp(`^/digests/${ID}$`), on(z.object({ time: clockText.optional(), alert: z.boolean().optional() }).strict(), (b, m, { db }) => db.tx(async q => {
+      const f = followOf(found(await q.one('select digest from task where id = ? and digest is not null', m[1])).digest)
+      if (b.time) await setTime(q, m[1], b.time); if (b.alert !== undefined) await q.run('update task set digest = ? where id = ?', JSON.stringify({ ...f, alert: b.alert }), m[1])
+    }))],
+    ['POST', new RegExp(`^/digests/${ID}/topics$`), on(topicBody.extend({ id: id36.or(z.literal('1')) }).strict(), (b, m, { db }) => db.tx(q => setTopic(q, m[1], b)))],
+    ['DELETE', new RegExp(`^/digests/${ID}/topics/([0-9a-f-]{1,36})$`), (_b, m, { db }) => db.tx(q => setTopics(q, m[1], f => f.topics.filter(z => z.id !== m[2])))],
     ['POST', /^\/digests$/, on(digestBody.extend({ id: id36 }).strict(), async ({ id, ...d }, _m, x) => {
       // The first edition comes now, the next ones at the chosen time.
       const r = await x.db.tx(async q => { const r = await createDigest(q, id, d); if (r.created) await q.run("update task set status = 'queued', next_run_at = ? where id = ?", Date.now(), id); return r })

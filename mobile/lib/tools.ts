@@ -15,7 +15,7 @@ export const tools = (): { title: string; list: Tool[]; /** Also in the settings
     ['trophy', t('تقدمي', 'My progress'), '/progress', 'هدف نقط أيام goal streak'],
   ] },
   { title: t('أخبار وبحث', 'News and research'), list: [
-    ['newspaper', t('أخبار كل يوم', 'Daily news'), '/news', 'نشرة جرايد مواقع متابعة brief papers'],
+    ['newspaper', t('المتابعة اليومية', 'Daily follow-up'), '/news', 'أخبار كل يوم نشرة جرايد مواقع صفحات أسعار متابعة مراقب ملخص brief papers news watch prices'],
     ['telescope', t('ابحث في النت', 'Search the web'), '/research', 'بحث عميق تقرير مصادر مواقع مقارنة deep research report sources'],
   ] },
   { title: t('ملفات', 'Files'), list: [

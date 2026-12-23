@@ -1,6 +1,7 @@
 /** Tools that go with a request only when its words call for them, so each step sends less. `more_tools` opens the rest. */
 const GROUPS: [RegExp, string[]][] = [
-  [/موعد|مواعيد|ميعاد|فكرني|ذكرني|تذكير|تنبيه|تقويم|جدول|كل يوم|يومي|[اأ]سبوع|شهري|بكرة|بكره|النهارده|الساعة|رتب|خطة|تابع|متابعة|remind|calendar|schedule|appointment|every|daily|weekly|tomorrow|today|plan|follow/i, ['add_event', 'list_events', 'finish_event', 'plan_day', 'schedule_task', 'read_calendar', 'add_to_calendar', 'daily_news', 'make_flow']],
+  [/موعد|مواعيد|ميعاد|فكرني|ذكرني|تذكير|تنبيه|تقويم|جدول|كل يوم|يومي|[اأ]سبوع|شهري|بكرة|بكره|النهارده|الساعة|رتب|خطة|تابع|متابعة|remind|calendar|schedule|appointment|every|daily|weekly|tomorrow|today|plan|follow/i, ['add_event', 'list_events', 'finish_event', 'plan_day', 'schedule_task', 'read_calendar', 'add_to_calendar', 'daily_follow', 'make_flow']],
+  [/[اأ]خبار|موضوع|مواضيع|[اأ]سعار|سعر|ملخص|راقب|مراقب|شيل|news|topic|price|watch|summary/i, ['daily_follow']],
   [/صرف|مصروف|مصاريف|دفعت|اشتريت|ميزانية|فلوس|spen[dt]|expense|budget|paid/i, ['add_expense', 'expense_report']],
   [/ملف|فايل|مستند|عقد|ترجم|pdf|word|excel|وورد|[اإ]كسيل|[اإ]كسل|csv|شيت|بيانات|رسم بياني|حلل|دمج|قسم|صفح|قايمة|قائمة|file|document|translate|sheet|table|chart|merge|split|data|convert/i, ['list_files', 'search_files', 'translate_file', 'analyze_table', 'pdf_tools', 'write_file']],
   [/كود|برمج|برنامج|تطبيق|موقع|سكريبت|دالة|خطأ|لعبة|html|css|code|program|app\b|script|function|bug|error|game|website|python|java|sql/i, ['write_project', 'run_code', 'write_file']],

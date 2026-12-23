@@ -1,9 +1,9 @@
 import { parse } from 'node-html-parser'
 import { localText } from './cron'
 import { ApiError, errorText, NetworkError, text, type Platform } from './platform'
-import { closedSite, pageText, refusal, relevant, UA, wasSeen, words, type Hit } from './web'
+import { closedSite, pageText, refusal, relevant, UA, wasSeen, words, youtubeFeed, type Hit } from './web'
 
-export type Digest = { topic: string; sites: string[]; /** Speak up between editions when many papers carry the same story. */ alert?: boolean; /** What earlier editions were offered: address, space, headline. */ seen: string[] }
+export type Digest = { topic: string; sites: string[]; /** Speak up between editions when many papers carry the same story. */ alert?: boolean; /** Nothing but the chosen sites. */ only?: boolean; /** What earlier editions were offered: address, space, headline. */ seen: string[] }
 export type Story = Hit & { at: number; from: string; /** The same event in other papers. */ also?: { url: string; from: string }[]; body?: string; /** Why the article itself was not read. */ why?: string }
 
 /** The feeds that newspapers publish for readers like this one. The second word says what a section is about. */
@@ -57,6 +57,7 @@ export async function collectNews(p: Platform, d: Digest, now = Date.now()) {
     })
   }
   const site = async (s: string) => {
+    const videos = youtubeFeed(s); if (videos) return parseFeed(await get(`https://www.youtube.com/feeds/videos.xml?${videos}`), 'YouTube') // a channel they chose: all of it is wanted
     const closed = closedSite(s); if (closed) throw new ApiError(400, 'محتاج تسجيل دخول أو بيمنع القراءة الآلية')
     const found = (await Promise.all(phrases.map(f => search(`${f} site:${new URL(s).hostname.replace(/^www\./, '')}`).catch(() => [])))).flat().filter(h => new URL(h.url).hostname.endsWith(new URL(s).hostname.replace(/^www\./, '')))
     const own = await (async () => {
@@ -68,10 +69,10 @@ export async function collectNews(p: Platform, d: Digest, now = Date.now()) {
     return [...found, ...own.filter(h => about(phrases, h))]
   }
   const all = (await Promise.all([
-    ...phrases.map(f => ask('Bing News', () => search(f))), ask('GDELT', world), ...d.sites.map(s => ask(new URL(s).hostname, () => site(s), true)),
-    ...FEEDS.filter(([, lang, , on]) => (lang === 'ar' ? arabic : latin) && (!on || on.test(d.topic))).map(([name, , url]) => ask(name, async () => parseFeed(await get(url), name).filter(h => about(phrases, h)))),
+    ...(d.only ? [] : [...phrases.map(f => ask('Bing News', () => search(f))), ask('GDELT', world)]), ...d.sites.map(s => ask(new URL(s).hostname, () => site(s), true)),
+    ...FEEDS.filter(([, lang, , on]) => !d.only && (lang === 'ar' ? arabic : latin) && (!on || on.test(d.topic))).map(([name, , url]) => ask(name, async () => parseFeed(await get(url), name).filter(h => about(phrases, h)))),
   ])).flat()
-  if (offline === asked) throw new NetworkError('لا يوجد اتصال')
+  if (asked && offline === asked) throw new NetworkError('لا يوجد اتصال')
   const old = d.seen.map(x => { const i = x.indexOf(' '); return { url: x.slice(0, i), title: x.slice(i + 1) } }), told = (h: Story, l: { url: string; title: string }[]) => l.some(o => o.url === h.url || same(o.title, h.title)), pick = (days: number) => {
     const out: Story[] = [], per: Record<string, number> = {}
     for (const h of all.filter(h => h.at > now - days * 86_400_000 && h.at < now + 3600_000 && !told(h, old)).sort((a, b) => b.at - a.at)) {
@@ -113,9 +114,10 @@ export const carriers = (h: Story) => new Set([h, ...(h.also ?? [])].map(s => si
 const trust = (h: Story) => { const n = carriers(h); return n > 1 ? `مؤكد من ${n} مصادر` : 'مصدر واحد لحد دلوقتي' }
 const sources = (h: Story) => [h, ...(h.also ?? [])].map(s => `${s.from}: ${s.url}`).join('\n')
 export const headlines = (l: Story[], max = 0) => l.map((h, i) => `${i + 1}. ${h.title}\n${localText(new Date(h.at))}\n${sources(h)}\nالتأكيد: ${trust(h)}\n${h.body && max ? `نص الخبر:\n${h.body.slice(0, max)}` : `ملخص المصدر بس (المقال ما اتفتحش): ${h.note || 'مفيش'}`}`).join('\n\n')
-export const editor = (d: Digest, before: string[], now: string) => `أنت محرر نشرة أخبار يومية لصاحبك عن: ${d.topic}. الوقت الآن: ${now}.
+export const editor = (d: Pick<Digest, 'topic'>, before: string[], now: string) => `أنت محرر نشرة أخبار يومية لصاحبك عن: ${d.topic}. الوقت الآن: ${now}.
 اكتب بلغة صاحبك (العربية لو الموضوع مكتوب بالعربي) ملخص وافي لكل خبر من الأخبار اللي هتوصلك، كلها من غير ما تسيب خبر عن الموضوع.
 كل خبر بالشكل ده: "### العنوان"، وبعده فقرة أو اتنين فيهم كل البيانات الموجودة: مين، إيه اللي حصل، إمتى، فين، ليه، والأرقام والأسماء والتصريحات المهمة، وإيه المتوقع بعد كده لو مذكور. وبعدهم سطر "**المصدر:**" فيه اسم كل مصدر والتاريخ والرابط كما هو، وبعده بين قوسين سطر "التأكيد" بتاع الخبر زي ما هو.
+لو اللي قدامك تغيير في صفحة (العنوان فيه "الجديد في الصفحة" أو "الموجود دلوقتي") اكتب الجديد المفيد بس اللي عن الموضوع: عناوين وأسعار وأرقام ومواعيد، وسيب كلام القوايم والأزرار. ولو مفيهوش حاجة عن الموضوع اكتب سطر واحد إن مفيش جديد مهم فيها.
 لو الخبر مكتوب جنبه "ملخص المصدر بس" اكتب اللي موجود بس في سطر أو اتنين، وزوّد "(التفاصيل مش متاحة: ده من عنوان وملخص المصدر بس)".
 ممنوع أي معلومة أو رقم أو تاريخ أو رابط مش موجود في اللي قدامك، ولو بيان ناقص ما تكملوش من عندك. لو خبرين عن نفس الحدث ادمجهم في خبر واحد بمصادره. لو خبر مالوش علاقة بالموضوع سيبه.
 ابدأ بأول خبر على طول، من غير مقدمة ولا خاتمة.

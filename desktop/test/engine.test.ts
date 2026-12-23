@@ -1,3 +1,4 @@
+import { followOf, newLines, worth } from '../../mobile/engine/follow'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import assert from 'node:assert/strict'
@@ -94,7 +95,7 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
 }
 const rss = (l: [string, string, number][]) => `<rss><channel><title>c</title>${l.map(([t, u, h]) => `<item><title><![CDATA[${t} & more]]></title><link>${u}</link><description>&lt;b&gt;${t}&lt;/b&gt; text</description><pubDate>${new Date(Date.now() - h * 3600_000).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`
 let newsNow: [string, string, number][] = [['Robots beat a chess champion', 'https://n.test/chess', 3], ['Champion of chess beaten by robots', 'https://m.test/same', 4], ['Old robots story', 'https://n.test/old', 24 * 30]], shutAsks = 0
-const newsAsks: string[] = []
+const newsAsks: string[] = []; let goldNow = ['Karat 21: 5,900 EGP', 'Karat 18: 5,050 EGP']
 const json = (res: any, body: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) }
 const fake = createServer(async (req, res) => {
   const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer)
@@ -122,6 +123,7 @@ const fake = createServer(async (req, res) => {
   if (p === '/feeds.bbci.co.uk/news/world/rss.xml') return res.end(rss([['Robots learn to cook', 'https://bbc.test/robots', 1], ['Rain in London', 'https://bbc.test/rain', 1]]))
   if (p === '/paper.test/') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<link rel="alternate" type="application/rss+xml" href="/feed.xml"><p>home</p>') }
   if (p === '/paper.test/feed.xml') return res.end(rss([['Robots in schools', 'https://paper.test/schools', 2]]))
+  if (p === '/shop.test/gold') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<title>Gold shop</title><main><p>Gold today in the shop, prices for every karat and all sizes.</p><p>منذ ${Date.now() % 1000} دقيقة</p>${goldNow.map(g => `<p>${g}</p>`).join('')}</main>`) }
   if (p === '/shut.test/x') { shutAsks++; return json(res, {}, 403) }
   if (p === '/page.test/a') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>T</title><script>bad()</script><p>Hello page, long enough to be read as a real article by the page reader of the agent.</p><a href="https://page.test/b">more</a>') }
   if (p === '/registry.modelcontextprotocol.io/v0.1/servers') return json(res, { servers: [
@@ -526,6 +528,24 @@ await api('PATCH', `/tasks/${dg}`, { action: 'run' }); await until('second editi
 {
   const w = id(); quotaOut = quota2 = true; await api('POST', '/digests', { id: w, topic: 'robots', time: '8:30', sites: [] }); await until('digest waits for a key', async () => (await api('GET', `/tasks/${w}`)).status === 'waiting_quota'); quotaOut = quota2 = false
   const d = await until('digest goes on', async () => { const t = await api('GET', `/tasks/${w}`); return t.runs[0]?.status === 'done' && t }); assert.equal(d.steps.filter((s: any) => s.name === 'collect_news').length, 1); assert.match(d.runs[0].result, /FACT 7/); await api('DELETE', `/tasks/${w}`); ok('a digest that waits for a key goes on where it stopped')
+}
+{
+  // Several subjects in one summary, each apart: sites, pages compared with the last visit, and changes by chat.
+  assert.deepEqual(newLines('Alpha line\nBeta line\nمنذ 5 دقائق', undefined).fresh, ['Alpha line', 'Beta line']); const n1 = newLines('Alpha line\nBeta line', undefined); assert.deepEqual(newLines('Beta line\nGamma 5 EGP', n1.marks).fresh, ['Gamma 5 EGP']); assert.equal(worth(['Menu', 'Now 5,900 EGP'], 'gold'), 'Now 5,900 EGP'); assert.equal(worth(['Menu', 'About us'], 'gold'), undefined)
+  const old = followOf('{"topic":"a","sites":[],"alert":true,"seen":["x y"]}'); assert.deepEqual(old, { topics: [{ id: '1', topic: 'a', sites: [], seen: ['x y'] }], alert: true })
+  const w = id(), gold = id(), day = async () => { await api('PATCH', `/tasks/${w}`, { action: 'run' }); return until('edition', async () => { const t = await api('GET', `/tasks/${w}`); return t.status === 'scheduled' && t.runs[0].status === 'done' && t }) }
+  await api('POST', '/digests', { id: w, topic: 'robots', time: '8:30', sites: [], alert: false }); await until('first', async () => (await api('GET', `/tasks/${w}`)).status === 'scheduled')
+  await refused(api('POST', `/digests/${w}/topics`, { id: gold, topic: 'gold', sites: ['facebook.com/gold'] }), 400); await refused(api('POST', `/digests/${w}/topics`, { id: gold, topic: 'gold', only: true }), 400); await refused(api('POST', `/digests/${w}/topics`, { id: gold, topic: 'gold', seen: [] }), 400)
+  await api('POST', `/digests/${w}/topics`, { id: gold, topic: 'gold', sites: ['shop.test/gold'], only: true }); let d = (await api('GET', '/digests'))[0]; assert.deepEqual([d.time, d.topics.map((z: any) => [z.topic, z.sites, z.only])], ['08:30', [['robots', [], false], ['gold', ['https://shop.test/gold'], true]]])
+  const e1 = await day(); assert.match(e1.runs[0].result, /^- \*\*robots\*\*: مفيش جديد\n- \*\*gold\*\*: 1 جديد[^]*# robots[^]*مفيش جديد[^]*# gold[^]*shop\.test\/gold/); assert.match(JSON.stringify(llm.at(-1)), /Karat 21: 5,900 EGP/)
+  assert.match((await day()).runs[0].result, /gold\*\*: مفيش جديد/); goldNow = ['Karat 21: 6,000 EGP', 'Karat 18: 5,050 EGP']; await day(); const last = JSON.stringify(llm.at(-1)); assert.ok(last.includes('6,000 EGP') && !last.includes('5,050'))
+  // A page that changes between two summaries is told once, without a model.
+  await api('PATCH', `/digests/${w}`, { alert: true, time: '7:05' }); d = (await api('GET', '/digests'))[0]; assert.deepEqual([d.time, d.alert], ['07:05', true]); const asked = llm.length, real = Date.now; const noon = new Date(); noon.setHours(12, 0, 0, 0); const jump = +noon - real()
+  goldNow = ['Karat 21: 6,100 EGP', 'Karat 18: 5,050 EGP']; try { Date.now = () => real() + jump; await until('page change', async () => notices.filter(x => x.startsWith('اتغيرت صفحة')).length); await sleep(300) } finally { Date.now = real }; assert.equal(notices.filter(x => x.startsWith('اتغيرت صفحة')).length, 1); assert.equal(llm.length, asked)
+  // From the chat.
+  const say1 = await said([['daily_follow', { action: 'add', topic: 'football', links: ['paper.test', 'https://www.facebook.com/x'] }]]); assert.match(say1, /football/); assert.match(say1, /فما اتضافتش: https:\/\/www\.facebook/); assert.match(await said([['daily_follow', { action: 'change', topic: 'gold', remove_links: ['https://shop.test/gold'], only: false, time: '6:15' }]]), /الساعة 06:15[^]*gold/); assert.match(await said([['daily_follow', { action: 'remove', topic: 'robots' }]]), /شلت "robots"/)
+  d = (await api('GET', '/digests'))[0]; assert.deepEqual(d.topics.map((z: any) => [z.topic, z.sites]), [['gold', []], ['football', ['https://paper.test/']]]); await api('DELETE', `/digests/${w}/topics/${gold}`); await refused(api('DELETE', `/digests/${w}/topics/${d.topics[1].id}`), 409); await api('DELETE', `/tasks/${w}`)
+  assert.ok((await api('POST', '/digests/find', { topic: 'robots' })).every((z: any) => z.site.startsWith('https://'))); ok('the daily follow-up keeps each subject apart, compares pages, warns of a change and is changed from the chat')
 }
 const sh = id(); await api('POST', '/tasks', { id: sh, prompt: `do:${JSON.stringify([['read_page', { url: 'https://shut.test/x' }], ['read_page', { url: 'https://shut.test/x?y=https://shut.test/x' }]])}` }); const shut = await wait(sh, 'done'); assert.match(shut.steps.find((s: any) => s.kind === 'tool').output, /بيمنع البرامج.*403.*كمّل بالملخص/); assert.equal(shutAsks, 1); ok('a site that refuses is asked once, and the reason is shown')
 for (const [word, want] of [['halfway', /^partial news$/], ['halfway mute', /ده اللي جمعته[\s\S]*page\.test\/a[\s\S]*ما اتفتحش: https:\/\/shut\.test\/y/]] as const) { const h = id(); await api('POST', '/tasks', { id: h, prompt: word }); assert.match((await wait(h, 'done')).runs[0].result, want) }
