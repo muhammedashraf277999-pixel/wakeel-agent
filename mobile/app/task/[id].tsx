@@ -11,13 +11,14 @@ import { Rich } from '../../components/rich'
 import { EditPart } from '../../components/edit'
 import { Room } from '../../components/room'
 import { SaveAs } from '../../components/saveas'
+import { UsedLine, type Used } from '../../components/used'
 import { Wrong } from '../../components/wrong'
 import { Speak } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { cronText, statusText, t, when } from '../../lib/i18n'
 import { openFile } from '../../lib/transfer'
 
-type Run = { id: string; status: string; result: string | null; error: string | null; started_at: number; finished_at: number | null }
+type Run = { used: Used | null; id: string; status: string; result: string | null; error: string | null; started_at: number; finished_at: number | null }
 type Step = { id: string; name: string | null; kind: 'model' | 'tool'; status: string; title: string | null; args: string | null; output: string | null }
 type Task = { space_id: string | null; chat_id: string | null; work: Work | null; id: string; title: string; prompt: string; digest: string | null; status: string; cron: string | null; home: string | null; next_run_at: number | null; agent: string; runs: Run[]; steps: Step[]; files: { id: string; run_id: string; name: string }[] }
 
@@ -69,6 +70,7 @@ export default function TaskScreen() {
 
     <Button kind="soft" icon="git-branch-outline" title={t('بعدها نفّذ مهمة تانية', 'Then do another task')} onPress={() => router.push({ pathname: '/new', params: { after: d.id, afterTitle: d.title } })} />
     {d.chat_id ? null : <Room kind="task" id={d.id} now={d.space_id} />}
+    {last?.used ? <UsedLine used={last.used} /> : null}
     <T w={700}>{t('المطلوب', 'Request')}</T><T dim selectable>{d.prompt}</T>
     {d.steps.some(s => s.kind === 'tool') ? <><T w={700}>{t('خطوات التنفيذ', 'Steps')}</T>
       {d.steps.filter(s => s.kind === 'tool').map(s => <Pressable key={s.id} accessibilityRole="button" accessibilityState={{ expanded: open === s.id }} onPress={() => setOpen(open === s.id ? '' : s.id)} style={{ borderStartWidth: 2, borderColor: s.status === 'failed' ? c.bad : c.accent, paddingStart: 12, paddingVertical: 6 }}>

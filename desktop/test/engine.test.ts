@@ -58,12 +58,16 @@ const plainAsks: string[] = [], drawn: string[] = []
 const call = (name: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
 const checks: string[] = [], users0 = (m: Msg[]) => m.filter(x => x.role === 'user').map(x => String(x.content)).join('\n')
 let planned = 0, sections = 0, stumble = 0
-const judged: string[] = [], taught: string[] = []; let taughtRules: { rule: string; keys: string; quote: string }[] = []
+const seconds: string[] = [], judged: string[] = [], taught: string[] = []; let taughtRules: { rule: string; keys: string; quote: string }[] = []
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   const pic = Array.isArray(m[1]?.content), prompt: string = pic ? m[1].content[0].text : m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
   const say = (content: string) => ({ role: 'assistant', content })
   if (m.length === 1 && String(m[0].content).includes('<need>')) return say('Here: ' + JSON.stringify({ own: [{ title: 'تقرير مبيعات', description: 'كل أسبوع', body: 'خطوة 1' }], skills: ['nope'], search: ['notes'] }))
   const all = m.map(x => String(x.content)).join('\n')
+  if (all.includes('You plan work before it starts')) return say(prompt.includes('bigwork') ? 'Sure ' + JSON.stringify({ questions: [{ q: 'لمين؟', options: ['مدير', 'عميل'] }, { q: '' }], steps: ['ابحث', 'اكتب', 'سلّم ملف'] }) : prompt.includes('tinywork') ? '{"small":true}' : 'no json')
+  if (all.includes('You are the second of two experts')) { seconds.push(prompt); return say('SECOND says 5') }
+  if (prompt.includes('bigwork') && !all.includes('You check an answer')) return say(`BIG ${String(m[0].content).includes('الخطة:\n1) خطوة معدلة')} ${String(m[0].content).includes('مدير')} ${tools?.some(t => t.function.name === 'agree_plan')} ${m.length}`)
+  if (prompt.includes('weightywork') && !all.includes('You check an answer')) return say(users0(m).includes('SECOND says 5') ? 'BOTH agree on 5' : 'FIRST says 4')
   if (all.includes('You change one part of a finished text')) return say(all.includes('سعر الدولار') ? 'NEEDS_SEARCH' : '```\nالجزء الجديد\n```')
   if (all.includes('You read only what a person wrote')) { taught.push(prompt); return say('ok ' + JSON.stringify({ rules: taughtRules })) }
   // A model that trusts its old memory: it searches only when it is sent back, or never.
@@ -515,6 +519,22 @@ watched = 'price 12'; await again2(); await until('change', () => notices.some(x
 // ---- questions, files, code
 const q9 = await doing([['ask_user', { question: 'أي لون؟' }]], 'waiting_approval'); await api('POST', `/steps/${q9.steps.at(-1).id}/answer`, { text: 'أزرق' }); assert.match((await wait(q9.id, 'done')).runs[0].result, /أزرق/); await refused(api('POST', `/steps/${q9.steps.at(-1).id}/answer`, { text: 'x' }), 409)
 const q10 = id(); await api('POST', '/tasks', { id: q10, prompt: `do:${JSON.stringify([['ask_user', { question: 'كام نسخة؟' }]])}` }); await wait(q10, 'waiting_approval'); push({ message: { text: 'تلاتة', chat, reply_to_message: { text: '❓ كام نسخة؟\n\nرد' } } }); assert.match((await wait(q10, 'done')).runs[0].result, /تلاتة/); ok('asks when it must, answered in the app or on Telegram')
+{ // A big task agrees on a plan first; what matters is answered by two models; all of it is counted.
+  const P = await import('../../mobile/engine/plan'), big = ['اعمل خطة تسويق لمطعم', 'ابنيلي موقع لشركة', 'write a market study', 'عايز تقرير عن السوق'], small = ['خليه أطول شوية', 'كام سعر الدولار', 'اعمل خطة على طول', 'remind me tomorrow', 'خططي كتير']
+  for (const x of big) assert.ok(P.isBig(x), x); for (const x of small) assert.ok(!P.isBig(x), x)
+  for (const x of ['إيه جرعة الدوا ده', 'هل أوقع العقد', 'الموضوع مهم جدا', 'should I invest in gold']) assert.ok(P.isWeighty(x), x); for (const x of ['اعمل مهمة جديدة', 'أهم الأخبار', 'اكتب بوست']) assert.ok(!P.isWeighty(x), x)
+  assert.equal(P.planFrom('{"small":true,"steps":["a","b"]}'), null); assert.equal(P.planFrom('{"steps":["a"]}'), null); assert.equal(P.planFrom('hello'), null); assert.equal(P.planFrom('{"steps":["a","b",5],"questions":"x"}')!.steps.length, 2)
+  const src = (n: string, auto: boolean, models: string[]) => ({ id: n, name: n, base_url: `https://${n}.test`, api_key: 'k', model: models[0], models, auto }); assert.deepEqual(P.others([src('a', true, ['m1', 'm2']), src('b', false, ['z'])], 'a|m1').map(x => x.id), ['b']); assert.deepEqual(P.others([src('a', true, ['m1', 'm2'])], 'a|m1').map(x => [x.model, x.models]), [['m2', ['m2']]]); assert.equal(P.others([src('a', false, ['m1'])], 'a|m1').length, 0)
+  const run = async (prompt: string, state: string) => { const t = id(); await api('POST', '/tasks', { id: t, prompt, telegram: false }); return wait(t, state) }
+  const w = await run('عايز تقرير bigwork', 'waiting_approval'), st = w.steps[0]; assert.equal(st.name, 'agree_plan'); assert.deepEqual(JSON.parse(st.args), { questions: [{ q: 'لمين؟', options: ['مدير', 'عميل'] }], steps: ['ابحث', 'اكتب', 'سلّم ملف'] })
+  await api('POST', `/steps/${st.id}/answer`, { text: 'لمين؟\nمدير\n\nالخطة:\n1) خطوة معدلة' }); const done = await wait(w.id, 'done'); assert.equal(done.runs[0].result, 'BIG true true false 2'); const u = Object.values(done.runs[0].used) as { calls: number; tokens: number }[]; assert.ok(u.reduce((n, x) => n + x.calls, 0) >= 2)
+  const y = await run('عايز تقرير bigwork تاني', 'waiting_approval'); await api('POST', `/steps/${y.steps[0].id}`, { approve: true }); assert.match((await wait(y.id, 'done')).runs[0].result, /^BIG/)
+  assert.equal((await run('عايز تقرير tinywork', 'done')).steps.length, 0)
+  await api('POST', '/manner', { plan: false, second: true }); assert.match((await run('عايز تقرير bigwork', 'done')).runs[0].result, /^BIG false/); const m = await api('GET', '/manner'); assert.deepEqual([m.plan, m.second], [false, true]); assert.ok(m.tasks.some((x: any) => x.id === w.id && Object.keys(x.used).length)); await refused(api('POST', '/manner', { plan: true, second: true, x: 1 }), 400); await api('POST', '/manner', { plan: true, second: true })
+  ok('a big task asks and agrees on a plan first, and each run counts what it used')
+  const i = id(); await api('POST', '/providers', { id: i, name: 'Two', baseUrl: base, apiKey: 'sk-fake', model: 'other' }); seconds.length = 0
+  assert.equal((await run('قرار weightywork', 'done')).runs[0].result, 'BOTH agree on 5'); assert.equal(seconds.length, 1); assert.ok(!seconds[0].includes('FIRST')); assert.equal((await run('weightywork عادي', 'done')).runs[0].result, 'FIRST says 4'); await api('DELETE', `/providers/${i}`); ok('what matters is answered by a second model that does not see the first, and compared')
+}
 const md = '# عنوان\nنص **مهم** <x>\n- نقطة\n\n| أ | ب |\n|---|---|\n| 1 | 2 |'
 assert.match(officeText(docx(md))!, /نص مهم <x>/); assert.match(officeText(pptx(md))!, /عنوان/); assert.match(officeText(xlsx([{ name: 'a', rows: [['س', 5]] }]))!, /س\t5/)
 const made = await doing([['make_document', { name: 'r.docx', content: md }], ['make_document', { name: 'r.xlsx', sheets: [{ name: 's', rows: [['a', 'b'], [1, '=A2*2']] }] }], ['make_document', { name: 'r.pptx', content: md }], ['make_document', { name: 'r.pdf', content: md }], ['make_document', { name: 'r.exe', content: md }], ['read_file', { name: 'r.docx' }], ['write_project', { name: 'app', files: [{ path: 'src/a.js', content: 'let a=1' }] }], ['read_file', { name: 'app.zip/src/a.js' }], ['write_project', { name: 'bad', files: [{ path: '../a.js', content: '' }] }], ['run_code', { code: 'return 1+1' }]])

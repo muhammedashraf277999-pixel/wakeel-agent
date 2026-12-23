@@ -107,6 +107,11 @@ create table revision (id text primary key, run_id text not null references run 
 create index revision_run on revision (run_id, at);
 pragma user_version = 10;`
 
+// What each run used of the keys, by model.
+const V11 = `
+alter table run add column used text;
+pragma user_version = 11;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
@@ -120,6 +125,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 8) await raw.exec(`begin; ${V8} commit;`)
   if (user_version < 9) await raw.exec(`begin; ${V9} commit;`)
   if (user_version < 10) await raw.exec(`begin; ${V10} commit;`)
+  if (user_version < 11) await raw.exec(`begin; ${V11} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

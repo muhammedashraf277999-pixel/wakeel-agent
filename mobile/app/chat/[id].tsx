@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, Share, TextInput, View } from 'react-native'
-import { Asks, pretty, question } from '../../components/asks'
+import { asksWords, Asks, pretty, question } from '../../components/asks'
 import { Picture } from '../../components/picture'
 import { Progress, type Work } from '../../components/progress'
 import { Trouble, Waiting } from '../../components/trouble'
@@ -41,7 +41,7 @@ export default function Chat() {
     setText(''); setImages([]); setNext(uuidv7()); await fresh()
   })
   const stop = live?.steps.find(s => s.status === 'waiting_approval')
-  const heed: Heed | null = !q.data ? null : stop ? { id: stop.id, kind: stop.name === 'ask_user' ? 'question' : 'allow', text: stop.name === 'ask_user' ? question(stop.args) : t(`محتاج موافقتك على: ${stop.title}.\n${pretty(stop.args).slice(0, 350)}\nأيوه ولا لأ؟`, `I need your yes for: ${stop.title}.\n${pretty(stop.args).slice(0, 350)}\nYes or no?`) } : live ? null : { id: newest?.id ?? 'new', kind: 'answer', text: newest?.result ?? newest?.error ?? null }
+  const heed: Heed | null = !q.data ? null : stop ? { id: stop.id, kind: asksWords(stop.name) ? 'question' : 'allow', text: asksWords(stop.name) ? question(stop.args) : t(`محتاج موافقتك على: ${stop.title}.\n${pretty(stop.args).slice(0, 350)}\nأيوه ولا لأ؟`, `I need your yes for: ${stop.title}.\n${pretty(stop.args).slice(0, 350)}\nYes or no?`) } : live ? null : { id: newest?.id ?? 'new', kind: 'answer', text: newest?.result ?? newest?.error ?? null }
   const say = async (s: string, to: Heed) => { setError(''); try { if (to.kind === 'question') await api('POST', `/steps/${to.id}/answer`, { text: s.slice(0, 4000) }); else await api('POST', `/chats/${id}`, { id: uuidv7(), spoken: true, text: s.slice(0, 20_000), ...(agent && !list.length ? { agentId: agent } : {}) }); await fresh() } catch (e) { setError((e as Error).message); setCall(false) } }
   const halt = () => act(async () => { if (live) { await api('PATCH', `/tasks/${live.id}`, { action: 'cancel' }); await fresh() } })
   // Said into an empty box, it goes at once; added to written words, it waits for them.

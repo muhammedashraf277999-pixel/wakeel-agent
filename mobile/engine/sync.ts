@@ -8,7 +8,7 @@ export const PORT = 47831
 // Parents before children, so a row never arrives before what it belongs to.
 const TABLES = ['setting', 'provider', 'agent', 'tool', 'space', 'chat', 'course', 'lesson', 'exam', 'deck', 'card', 'study', 'task', 'run', 'step', 'revision', 'file', 'memory', 'rule', 'saved', 'event', 'expense'] as const
 type Table = (typeof TABLES)[number]
-const SHARED = ['tavily', 'cloudflare', 'image_public', 'goal', 'brand', 'learn_off'], FILE_MAX = 25_000_000, FRAME = 40_000_000, HELLO = 'WKS1'
+const SHARED = ['tavily', 'cloudflare', 'image_public', 'goal', 'brand', 'learn_off', 'plan_off', 'second_off'], FILE_MAX = 25_000_000, FRAME = 40_000_000, HELLO = 'WKS1'
 export type Me = { id: string; name: string }
 export type Pairing = { key: string; dials: boolean; host: string | null; peer: Me; last: number; skipped: number }
 /** `v` grows with every change. `s` is the version both devices last agreed on. */
