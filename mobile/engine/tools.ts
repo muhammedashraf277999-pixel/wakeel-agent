@@ -27,6 +27,7 @@ import { deskTools, readPages, remember } from './desk'
 import type { Kind } from './route'
 import { cronError } from './cron'
 import { closedSite, feedText, pageText, refusal, searchAll, UA, wasSeen, youtubeFeed } from './web'
+import { aboutPast, freshQuery, stampOf } from './fresh'
 import { readWide, wideText } from './wide'
 
 export type AllowedApp = { id: string; name: string; mode: 'ask' | 'auto' }
@@ -59,6 +60,8 @@ export type RunCtx = {
   flow?: (f: { title: string; steps: string[]; cron?: string; runAt?: number }) => Promise<void>
   /** Starts a daily news task. */
   follow?: (a: FollowAsk) => Promise<string>
+  /** The person's own words in this task and chat. Tells whether a past year in a search is wanted. */
+  said?: string
   /** Text the person or the open web supplied. A page opens only if its address appears here, so a hostile page
       cannot make the agent send private data out inside a made-up address. */
   seen: string[]
@@ -86,14 +89,16 @@ async function readPage(x: RunCtx, url: string) {
   if (/^(video|audio)\//.test(type)) throw new Error('ده فيديو أو تسجيل. استخدم watch_video.')
   if (type.includes('pdf')) return x.p.pdfText(r.body)
   if (!/text|json|xml/.test(type)) throw new Error('نوع الصفحة غير مدعوم')
-  return type.includes('html') ? pageText(text(r.body)) : text(r.body)
+  if (!type.includes('html')) return text(r.body)
+  const page = pageText(text(r.body)); return stampOf(page.slice(0, 2000)) ? page : `[تاريخ: مش مكتوب في الصفحة]\n${page}`
 }
 
-const asks = (a: Args) => [str(a, 'query', 400), ...(Array.isArray(a.more) ? a.more : []).filter((q): q is string => typeof q === 'string').map(q => q.slice(0, 400))]
+const asks = (a: Args, x: RunCtx) => [str(a, 'query', 400), ...(Array.isArray(a.more) ? a.more : []).filter((q): q is string => typeof q === 'string').map(q => q.slice(0, 400))].map(q => freshQuery(q, x.said))
+const past = (x: RunCtx) => aboutPast(x.said ?? '')
 const tavilyKey = async (x: RunCtx) => (await x.db.one<{ v: string }>("select v from setting where k = 'tavily'"))?.v
 const builtin: Tool[] = [
-  { title: 'بحث الويب', web: true, def: def('web_search', 'Search the whole live web and news. Put other wordings in more: the same question in English and in Arabic, and from another angle. Returns titles, addresses and snippets. Then open the best results with read_page. To look inside one platform add site:, like site:youtube.com.', { query: S('search words'), more: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'up to 3 other wordings, in both languages' } }, ['query']), run: async (a, x) => searchAll(x.p, asks(a), await tavilyKey(x), x.providers) },
-  { title: 'قراءة واسعة', web: true, def: def('read_web', "Your main way to look something up in depth. Searches in all your wordings, many result pages deep, then opens and reads up to 30 public web pages that mention the subject and returns their own words with addresses. Asks no model, so it costs one step. Use it for any subject, person, product, comparison, explanation or 'tell me everything about'. For one quick fact web_search is faster.", { query: S('the subject in good search words'), more: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'other wordings: the other language, a synonym, another angle' } }, ['query']), run: async (a, x) => { const q = asks(a); return wideText(await readWide(x.p, q, await tavilyKey(x), x.providers, 30, 60_000, (n, all) => x.tick?.(`بيقرا الصفحات: ${n} من ${all}`, n, all)), q) } },
+  { title: 'بحث الويب', web: true, def: def('web_search', 'Search the whole live web and news. Put other wordings in more: the same question in English and in Arabic, and from another angle. Returns titles, addresses and snippets. Then open the best results with read_page. Newest results come first, each with its date in [تاريخ: ...]. Never write a past year in the words unless the person asked for that year. To look inside one platform add site:, like site:youtube.com.', { query: S('search words'), more: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'up to 3 other wordings, in both languages' } }, ['query']), run: async (a, x) => searchAll(x.p, asks(a, x), await tavilyKey(x), x.providers, past(x)) },
+  { title: 'قراءة واسعة', web: true, def: def('read_web', "Your main way to look something up in depth. Searches in all your wordings, many result pages deep, then opens and reads up to 30 public web pages that mention the subject and returns their own words with addresses. Asks no model, so it costs one step. Use it for any subject, person, product, comparison, explanation or 'tell me everything about'. Newest pages come first, each with its date. Never write a past year in the words unless the person asked for it. For one quick fact web_search is faster.", { query: S('the subject in good search words'), more: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'other wordings: the other language, a synonym, another angle' } }, ['query']), run: async (a, x) => { const q = asks(a, x); return wideText(await readWide(x.p, q, await tavilyKey(x), x.providers, 30, 60_000, (n, all) => x.tick?.(`بيقرا الصفحات: ${n} من ${all}`, n, all), past(x)), q, undefined, past(x)) } },
   { title: 'مراجعة المعلومات', web: true, def: def('check_facts', 'Check important facts before you give them: prices, figures, dates, health, law, big claims. Counts how many separate sites say the same and returns the verdict with their words. Up to 4 facts.', { facts: { type: 'array', maxItems: 4, items: { type: 'object', required: ['claim', 'also'], properties: { claim: S('one short full sentence with its number or date'), also: S('the same sentence in the other language, English or Arabic') } } } }), run: async (a, x) => {
     const l = (Array.isArray(a.facts) ? a.facts as Args[] : []).filter(f => typeof f?.claim === 'string' && f.claim.trim()).map(f => ({ claim: String(f.claim).trim().slice(0, 300), also: typeof f.also === 'string' ? f.also.trim().slice(0, 300) : undefined }))
     if (!l.length) throw new Error('اكتب facts')

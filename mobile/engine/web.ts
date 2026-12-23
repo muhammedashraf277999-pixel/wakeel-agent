@@ -1,11 +1,12 @@
 import { parse, type HTMLElement } from 'node-html-parser'
+import { dateOf, freshNote, hitDate, newFirst, pageDates, stamp, stamped } from './fresh'
 import { native } from './gemini'
 import { getJson, type Provider } from './net'
 import { NetworkError, text, type Platform } from './platform'
 
 /** Names this app, and the browser engine it is built on, so sites answer with a normal page. */
 export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/4.0 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
-export type Hit = { title: string; url: string; note: string }
+export type Hit = { title: string; url: string; note: string; /** When it was written, if known. */ at?: number }
 const clean = (s = '') => s.replace(/\s+/g, ' ').trim()
 const web = (u: string) => /^https?:\/\//.test(u)
 
@@ -21,7 +22,7 @@ export const parseBing = (html: string): Hit[] => parse(html).querySelectorAll('
 })
 export const parseNews = (xml: string): Hit[] => parse(xml.replace(/<(\/?)link>/g, '<$1address>')).querySelectorAll('item').flatMap(r => {
   const link = clean(r.querySelector('address')?.text), url = link.match(/[?&]url=([^&]+)/)?.[1]
-  try { return url && web(decodeURIComponent(url)) ? [{ title: clean(r.querySelector('title')?.text), url: decodeURIComponent(url), note: clean(`${r.querySelector('pubDate')?.text ?? r.querySelector('pubdate')?.text ?? ''} ${parse(r.querySelector('description')?.text ?? '').text}`) }] : [] } catch { return [] }
+  try { return url && web(decodeURIComponent(url)) ? [{ title: clean(r.querySelector('title')?.text), url: decodeURIComponent(url), note: clean(parse(r.querySelector('description')?.text ?? '').text), at: dateOf(r.querySelector('pubDate')?.text ?? r.querySelector('pubdate')?.text ?? '') || undefined }] : [] } catch { return [] }
 })
 
 /** YouTube draws its lists with scripts, but publishes the newest 15 videos of each as a feed. */
@@ -58,26 +59,37 @@ export function relevant(query: string, l: Hit[]) {
   return !want.length ? l : l.map(h => ({ h, n: hits(h) })).filter(x => x.n >= Math.min(want.length, want.length > 3 ? 3 : 2)).sort((a, b) => b.n - a.n).map(x => x.h)
 }
 
-/** Several free sources, so one that is busy or refuses does not leave the agent blind. */
-export async function searchWeb(p: Platform, query: string, tavily: string | undefined, providers: Provider[], seen = new Set<string>(), most = 8): Promise<string> {
-  const q = encodeURIComponent(query), show = (l: Hit[]) => l.map(h => `${h.title}\n${h.url}\n${h.note.slice(0, 400)}`).join('\n\n')
+/** Every result carries its date, so an old page is never taken for a new one. */
+const dated = (l: Hit[]) => l.map(h => ({ ...h, at: hitDate(h) || undefined }))
+const bingAt = 'https://www.bing.com/search?q=', duckAt = 'https://html.duckduckgo.com/html/?q='
+/** The search sites' own filter for the last twelve months. */
+const lastYear = () => { const d = Math.floor(Date.now() / 86_400_000); return `&filters=ex1%3a%22ez5_${d - 365}_${d}%22` }
+async function tavilyHits(p: Platform, key: string, query: string, most: number, past: boolean): Promise<Hit[]> {
+  const ask = async (more: object) => ((await getJson(p, 'https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ query, max_results: most, include_published_date: true, ...more }) })).results as { title: string; url: string; content: string; published_date?: string | null }[]).map(i => ({ title: i.title, url: i.url, note: i.content, at: Date.parse(i.published_date ?? '') || undefined }))
+  const now = past ? [] : await ask({ time_range: 'year' }).catch(() => [] as Hit[])
+  return dated(now.length > 2 ? now : [...now, ...await ask({})])
+}
+
+/** Several free sources, so one that is busy or refuses does not leave the agent blind. The last year is asked for by itself, next to all years. */
+export async function searchWeb(p: Platform, query: string, tavily: string | undefined, providers: Provider[], seen = new Set<string>(), most = 8, past = false): Promise<string> {
+  const q = encodeURIComponent(query), show = (l: Hit[]) => l.map(h => `${h.title}\n${h.url}\n${h.at ? `${stamp(h.at)} ` : ''}${h.note.slice(0, 400)}`).join('\n\n'), order = past ? (l: Hit[]) => l : newFirst<Hit>
   if (tavily) try {
-    const r = await getJson(p, 'https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tavily}` }, body: JSON.stringify({ query, max_results: most }) })
-    const l = (r.results as { title: string; url: string; content: string }[]).map(i => ({ ...i, note: i.content })).filter(h => !seen.has(h.url) && seen.add(h.url))
+    const l = order(await tavilyHits(p, tavily, query, most, past)).filter(h => !seen.has(h.url) && seen.add(h.url))
     if (l.length) return show(l)
   } catch { /* the free sources below */ }
   let offline = 0
-  const from = (url: string, read: (s: string) => Hit[]) => p.fetch(url, { timeout: 20_000, max: 4_000_000, headers: UA }).then(r => (r.status === 200 ? read(text(r.body)) : [])).catch(e => { if (e instanceof NetworkError) offline++; return [] as Hit[] })
-  const [bing, news, wiki] = await Promise.all([
-    from(`https://www.bing.com/search?q=${q}`, parseBing),
+  const from = (url: string, read: (s: string) => Hit[]) => p.fetch(url, { timeout: 20_000, max: 4_000_000, headers: UA }).then(r => (r.status === 200 ? dated(read(text(r.body))) : [])).catch(e => { if (e instanceof NetworkError) offline++; return [] as Hit[] })
+  const [recent, every, news, wiki] = await Promise.all([
+    past ? [] : from(bingAt + q + lastYear(), parseBing), from(bingAt + q, parseBing),
     from(`https://www.bing.com/news/search?q=${q}&format=rss`, parseNews),
     from(`https://${/[\u0600-\u06ff]/.test(query) ? 'ar' : 'en'}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${q}&srlimit=2&format=json`, s => ((JSON.parse(s).query?.search ?? []) as { title: string; snippet: string; pageid: number }[]).map(w => ({ title: `${w.title} (Wikipedia)`, url: `https://${/[\u0600-\u06ff]/.test(query) ? 'ar' : 'en'}.wikipedia.org/?curid=${w.pageid}`, note: clean(parse(w.snippet).text) }))),
   ])
-  const good = relevant(query, bing), duck = good.length > 2 ? [] : await from(`https://html.duckduckgo.com/html/?q=${q}`, parseDuck), main = [...good, ...relevant(query, duck)]
+  const bing = [...recent, ...every], good = relevant(query, bing), duck = good.length > 2 ? [] : (await Promise.all([past ? [] : from(`${duckAt}${q}&df=y`, parseDuck), from(duckAt + q, parseDuck)])).flat(), main = order([...good, ...relevant(query, duck)])
+  if (!past) news.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
   const once = (l: Hit[], n: number) => l.filter(h => !seen.has(h.url) && seen.add(h.url)).slice(0, n)
   const all = (l: Hit[]) => [show(once(l, most)), show(once(news, most > 5 ? 5 : 3)), show(once(wiki, most > 5 ? 2 : 1))].map((s, i) => s && (i === 1 ? `أخبار:\n${s}` : s)).filter(Boolean).join('\n\n')
   if (main.length || relevant(query, news).length) return all(main)
-  if (offline >= 4) throw new NetworkError('لا يوجد اتصال')
+  if (offline >= (past ? 4 : 6)) throw new NetworkError('لا يوجد اتصال')
   // Google itself, through the person's own Gemini key.
   const g = await native(p, providers, { contents: [{ parts: [{ text: `Search the web and list what you find, with sources, for: ${query}` }] }], tools: [{ google_search: {} }] }).catch(() => null)
   if (g) return `${g.text}\n\n${g.sources.map(s => `${s.title}\n${s.url}`).join('\n\n')}`
@@ -86,29 +98,31 @@ export async function searchWeb(p: Platform, query: string, tavily: string | und
   throw new Error('مواقع البحث مش بترد دلوقتي. جرّب كمان شوية، أو ضيف مفتاح Tavily مجاني من الإعدادات.')
 }
 
-const duckAt = 'https://html.duckduckgo.com/html/?q=', bingAt = 'https://www.bing.com/search?q=', newsAt = 'https://www.bing.com/news/search?format=rss&q=', arabic = /[\u0600-\u06ff]/
+const newsAt = 'https://www.bing.com/news/search?format=rss&q=', arabic = /[\u0600-\u06ff]/
 /** Everything the free sources list for one wording, several result pages deep. A source that refuses adds nothing. */
-export async function findAll(p: Platform, query: string, tavily: string | undefined): Promise<Hit[]> {
+export async function findAll(p: Platform, query: string, tavily: string | undefined, past = false): Promise<Hit[]> {
   const q = encodeURIComponent(query), wiki = `https://${arabic.test(query) ? 'ar' : 'en'}.wikipedia.org`
-  const from = (url: string, read: (s: string) => Hit[]) => p.fetch(url, { timeout: 15_000, max: 4_000_000, headers: UA }).then(r => (r.status === 200 ? read(text(r.body)) : [])).catch(() => [] as Hit[])
+  const from = (url: string, read: (s: string) => Hit[]) => p.fetch(url, { timeout: 15_000, max: 4_000_000, headers: UA }).then(r => (r.status === 200 ? dated(read(text(r.body))) : [])).catch(() => [] as Hit[])
   const [paid, news, encyclopedia, ...found] = await Promise.all([
-    tavily ? getJson(p, 'https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tavily}` }, body: JSON.stringify({ query, max_results: 20 }) }).then(r => (r.results as { title: string; url: string; content: string }[]).map(i => ({ title: i.title, url: i.url, note: i.content }))).catch(() => [] as Hit[]) : [],
+    tavily ? tavilyHits(p, tavily, query, 20, past).catch(() => [] as Hit[]) : [],
     from(newsAt + q, parseNews),
     from(`${wiki}/w/api.php?action=query&list=search&srsearch=${q}&srlimit=3&format=json`, s => ((JSON.parse(s).query?.search ?? []) as { title: string; snippet: string; pageid: number }[]).map(w => ({ title: `${w.title} (Wikipedia)`, url: `${wiki}/?curid=${w.pageid}`, note: clean(parse(w.snippet).text) }))),
-    ...[1, 11, 21].map(first => from(`${bingAt}${q}${first > 1 ? `&first=${first}` : ''}`, parseBing)), from(duckAt + q, parseDuck),
+    // The last year first, two pages deep, then every year.
+    ...(past ? [] : [1, 11].map(first => from(`${bingAt}${q}${lastYear()}${first > 1 ? `&first=${first}` : ''}`, parseBing))), ...(past ? [] : [from(`${duckAt}${q}&df=y`, parseDuck)]),
+    ...(past ? [1, 11, 21] : [1, 11]).map(first => from(`${bingAt}${q}${first > 1 ? `&first=${first}` : ''}`, parseBing)), from(duckAt + q, parseDuck),
   ])
   return [...paid, ...relevant(query, found.flat()), ...relevant(query, encyclopedia), ...relevant(query, news).slice(0, 10)].filter(h => web(h.url))
 }
 /** A list of results back from its text. */
-export const blocks = (found: string): Hit[] => found.split('\n\n').flatMap(b => { const m = b.match(/^(.+)\n(https?:\/\/\S+)\n?([\s\S]*)$/m); return m ? [{ title: m[1], url: m[2], note: m[3] }] : [] })
+export const blocks = (found: string): Hit[] => found.split('\n\n').flatMap(b => { const m = b.match(/^(.+)\n(https?:\/\/\S+)\n?([\s\S]*)$/m); return m ? [{ title: m[1], url: m[2], note: m[3], at: stamped(m[3]) || undefined }] : [] })
 
 /** The same question in several wordings and languages at once. One wording that finds nothing does not lose the others. */
-export async function searchAll(p: Platform, queries: string[], tavily: string | undefined, providers: Provider[]) {
-  const all = [...new Set(queries.map(q => q.trim()).filter(Boolean))].slice(0, 4), seen = new Set<string>()
-  if (all.length < 2) return searchWeb(p, all[0] ?? '', tavily, providers)
-  const got = await Promise.allSettled(all.map(q => searchWeb(p, q, tavily, providers, seen, 5))), found = got.flatMap((g, i) => (g.status === 'fulfilled' && g.value ? [`## ${all[i]}\n${g.value}`] : []))
+export async function searchAll(p: Platform, queries: string[], tavily: string | undefined, providers: Provider[], past = false) {
+  const all = [...new Set(queries.map(q => q.trim()).filter(Boolean))].slice(0, 4), seen = new Set<string>(), end = (s: string) => `${s}\n\n${freshNote(stamped(s), past)}`
+  if (all.length < 2) return end(await searchWeb(p, all[0] ?? '', tavily, providers, seen, 8, past))
+  const got = await Promise.allSettled(all.map(q => searchWeb(p, q, tavily, providers, seen, 5, past))), found = got.flatMap((g, i) => (g.status === 'fulfilled' && g.value ? [`## ${all[i]}\n${g.value}`] : []))
   if (!found.length) { const bad = got.find(g => g.status === 'rejected'); if (bad) throw (bad as PromiseRejectedResult).reason }
-  return found.join('\n\n')
+  return end(found.join('\n\n'))
 }
 
 /** The article itself, without menus and side columns. */
@@ -117,7 +131,7 @@ export function pageText(html: string, most = 12_000) {
   let told = ''
   const paid = /"isAccessibleForFree"\s*:\s*"?false/i.test(html) // the publisher asks for a subscription, so only what it shows to everyone is used
   if (!paid) for (const s of doc.querySelectorAll('script')) if (s.getAttribute('type') === 'application/ld+json') told = [told, ...[...s.rawText.matchAll(/"articleBody"\s*:\s*("(?:[^"\\]|\\.)*")/g)].map(m => { try { return parse(JSON.parse(m[1].replace(/[\n\r\t]/g, ' '))).structuredText } catch { return '' } })].sort((a, b) => b.length - a.length)[0]
-  const title = clean(doc.querySelector('title')?.text), about = doc.querySelector('meta[name=description]')?.getAttribute('content') ?? ''
+  const day = pageDates(html), title = clean(doc.querySelector('title')?.text), summary = doc.querySelector('meta[name=description]')?.getAttribute('content') ?? '', about = [stamp(day.made, day.changed), summary].filter(Boolean).join(' ')
   if (paid) return `${title}\n${about}\n\n(المقال باشتراك مدفوع، وده اللي الجريدة بتعرضه للكل. اكتفي بيه وقول إنه باشتراك.)`
   doc.querySelectorAll('script,style,noscript,svg,nav,footer,aside,form,iframe,button').forEach(n => n.remove())
   const size = (n: HTMLElement) => n.structuredText.length
@@ -125,7 +139,7 @@ export function pageText(html: string, most = 12_000) {
   const at = story && size(story) > 300 ? story : doc, body = at.structuredText.replace(/<!doctype[^>]*>/i, '').replace(/\n{3,}/g, '\n\n').trim()
   const links = at.querySelectorAll('a').filter(a => web(a.getAttribute('href') ?? '') && clean(a.text)).slice(0, 40).map(a => `${clean(a.text).slice(0, 80)}: ${a.getAttribute('href')}`)
   const main = told.length > body.length / 2 ? told : body
-  if (main.length < 80 && about.length < 80) throw new Error('الصفحة دي بتتعرض بالجافاسكريبت أو محتاجة تسجيل دخول، فمقدرتش أقرا محتواها. جرّب مصدر تاني.')
+  if (main.length < 80 && summary.length < 80) throw new Error('الصفحة دي بتتعرض بالجافاسكريبت أو محتاجة تسجيل دخول، فمقدرتش أقرا محتواها. جرّب مصدر تاني.')
   return `${title}\n${about}\n\n${main.slice(0, most)}\n\nروابط:\n${links.join('\n')}`
 }
 export const plain = (u: string) => { try { u = decodeURI(u) } catch { /* as written */ } return u.replace(/&amp;/g, '&').replace(/^https?:\/\/(www\.)?/i, '').replace(/[/#]+$/, '') }
