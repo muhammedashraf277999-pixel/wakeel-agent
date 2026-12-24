@@ -33,6 +33,7 @@ export default function Content() {
     <Button kind="soft" icon="notifications" busy={busy === 'daily'} disabled={!!busy || f.topic.trim().length < 3} title={t('ابعتلي واحد جديد كل يوم 10 الصبح', 'Send me a new one every day at 10')} onPress={act('daily', async () => { await api('POST', '/tasks', { id: daily, title: t(`محتوى يومي: ${f.topic.trim()}`, `Daily content: ${f.topic.trim()}`).slice(0, 200), prompt: `${job(1)}\nدي مهمة يومية: كل مرة فكرة جديدة غير اللي فاتت.`, cron: '0 10 * * *' }); client.invalidateQueries(); router.push(`/task/${daily}`) })} />
     </More>
     {error ? <Note bad text={error} /> : null}
+    <Button kind="soft" icon="calendar-number" title={t('تقويم المنشورات', 'Posts calendar')} onPress={() => router.push('/posts')} />
     <Note text={t('النشر بإيدك: انسخ النص وشارك الصورة. البرنامج مش بيدخل على حساباتك.', 'You publish it: copy the text and share the picture. The app does not enter your accounts.')} />
   </Screen>
 }

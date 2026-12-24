@@ -5,7 +5,7 @@ export type Account = { user: string; pass: string }
 const CP1256 = '€پ‚ƒ„…†‡ˆ‰ٹ‹Œچژڈگ‘’“”•–—ک™ڑ›œ‌‍ں ،¢£¤¥¦§¨©ھ«¬­®¯°±²³´µ¶·¸¹؛»¼½¾؟ہءآأؤإئابةتثجحخدذرزسشصض×طظعغـفقكàلâمنهوçèéêëىيîïًٌٍَôُِ÷ّùْûü‎‏ے'
 const latin = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return s }
 export const b64 = (b: Uint8Array) => btoa(latin(b))
-const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/[^A-Za-z0-9+/]/g, '')), c => c.charCodeAt(0))
+export const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/[^A-Za-z0-9+/]/g, '')), c => c.charCodeAt(0))
 // shortcut: other old charsets come out as Latin letters, add a table when someone meets one.
 export const decode = (b: Uint8Array, charset = 'utf-8') => (/1256/.test(charset) ? Array.from(b, x => (x < 128 ? String.fromCharCode(x) : CP1256[x - 128])).join('') : /8859-1|1252/.test(charset) ? latin(b) : text(b))
 const quoted = (s: string) => Uint8Array.from(s.replace(/=\r?\n/g, '').replace(/=([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))), c => c.charCodeAt(0) & 255)

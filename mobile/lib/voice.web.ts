@@ -14,14 +14,14 @@ function onQuiet(mic: MediaStream, spoke: () => void) {
   return () => { clearInterval(t); void ctx.close() }
 }
 /** Records until `stopListening`, then turns it into text with the person's own provider. */
-export async function listen(_voice?: string, handsFree = false): Promise<string | null> {
+export async function listen(voice?: string, handsFree = false): Promise<string | null> {
   const mic = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => { throw new Error('المايك مقفول أو مش موجود') }), parts: Blob[] = []
   dropped = false; let heard = false, quiet = null as (() => void) | null
   const r = rec = new MediaRecorder(mic, { mimeType: 'audio/webm' }), limit = setTimeout(() => stopListening(), 120_000)
   await new Promise<void>(ok => { r.ondataavailable = e => parts.push(e.data); r.onstop = () => ok(); r.start(); if (handsFree) quiet = onQuiet(mic, () => { heard = true }) })
   clearTimeout(limit); quiet?.(); if (dropped || quiet && !heard) { mic.getTracks().forEach(x => x.stop()); rec = null; return null }
   mic.getTracks().forEach(x => x.stop()); rec = null
-  return (await api<{ text: string }>('POST', '/transcribe', { name: 'voice.webm', data: new Uint8Array(await new Blob(parts).arrayBuffer()) })).text || null
+  return (await api<{ text: string }>('POST', '/transcribe', { name: 'voice.webm', data: new Uint8Array(await new Blob(parts).arrayBuffer()), ...(voice ? { lang: voice } : {}) })).text || null
 }
 let dropped = false
 /** `drop` throws away what was said until now. */

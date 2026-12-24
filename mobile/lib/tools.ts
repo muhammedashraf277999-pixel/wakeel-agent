@@ -40,6 +40,7 @@ export const sections = (): Section[] => [
       ['flash', t('شغل جاهز بضغطة', 'Ready-made work'), '/ready', 'عرض سعر خطة محتوى دراسة جدوى حملة تقرير شرائح بوربوينت وصف منتجات 90 يوم quote plan campaign slides'],
       ['color-palette', t('هوية البراند', 'Brand identity'), '/brand', 'لوجو شعار ألوان شركة نشاط logo colors company'],
       ['megaphone', t('وكيل المحتوى', 'Content agent'), '/content', 'بوست منشور سكريبت فيديو إعلان post script ad'],
+      ['calendar-number', t('تقويم المنشورات', 'Posts calendar'), '/posts', 'بوست منشور نشر ميعاد جدول محتوى schedule post publish'],
       ['analytics', t('محلل البيزنس', 'Business analyst'), '/analyst', 'مبيعات أرباح تسعير توقع أرقام sales profit forecast analysis'],
       ['document-attach', t('مراجعة عقد', 'Contract review'), '/review', 'عقد مستند بنود مخاطر محامي قانون contract clause risk legal'],
       ['briefcase', t('وكيل الشغل', 'Job agent'), '/job', 'وظيفة وظائف سيرة ذاتية مقابلة cv interview'],
@@ -50,9 +51,12 @@ export const sections = (): Section[] => [
     { label: t('اكتب رسالة', 'Write a message'), hint: t('اعتذار للمدير عن تأخير التقرير يومين', 'An apology to my manager for a late report'), want: 'اكتب لي الرسالة دي جاهزة للنسخ، بنسختين: واحدة رسمية وواحدة ودودة. قصيرة ومن غير كلام محفوظ. ما تبعتهاش.' },
     { label: t('خطة', 'A plan'), hint: t('أنقل شقة خلال شهر', 'Move to a new flat within a month'), want: 'اعمل لي خطة تنفيذ خطوة بخطوة بمواعيد في جدول، واللي محتاجه لكل خطوة، وإيه ممكن يعطلها. لو ناقص معلومة تفرق اسألني قبل ما تبدأ.' },
   ], lists: [{ title: t('يومك ومهامك', 'Your day and tasks'), list: [
-      ['briefcase', t('مساحات العملاء والمشاريع', 'Client and project spaces'), '/spaces', 'عميل عملاء مشروع مساحة فولدر client customer room'],
+      ['briefcase', t('العملاء والمشاريع', 'Clients and projects'), '/spaces', 'عميل عملاء مشروع مساحة مساحات فولدر قفل بصمة متابعة client customer room lock'],
+      ['receipt', t('الفواتير وعروض السعر', 'Invoices and quotes'), '/bills', 'فاتورة فواتير دفع متأخر عرض سعر تحصيل فلوس invoice quote paid late'],
+      ['stats-chart', t('تقرير الأسبوع', 'Weekly report'), '/weekly', 'أسبوعي شغل مصاريف ملخص week report'],
       ['rocket', t('المشاريع والأهداف', 'Projects and goals'), '/projects', 'هدف مشروع خطوات ينفذ لوحده مستقل goal project autonomous tasks'],
       ['people-circle', t('مساعد الاجتماعات', 'Meeting assistant'), '/meeting', 'اجتماع محضر تسجيل قرارات meeting minutes recording'],
+      ['swap-horizontal', t('ترجمة فورية بين اتنين', 'Live translation for two'), '/translate', 'مترجم صوت لغة محادثة سياحة interpreter translate voice'],
       ['mic', t('كلّمه بصوتك', 'Talk to it'), '/talk', 'صوت مكالمة محادثة صوتية أوامر اتكلم voice call speak command'],
       ['calendar', t('المواعيد والتذكير', 'Calendar and reminders'), '/events', 'تذكير تنبيه جدول ترتيب اليوم reminder plan'],
       ['wallet', t('المصاريف', 'Spending'), '/expenses', 'فلوس حساب صرفت ميزانية money budget'],
@@ -62,6 +66,7 @@ export const sections = (): Section[] => [
   ] }, { title: t('ملفاتك', 'Your files'), list: [
       ['folder', t('ملفاتي', 'My files'), '/files', 'رفع تلخيص ترجمة وورد صور upload summarize'],
       ['document-attach', t('أدوات PDF', 'PDF tools'), '/pdf', 'دمج تقسيم تحويل وورد صفحات بي دي اف merge split convert word'],
+      ['camera', t('ماسح الورق', 'Document scanner'), '/scanner', 'سكانر تصوير ورق مستند كاميرا إكسل جدول scan paper pdf excel'],
       ['scan', t('نص من صورة', 'Text from a picture'), '/scan', 'قراءة فاتورة ورقة تصوير ocr صورة نص عربي receipt read'],
       ['folder-open', t('فولدر الشغل', 'Work folder'), '/folder', 'ملفات الجهاز device'],
   ] }, { title: t('فريقك وأدواتك', 'Your team and tools'), list: [
@@ -84,6 +89,8 @@ export const setup = (): Tool[] => [
   ['speedometer', t('اختبار الجودة', 'Quality test'), '/quality', 'قارن موديل موديلات أحسن أدق سرعة تقييم compare models accuracy benchmark'],
   ['image', t('إنشاء الصور', 'Making pictures'), '/images', 'صورة رسم cloudflare draw'],
   ['mail', t('Gmail وتقويم جوجل', 'Gmail and Calendar'), '/google', 'إيميل بريد جيميل email'],
+  ['link', t('Notion وGoogle Drive', 'Notion and Google Drive'), '/services', 'نوشن درايف ربط ملفات notion drive connect'],
+  ['ear', t('فهم الصوت من غير نت', 'Speech without internet'), '/ear', 'اوفلاين كلام صوت ميداد تسجيل offline speech recognition voice'],
   ['bulb', t('ذاكرتك', 'What it remembers'), '/memory', 'فاكر معلومات تفضيلات memory'],
   ['sync', t('مزامنة الأجهزة', 'Device sync'), '/sync', 'موبايل كمبيوتر ربط phone computer'],
   ['archive', t('نقل ونسخ احتياطي', 'Transfer and backup'), '/backup', 'نسخة احتياطية نقل موبايل جديد كمبيوتر استرجاع backup restore move'],

@@ -35,4 +35,10 @@ export async function pickPhoto(_camera: boolean): Promise<{ id: string; name: s
   if (!f) return null
   return api('POST', '/files', { name: `photo-${Date.now()}.jpg`, data: await lighter(f.data) })
 }
+export const hasCamera = false
+export const takePhoto = async (): Promise<Uint8Array | null> => null
+export async function copyText(s: string) {
+  const a = document.createElement('textarea'); a.value = s; document.body.append(a); a.select()
+  const ok = document.execCommand('copy'); a.remove(); if (!ok) throw new Error('النسخ ما اشتغلش. ظلل النص وانسخه')
+}
 export const clearShared = () => {}

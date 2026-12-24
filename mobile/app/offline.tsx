@@ -6,7 +6,7 @@ import { useApi } from '../lib/api'
 import { startChat } from '../lib/ask'
 import { t } from '../lib/i18n'
 
-type Go = '/make' | '/gadgets' | '/pdf' | '/table' | '/templates' | '/library' | '/cards' | '/learn' | '/events' | '/expenses' | '/memory' | '/news' | '/files' | '/scan'
+type Go = '/make' | '/gadgets' | '/pdf' | '/table' | '/templates' | '/library' | '/cards' | '/learn' | '/events' | '/expenses' | '/memory' | '/news' | '/files' | '/scan' | '/ear' | '/bills'
 /** What works with no internet and no model, what waits, and for what. */
 export default function Offline() {
   const c = useColors(), q = useApi<{ online: boolean | null; keys: number; waiting: { id: string; title: string; chat: string | null; status: string }[] }>('/offline', 4000), d = q.data, [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -23,6 +23,8 @@ export default function Offline() {
     ['school', t('الكورسات والامتحانات', 'Courses and exams'), t('التصحيح والمراجعة. نزّل الدروس من صفحة الكورس قبل ما النت يقطع', 'Marking and reviews. Get lessons ahead from the course page'), '/learn'],
     ['search', t('البحث في الملفات', 'Search your files'), t('الجملة باسم الملف ورقم الصفحة', 'The passage with its file and page'), '/files'],
     ['scan', t('نص من صورة', 'Text from a picture'), t('عربي وإنجليزي، بعد ما تحمّلها مرة', 'Arabic and English, once it is downloaded'), '/scan'],
+    ['ear', t('فهم صوتك', 'Understanding speech'), t('مصري، بعد ما تحمّله مرة', 'Egyptian Arabic, once it is downloaded'), '/ear'],
+    ['receipt', t('العملاء والفواتير', 'Clients and invoices'), t('مين دفع ومين متأخر، وفاتورة PDF', 'Who paid, who is late, and a PDF invoice'), '/bills'],
     ['wallet', t('المصاريف', 'Spending'), t('تسجيل وتقرير الشهر', 'Record it and see the month'), '/expenses'],
   ]
   const examples = [t('فكرني بكرة 9 الصبح أكلم أحمد', 'Remind me tomorrow at 9 am to call Ahmed'), t('صرفت 50 على أكل', 'I spent 50 on food'), t('خصم 20% على 500', 'discount 20% on 500'), t('دوّر في ملفاتي عن مدة العقد', 'Search my files for contract length'), t('ملاحظة: ', 'Note: '), t('مواعيدي بكرة', 'My events tomorrow')]

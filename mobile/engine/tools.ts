@@ -27,6 +27,8 @@ import { pdfTool } from './pdf'
 import { deepResearch } from './research'
 import { deskTools, readPages, remember } from './desk'
 import type { Kind } from './route'
+import { businessTools } from './business'
+import { linkTools, type Links } from './links'
 import { cronError } from './cron'
 import { calmly, closedSite, drawn, feedText, pageText, refusal, searchAll, textOf, UA, wasSeen, youtubeFeed } from './web'
 import { aboutPast, freshQuery, stampOf } from './fresh'
@@ -39,6 +41,7 @@ export type RunCtx = {
   apps: AllowedApp[]
   /** Waits until no other task is using the phone. */
   hold: () => Promise<void>
+  links?: Links
   folder: Root | null; mail: Account | null; ical: string | null
   p: Platform; db: Db; uid: () => string; agentId: string; /** Absent when the person works straight from a screen. */ runId: string | null; canSchedule: boolean
   schedule: (t: { title: string; prompt: string; cron?: string; runAt?: number }) => Promise<void>
@@ -272,7 +275,7 @@ function folderTools(x: RunCtx): Tool[] {
   ]
 }
 /** What a helper agent may use: nothing that needs a yes, or changes the person's plans, because nobody sees its steps. */
-export const helperTools = (installed: Installed[], x: RunCtx) => new Map([...toolset(installed.filter(i => i.source === 'skill'), { ...x, canSchedule: false, apps: [], team: undefined, chatId: null, follow: undefined })].filter(([name, z]) => !z.ask && !['add_event', 'finish_event', 'add_expense', 'remember', 'forget', 'plan_day'].includes(name)))
+export const helperTools = (installed: Installed[], x: RunCtx) => new Map([...toolset(installed.filter(i => i.source === 'skill'), { ...x, canSchedule: false, apps: [], team: undefined, chatId: null, follow: undefined })].filter(([name, z]) => !z.ask && !['add_event', 'finish_event', 'add_expense', 'remember', 'forget', 'plan_day', 'clients', 'post_calendar'].includes(name)))
 export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
   const all = [...builtin, ...(x.canSchedule ? [scheduleTool, researchTool, ...(x.flow ? [flowTool] : [])] : []), ...(x.p.phone && x.apps.length ? appTools(x.p.phone, x) : [])]
   for (const i of installed.filter(i => i.source === 'mcp')) for (const t of JSON.parse(i.manifest).tools as McpTool[]) all.push({
@@ -308,7 +311,7 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
     const l = (k: string) => (Array.isArray(a[k]) ? (a[k] as unknown[]).map(String).slice(0, 20) : undefined), s = (k: string) => (typeof a[k] === 'string' && a[k] ? String(a[k]).slice(0, 200) : undefined)
     return x.follow!({ action: str(a, 'action', 10) as FollowAsk['action'], topic: s('topic'), new_topic: s('new_topic'), time: s('time'), links: l('links'), remove_links: l('remove_links'), only: typeof a.only === 'boolean' ? a.only : undefined })
   } })
-  all.push(...deskTools, pdfTool, cardTool, ...courseTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
+  all.push(...deskTools, pdfTool, cardTool, ...courseTools(x), ...businessTools, ...linkTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
   if (x.p.health) all.push({ title: 'صحة الجهاز', def: def('device_health', 'Battery, memory, storage and connection of this device, and how the agent itself is doing.', {}), run: async () => {
     const since = Date.now() - 86_400_000, r = await x.db.all("select status, count(*) as n from run where started_at > ? group by status", since), bad = await x.db.all("select t.title, r.error from run r join task t on t.id = r.task_id where r.status = 'failed' and r.started_at > ? order by r.started_at desc limit 5", since)
     return `${await x.p.health!()}\n\nمهام آخر 24 ساعة: ${r.map(z => `${z.status} ${z.n}`).join('، ') || 'لا يوجد'}${bad.length ? `\nاللي فشل:\n${bad.map(z => `- ${z.title}: ${z.error}`).join('\n')}` : ''}`

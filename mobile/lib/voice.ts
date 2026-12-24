@@ -1,10 +1,18 @@
 import Native from '../modules/wakeel-native'
+import { api } from './api'
 import { getLang } from './i18n'
 import { natural } from './natural'
 import { pickBytes } from './transfer'
 
 /** What the person said, or null. */
-export const listen = (voice?: string, _handsFree?: boolean) => Native.listen(voice ?? (getLang() === 'ar' ? 'ar-EG' : 'en-US'))
+export async function listen(voice?: string, _handsFree?: boolean): Promise<string | null> {
+  // With no internet, Egyptian speech is recorded and understood on the phone, if that was downloaded.
+  if ((voice ?? 'ar-EG') === 'ar-EG' && (await Native.health()).includes('الاتصال: مفيش') && (await api<{ ready: boolean }>('GET', '/ear')).ready) {
+    const data = await Native.record(false).catch(() => null)
+    if (data) return (await api<{ text: string }>('POST', '/transcribe', { name: 'voice.m4a', data })).text || null
+  }
+  return Native.listen(voice ?? (getLang() === 'ar' ? 'ar-EG' : 'en-US'))
+}
 export const stopListening = (_drop?: boolean) => {} // the system's screen ends by itself
 /** The screen stays on during a voice conversation: a sleeping phone cannot listen. */
 export const stayAwake = (on: boolean) => { try { void Native.stayAwake?.(on)?.catch(() => {}) } catch { /* an older phone part without it: the screen follows the phone's own setting */ } }

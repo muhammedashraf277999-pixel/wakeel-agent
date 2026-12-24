@@ -1,0 +1,39 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Linking } from 'react-native'
+import { Choose } from '../components/free'
+import { Button, Card, Field, Note, Screen, Skeleton, T } from '../components/ui'
+import { api, useApi } from '../lib/api'
+import { startChat } from '../lib/ask'
+import { t } from '../lib/i18n'
+import { copyText } from '../lib/transfer'
+
+/** Notion and Google Drive, each linked by the person's own hand with something they can cancel at any time. */
+export default function Services() {
+  const client = useQueryClient(), q = useApi<{ notion: string | null; drive: boolean }>('/services'), d = q.data, [token, setToken] = useState(''), [url, setUrl] = useState(''), [ask, setAsk] = useState({ notion: '', drive: '' }), [code, setCode] = useState(''), [file, setFile] = useState<string[]>([]), [busy, setBusy] = useState(''), [error, setError] = useState(''), [said, setSaid] = useState('')
+  const act = (k: string, fn: () => Promise<unknown>) => async () => { setBusy(k); setError(''); setSaid(''); try { await fn(); await client.invalidateQueries({ queryKey: ['/services'] }) } catch (e) { setError((e as Error).message) } setBusy('') }
+  const find = (k: 'notion' | 'drive', name: string) => <><Field label={t(`عايز إيه من ${name}؟`, `What do you need from ${name}?`)} placeholder={k === 'notion' ? t('لخص صفحة خطة التسويق', 'Sum up the marketing plan page') : t('هات ملف الميزانية وقول أكبر 3 بنود', 'Find the budget file and name its three largest items')} value={ask[k]} onChangeText={v => setAsk({ ...ask, [k]: v })} maxLength={1000} />
+    <Button icon="arrow-up" busy={busy === `${k}ask`} disabled={!!busy || ask[k].trim().length < 3} title={t('اطلب', 'Ask')} onPress={act(`${k}ask`, () => startChat(`${ask[k].trim()}\n\n${t(`(من ${name})`, `(from ${name})`)}`, ask[k].trim()))} /></>
+  const off = (k: 'notion' | 'drive') => <Button kind="bad" busy={busy === k} disabled={!!busy} title={t('فك الربط', 'Unlink')} onPress={act(k, () => api('DELETE', `/services/${k}`))} />
+  return <Screen back title={t('Notion وGoogle Drive', 'Notion and Google Drive')}>
+    {error || q.error ? <Note bad text={error || q.error!.message} /> : said ? <Note text={said} /> : null}
+    {!d ? q.error ? null : <Skeleton rows={2} /> : <>
+      <T w={700}>Notion</T>
+      <Card style={{ gap: 12 }}>{d.notion ? <><T>{t('مربوط:', 'Linked:')} {d.notion}</T><T dim size={14}>{t('بيشوف الصفحات اللي شاركتها معاه بس، وبيسألك قبل ما يضيف أي حاجة.', 'It sees only the pages you shared with it, and asks before it adds anything.')}</T>{find('notion', 'Notion')}{off('notion')}</>
+        : <><T dim>{t('1. افتح صفحة الربط واعمل Integration جديد من نوع Internal.\n2. من Capabilities سيب القراءة والإضافة.\n3. انسخ المفتاح (بيبدأ بـ ntn_) وحطه هنا.\n4. في Notion افتح الصفحة اللي عايزه يشوفها، ومن النقط التلاتة اختار Connections وضيف الربط ده.', '1. Open the page below and make a new internal integration.\n2. Under Capabilities keep reading and inserting content.\n3. Copy its secret (it starts with ntn_) and paste it here.\n4. In Notion open a page it may see, and add this integration from the three dots, Connections.')}</T>
+          <Button kind="soft" icon="open-outline" title={t('افتح صفحة الربط', 'Open the integrations page')} onPress={() => { Linking.openURL('https://www.notion.so/profile/integrations') }} />
+          <Field ltr secureTextEntry autoCapitalize="none" label={t('مفتاح Notion', 'Notion secret')} placeholder="ntn_..." value={token} onChangeText={setToken} maxLength={200} />
+          <Button busy={busy === 'notion'} disabled={!!busy || !token.trim()} title={t('اربط Notion', 'Link Notion')} onPress={act('notion', async () => { await api('POST', '/services/notion', { token }); setToken('') })} /></>}</Card>
+      <T w={700}>Google Drive</T>
+      <Card style={{ gap: 12 }}>{d.drive ? <><T>{t('مربوط بحسابك.', 'Linked to your account.')}</T><T dim size={14}>{t('بيدور ويقرا ويحفظ ملفات جديدة بس. ما يقدرش يمسح ولا يعدل ولا يشارك.', 'It finds, reads and saves new files only. It cannot delete, change or share.')}</T>{find('drive', 'Google Drive')}
+          <T w={500}>{t('احفظ ملف من التطبيق على Drive', 'Save a file of the app to Drive')}</T><Choose ends={/./} value={file} onChange={setFile} />
+          {file.length ? <Button kind="soft" icon="cloud-upload-outline" busy={busy === 'save'} disabled={!!busy} title={t('احفظه على Drive', 'Save it to Drive')} onPress={act('save', async () => { setSaid((await api<{ text: string }>('POST', '/services/drive/save', { file: file[0] })).text); setFile([]) })} /> : null}{off('drive')}</>
+        : <><T dim>{t('الربط بيتم بسكريبت صغير جوه حسابك إنت، فمفيش طرف تالت بيشوف ملفاتك. أسهل من الكمبيوتر، ومرة واحدة بس:\n1. انسخ الكود من الزرار ده.\n2. افتح Apps Script واعمل New project، وامسح اللي فيه والصق الكود واحفظ.\n3. Deploy، بعدها New deployment، والنوع Web app. خلي Execute as: Me، وWho has access: Anyone، ودوس Deploy ووافق على الإذن لحسابك.\n4. انسخ الرابط اللي آخره exec وحطه هنا.', 'The link is a small script inside your own account, so no third party sees your files. It is easier on a computer, and done once:\n1. Copy the code with this button.\n2. Open Apps Script, make a new project, replace what is there with the code and save.\n3. Deploy, New deployment, of type Web app. Execute as: Me. Who has access: Anyone. Press Deploy and allow it for your account.\n4. Copy the address that ends in exec and paste it here.')}</T>
+          <T size={13} dim>{t('الكود فيه رقم سري خاص بيك، ومن غيره الرابط ما بيردش على حد. ما تبعتش الكود ولا الرابط لحد. ممكن جوجل تقول إن السكريبت مش متراجع لأنه بتاعك إنت.', 'The code holds a secret of yours, without which the address answers no one. Do not share the code or the address. Google may say the script is not verified, since it is your own.')}</T>
+          <Button kind="soft" icon="copy-outline" busy={busy === 'code'} disabled={!!busy} title={t('انسخ الكود', 'Copy the code')} onPress={act('code', async () => { const r = await api<{ code: string }>('POST', '/services/drive/code', {}); setCode(r.code); await copyText(r.code); setSaid(t('الكود جاهز للصق.', 'The code is ready to paste.')) })} />
+          {code ? <T selectable size={12} dim lines={6} style={{ direction: 'ltr', textAlign: 'left' }}>{code}</T> : null}
+          <Button kind="soft" icon="open-outline" title={t('افتح Apps Script', 'Open Apps Script')} onPress={() => { Linking.openURL('https://script.google.com/home') }} />
+          <Field ltr secureTextEntry autoCapitalize="none" label={t('رابط السكريبت', 'Address of the script')} placeholder="https://script.google.com/macros/s/.../exec" value={url} onChangeText={setUrl} maxLength={300} />
+          <Button busy={busy === 'drive'} disabled={!!busy || !url.trim()} title={t('اربط Drive', 'Link Drive')} onPress={act('drive', async () => { await api('POST', '/services/drive', { url }); setUrl(''); setCode('') })} /></>}</Card></>}
+  </Screen>
+}

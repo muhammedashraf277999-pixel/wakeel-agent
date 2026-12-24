@@ -55,8 +55,15 @@ export const engine = createEngine({
     return { exec: s => d.execAsync(s), run: async (s, p) => (await d.runAsync(s, p)).changes, all: (s, p) => d.getAllAsync(s, p), close: () => d.closeAsync() }
   },
   deleteDb: name => SQLite.deleteDatabaseAsync(name),
-  argon2: Native.argon2, random: n => Crypto.getRandomBytes(n), mediaMax: 60_000_000, pdfText: Native.pdfText, notify: Native.notify,
+  argon2: Native.argon2, random: n => Crypto.getRandomBytes(n), mediaMax: 60_000_000, finger: true, pdfText: Native.pdfText, notify: Native.notify,
   getSecret: k => getSecret(k), setSecret, delSecret,
+  // React Native's own request, which keeps the range when the site sends it elsewhere. Used for fixed public addresses only.
+  slice: (url, from, size) => new Promise((ok, no) => {
+    const x = new XMLHttpRequest(); x.open('GET', url); x.responseType = 'arraybuffer'; x.timeout = 120_000; x.setRequestHeader('Range', `bytes=${from}-${from + size - 1}`)
+    x.onerror = x.ontimeout = () => no(new NetworkError('لا يوجد اتصال'))
+    x.onload = () => { const total = Number(x.getResponseHeader('content-range')?.match(/\/(\d+)$/)?.[1]); if (x.status === 206 && total) ok({ data: new Uint8Array(x.response as ArrayBuffer), total }); else if (x.status === 200 && !from) { const data = new Uint8Array(x.response as ArrayBuffer); ok({ data, total: data.length }) } else no(new ApiError(502, `التحميل ما كملش (${x.status}). جرب تاني`)) }
+    x.send()
+  }),
   runPage: (h, s, sec) => net(Native.runPage(h, s, sec ?? 12)), sayFile: (s, man) => net(Native.sayFile(s, man)), pdf: h => net(Native.pdf(h)), health: Native.health, online: async () => !(await Native.health()).includes('الاتصال: مفيش'), folder, glance: Native.widget,
   tls: async (host, port) => wire(await net(Native.wireOpen(host, port))),
   lan: { name: Native.deviceName(), addresses: Native.lanAddresses, connect: async (h, port, t) => wire(await net(Native.lanConnect(h, port, t))), async listen(port) { const id = await net(Native.lanListen(port)); return { accept: async () => wire(await net(Native.lanAccept(id))), close: () => Native.lanShut(id) } } },

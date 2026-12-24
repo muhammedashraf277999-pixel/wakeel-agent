@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system'
+import { Share } from 'react-native'
 import * as Sharing from 'expo-sharing'
 import Native from '../modules/wakeel-native'
 import { api } from './api'
@@ -32,9 +33,14 @@ export async function pickMedia(many: boolean, take: (f: { name: string; data: U
   return bad
 }
 export async function pickAndUpload(space?: string): Promise<string | null> { const f = await pickBytes(); return f && (await api('POST', '/files', { ...f, space })).name }
+export const hasCamera = true
+/** A new photo, made lighter. Null when the person changed their mind. */
+export const takePhoto = (): Promise<Uint8Array | null> => Native.takePhoto()
+/** The phone's share window has its own Copy. */
+export const copyText = async (s: string) => { await Share.share({ message: s }) }
 /** A photo ready for a model. Null when the person changed their mind. */
 export async function pickPhoto(camera: boolean): Promise<{ id: string; name: string } | null> {
   const r = camera ? null : await File.pickFileAsync({ mimeTypes: 'image/*' })
-  const data = camera ? await Native.takePhoto() : r!.canceled ? null : await Native.shrinkPhoto(await r!.result.bytes())
+  const data = camera ? await takePhoto() : r!.canceled ? null : await Native.shrinkPhoto(await r!.result.bytes())
   return data && api('POST', '/files', { name: `photo-${Date.now()}.jpg`, data })
 }

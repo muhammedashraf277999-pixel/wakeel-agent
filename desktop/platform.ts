@@ -54,7 +54,7 @@ export async function guardedFetch(url: string, r: Req, loopback = false): Promi
     if (![301, 302, 303, 307, 308].includes(res.status) || !next || (r.method ?? 'GET') !== 'GET') return res
     const to = new URL(next, u)
     if (to.protocol === 'http:' && !loop) to.protocol = 'https:'
-    if (to.origin !== u.origin) h = { ...r, headers: r.headers?.['user-agent'] ? { 'user-agent': r.headers['user-agent'] } : {} } // keys stay with the site they belong to
+    if (to.origin !== u.origin) h = { ...r, headers: Object.fromEntries(Object.entries(r.headers ?? {}).filter(([k]) => k === 'user-agent' || k === 'range')) } // keys stay with the site they belong to
     u = to
   }
   throw new ApiError(502, 'تحويلات كثيرة')
@@ -148,6 +148,11 @@ export function nodePlatform(dir: string, vault: Vault, notify: Platform['notify
   const flush = () => { writeFileSync(`${file}.new`, JSON.stringify(secrets), { mode: 0o600, flush: true }); renameSync(`${file}.new`, file) }
   return {
     fetch, notify, tls, lan, health, online: async () => Object.values(networkInterfaces()).some(l => l?.some(i => !i.internal && !i.address.startsWith('fe80') && !i.address.startsWith('169.254'))), memory: totalmem(), ...(sayFile ? { sayFile } : {}), mediaMax: 200_000_000,
+    async slice(url, from, size) {
+      const r = await fetch(url, { timeout: 120_000, max: size + 1000, headers: { range: `bytes=${from}-${from + size - 1}` } }), whole = r.headers['content-range']?.match(/\/(\d+)$/)?.[1]
+      if (r.status !== 206 && !(r.status === 200 && !from) || r.status === 206 && !whole) throw new ApiError(502, `التحميل ما كملش (${r.status}). جرب تاني`)
+      return { data: r.body, total: whole ? +whole : r.body.length }
+    },
     async openDb(name, key) {
       const d = new Database(join(dir, name))
       d.pragma("cipher = 'sqlcipher'"); d.pragma(`key = "x'${key}'"`)
