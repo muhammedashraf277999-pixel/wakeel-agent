@@ -206,10 +206,11 @@ async function gmail(host: string) {
 const pad2 = (n: number) => String(n).padStart(2, '0'), ymd = (d: Date) => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`, back = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d }
 const ICS = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;TZID=Africa/Cairo:${ymd(back(7))}T235800\r\nDTEND;TZID=Africa/Cairo:${ymd(back(7))}T235900\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:اجتماع\\, أسبوعي\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\nDTSTART;VALUE=DATE:${ymd(new Date())}\r\nSUMMARY:Long \r\n title\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`
 const extra = { folder: { ...folder, pick: async () => ({ root, name: 'docs' }) }, tls: gmail, glance: (t: string, l: string) => void glances.push(`${t}|${l}`), runPage: async (_h: string, s: string) => s.includes('toDataURL') ? 'data:image/png;base64,iVBORw0KGgo=' : `ran ${s.includes('1+1')}`, pdf: async (h: string) => bytes(`%PDF-1.7 ${h.length}`), pdfText: async () => 'pdf text' }
+let cut: (u: string) => string = () => ''
 const start = () => createEngine({ ...nodePlatform(dir, vault, title => notices.push(title), async (url, r, loop) => {
   asked.push(url)
   if (offline && !url.includes(':11434/')) throw new NetworkError('off')
-  return guardedFetch(url.startsWith('https://') ? url.replace('https://', `${origin}/`) : url, r, loop || url.startsWith('https://'))
+  const how = cut(url); if (how === 'before') throw new NetworkError('cut'); const res = await guardedFetch(url.startsWith('https://') ? url.replace('https://', `${origin}/`) : url, r, loop || url.startsWith('https://')); if (how) throw new NetworkError('cut'); return res
 }), phone, ...extra }, { tick: 40, pause: 20, retryNet: 200, telegram: origin })
 
 // ---- units
@@ -486,6 +487,18 @@ ok('uses only the chosen apps, asks before sending, waits for unlock, and stops 
 offline = true; const oid = id(); await api('POST', '/tasks', { id: oid, prompt: 'later' }); await wait(oid, 'waiting_network'); await sleep(500); assert.equal((await api('GET', `/tasks/${oid}`)).runs.length, 1)
 await e.close(); e = start(); assert.equal((await api('POST', '/restore')).name, 'أحمد'); await wait(oid, 'waiting_network'); offline = false
 assert.equal((await wait(oid, 'done')).runs.length, 1); await until('late delivery', () => sent.filter(x => x.body.text?.includes('echo later')).length === 1); ok('no connection: the task waits, survives a restart, then runs once')
+{ // A file that never gets through, a lost answer and restarts in the middle: the words arrive once, and the file is given up after three tries.
+  const key = JSON.parse(vault.decrypt(JSON.parse(readFileSync(join(dir, 'secrets.json'), 'utf8')).session)).key, raw = await nodePlatform(dir, vault, () => {}).openDb(readdirSync(dir).find(f => /^user-.*\.db$/.test(f))!, key), one = async (sql: string, ...v: string[]) => (await raw.all(sql, v))[0] as any
+  const files = () => asked.filter(u => u.includes('/sendDocument')).length, from = files(), told = () => sent.filter(x => x.body.text?.includes('big.md')).length, bell = notices.length, fid = id()
+  cut = u => (u.includes('/sendDocument') ? 'before' : u.includes('/sendMessage') ? 'after' : '')
+  await api('POST', '/tasks', { id: fid, prompt: `do:${JSON.stringify([['write_file', { name: 'big.md', content: '# x' }]])}` }); await wait(fid, 'done')
+  for (let i = 1; i <= 3; i++) { await until(`try ${i}`, async () => files() === from + i && (await one('select send_at from run where task_id = ?', fid)).send_at > Date.now()); await e.close(); e = start(); await api('POST', '/restore'); await sleep(200); assert.equal(files(), from + i); await raw.run('update run set send_at = 0 where task_id = ?', [fid]) }
+  await until('given up', async () => (await one('select sent from run where task_id = ?', fid)).sent === 1); await sleep(300); cut = () => ''
+  assert.equal(files(), from + 3); assert.equal(told(), 2); assert.equal(notices.slice(bell).filter(x => x.startsWith('خلصت')).length, 1); assert.equal((await one('select count(*) as n from run where task_id = ?', fid)).n, 1) // the result once, and one word on where the file is
+  // An update leaves finished results where they are.
+  await e.close(); await raw.exec("update run set sent = 0; alter table run drop column part; pragma user_version = 12"); const quiet = sent.length; e = start(); await api('POST', '/restore'); await sleep(400); assert.equal(sent.filter(x => x.method !== 'getMe').length, sent.slice(0, quiet).filter(x => x.method !== 'getMe').length); await raw.close()
+  ok('a result reaches Telegram once: not again after a cut upload, a lost answer, a restart or an update')
+}
 const past = id(); await api('POST', '/tasks', { id: past, prompt: 'missed', runAt: Date.now() - 3600_000 }); await wait(past, 'done'); ok('a task missed while the device was off runs on return')
 const cid = id(); await api('POST', '/tasks', { id: cid, prompt: 'x', runAt: Date.now() + 3600_000 }); await api('PATCH', `/tasks/${cid}`, { action: 'cancel' }); assert.equal((await api('GET', `/tasks/${cid}`)).status, 'cancelled'); await api('DELETE', `/tasks/${cid}`); await refused(api('GET', `/tasks/${cid}`), 404); ok('stop and delete')
 

@@ -117,6 +117,11 @@ const V12 = `
 create table pack (name text primary key, data blob not null);
 create table passage (file_id text not null references file on delete cascade, page integer not null, at integer not null, model text not null, v blob not null, primary key (file_id, page, at));
 pragma user_version = 12;`
+// How much of a result has gone out, so nothing is said twice. What was left over from before is not sent again.
+const V13 = `
+alter table run add column part integer not null default 0;
+update run set sent = 1 where sent = 0 and status in ('done','failed');
+pragma user_version = 13;`
 
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
@@ -133,6 +138,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 10) await raw.exec(`begin; ${V10} commit;`)
   if (user_version < 11) await raw.exec(`begin; ${V11} commit;`)
   if (user_version < 12) await raw.exec(`begin; ${V12} commit;`)
+  if (user_version < 13) await raw.exec(`begin; ${V13} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

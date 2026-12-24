@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
+import { View } from 'react-native'
 import { Progress, type Work } from '../../components/progress'
 import { Narrator } from '../../components/narrator'
 import { SceneCard } from '../../components/scene'
@@ -65,7 +66,7 @@ export default function FilmScreen() {
     {real ? <Note text={t('المشاهد الحقيقية هتيجي من Wikimedia Commons. لاختيارات أكتر ضيف مفتاح Pixabay المجاني من شاشة الاستوديو.', 'Real scenes come from Wikimedia Commons. For more choice add a free Pixabay key on the studio screen.')} /> : null}
     {about && !about.egypt && f.voice.by === 'egypt' ? <Note text={t('الصوت المصري بيطلع من مفتاح Gemini المجاني. ضيفه من الإعدادات، أو اختار صوت الجهاز تحت.', 'The Egyptian voice comes from a free Gemini key. Add it in Settings, or choose the device voice below.')} /> : null}
     <T w={700}>{t(`${count(f.scenes.length)}، حوالي ${seconds(f)} ثانية`, `${f.scenes.length} scenes, about ${seconds(f)} seconds`)}</T>
-    <Row><Field label={t('قول أو اكتب التعديل اللي عايزه', 'Say or write the change you want')} placeholder={t('خلي المشهد التاني أسرع', 'Make the second scene faster')} value={want} onChangeText={setWant} maxLength={1000} style={{ flex: 1 }} /><Mic onText={s => setWant(o => `${o} ${s}`.trim())} onError={setError} /></Row>
+    <Row style={{ alignItems: 'flex-end' }}><View style={{ flex: 1 }}><Field label={t('قول أو اكتب التعديل اللي عايزه', 'Say or write the change you want')} placeholder={t('خلي المشهد التاني أسرع', 'Make the second scene faster')} value={want} onChangeText={setWant} maxLength={1000} /></View><Mic onText={s => setWant(o => `${o} ${s}`.trim())} onError={setError} /></Row>
     {want.trim() ? <Button kind="soft" icon="sparkles" busy={busy === 'ask'} disabled={!!busy || running} title={t('عدّل', 'Change it')} onPress={ask} /> : null}
     {told ? <Note text={told} /> : null}
     <Row><Button kind="soft" icon="arrow-undo" disabled={!past.current.length} title={t('تراجع', 'Undo')} style={{ flex: 1 }} onPress={step(past, next)} /><Button kind="soft" icon="arrow-redo" disabled={!next.current.length} title={t('إعادة', 'Redo')} style={{ flex: 1 }} onPress={step(next, past)} /></Row>

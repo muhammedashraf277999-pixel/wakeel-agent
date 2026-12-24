@@ -835,9 +835,10 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     if (!j.ok) throw new Error(`telegram ${method} ${r.status}`)
     return j.result
   }
+  const pieces = (msg: string) => { const c = [...bare(msg)], l: string[] = []; for (let i = 0; i < c.length; i += 3500) l.push(c.slice(i, i + 3500).join('')); return l }
   async function say(token: string, chat: string, msg: string, extra: object = {}) {
-    const c = [...bare(msg)]
-    for (let i = 0; i < c.length; i += 3500) await tg(token, 'sendMessage', { chat_id: chat, text: c.slice(i, i + 3500).join(''), link_preview_options: { is_disabled: true }, ...(i + 3500 >= c.length ? extra : {}) })
+    const l = pieces(msg)
+    for (const [i, c] of l.entries()) await tg(token, 'sendMessage', { chat_id: chat, text: c, link_preview_options: { is_disabled: true }, ...(i === l.length - 1 ? extra : {}) })
   }
   const linked = async (q: Q) => { const token = await setting(q, 'tg_token'), chat = await setting(q, 'tg_chat'); return token && chat ? { token, chat } : null }
   async function askOnTelegram(x: Session, title: string, waiting: Step[]) {
@@ -853,23 +854,32 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     if (!l) return void await x.db.run("update run set sent = 1 where sent = 0 and status in ('done','failed') and task_id in (select id from task where home is null)")
     const r = await x.db.one("select r.*, t.title, t.telegram from run r join task t on t.id = r.task_id where r.sent = 0 and t.home is null and r.status in ('done','failed') and r.send_at <= ? order by r.finished_at limit 1", Date.now())
     if (!r) return
-    try {
-      if (r.telegram) {
-        await say(l.token, l.chat, r.status === 'done' ? `✅ ${r.title}\n\n${r.result}` : `⚠️ ${r.title}\n\nتعذر التنفيذ: ${r.error}`)
-        for (const f of await x.db.all('select name, mime, data from file where run_id = ? order by id', r.id)) {
-          const go = (method: string, field: string) => tg(l.token, method, form(`w${hex(p.random(12))}`, { chat_id: l.chat }, { field, name: f.name, data: f.data }), 60_000)
-          // A picture is seen in the chat at once. One that Telegram will not show goes as a file.
-          if (f.data.length > 49_000_000) await say(l.token, l.chat, `${f.name} أكبر من اللي تيليجرام بيسمح بيه للبوتات (50 ميجا). هتلاقيه في ملفاتك جوه البرنامج.`)
-          else if (f.mime === 'video/mp4') await go('sendVideo', 'video').catch(e => { if (e instanceof NetworkError) throw e; return go('sendDocument', 'document') })
-          else if (/^image\/(png|jpeg)$/.test(f.mime)) await go('sendPhoto', 'photo').catch(e => { if (e instanceof NetworkError) throw e; return go('sendDocument', 'document') }); else await go('sendDocument', 'document')
-        }
+    const set = (what: string, ...v: number[]) => x.db.run(`update run set ${what} where id = ?`, ...v, r.id), later = (tries: number) => set('send_tries = ?, sent = ?, send_at = ?', tries, tries > 5 ? 2 : 0, Date.now() + 60_000 * 2 ** tries)
+    if (!r.telegram) return void await set('sent = 1')
+    // Asked first, so a phone with no connection waits here before anything has gone out.
+    try { await tg(l.token, 'getMe') } catch (e) { return void await (e instanceof NetworkError ? set('send_at = ?', Date.now() + 20_000) : later(r.send_tries + 1)) }
+    const words = pieces(r.status === 'done' ? `✅ ${r.title}\n\n${r.result}` : `⚠️ ${r.title}\n\nتعذر التنفيذ: ${r.error}`), files = await x.db.all('select id, name from file where run_id = ? order by id', r.id)
+    let tries = r.send_tries as number
+    for (let i = r.part as number; i < words.length + files.length; i++) {
+      if (!x.live) return
+      if (i < words.length) {
+        // Marked before it goes: words whose answer was lost may have arrived, so they are never said again.
+        await set('part = ?', i + 1)
+        try { await say(l.token, l.chat, words[i]) } catch (e) { if (!(e instanceof NetworkError)) { await set('part = ?', i); return void await later(tries + 1) } }
+        continue
       }
-      await x.db.run('update run set sent = 1 where id = ?', r.id)
-    } catch (e) {
-      // No connection waits as long as it takes; a refusal gives up after a few tries.
-      const net = e instanceof NetworkError
-      await x.db.run('update run set send_tries = send_tries + ?, sent = case when send_tries >= 5 then 2 else 0 end, send_at = ? where id = ?', net ? 0 : 1, Date.now() + (net ? 20_000 : 60_000 * 2 ** r.send_tries), r.id)
+      const f = await x.db.one('select name, mime, data from file where id = ?', files[i - words.length].id), mb = f ? f.data.length / 1e6 : 0
+      if (f && mb <= 49 && tries < 3) {
+        await set('send_tries = ?', ++tries) // counted before it goes, so a phone that stops in the middle does not start over for ever
+        const go = (method: string, field: string) => tg(l.token, method, form(`w${hex(p.random(12))}`, { chat_id: l.chat }, { field, name: f.name, data: f.data }), Math.min(900_000, 60_000 + Math.ceil(mb) * 30_000)), way = f.mime === 'video/mp4' ? ['sendVideo', 'video'] : /^image\/(png|jpeg)$/.test(f.mime) ? ['sendPhoto', 'photo'] : null
+        // A picture is seen in the chat at once. One that Telegram will not show goes as a file.
+        try { if (way) await go(way[0], way[1]).catch(e => { if (e instanceof NetworkError) throw e; return go('sendDocument', 'document') }); else await go('sendDocument', 'document') } catch { return void await set('send_at = ?', Date.now() + 60_000 * 2 ** tries) }
+        await set('part = ?, send_tries = 0', i + 1); tries = 0; continue
+      }
+      await set('part = ?, send_tries = 0', i + 1); tries = 0
+      if (f) await say(l.token, l.chat, mb > 49 ? `${f.name} أكبر من اللي تيليجرام بيسمح بيه للبوتات (50 ميجا). هتلاقيه في ملفاتك جوه البرنامج.` : `${f.name} ما اترفعش على تيليجرام. هتلاقيه في ملفاتك جوه البرنامج.`).catch(() => {})
     }
+    await set('sent = 1')
   }
   async function poll(x: Session) {
     const token = await setting(x.db, 'tg_token')
@@ -1066,7 +1076,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         const old = b.action === 'resume' ? await q.one("select id, scheduled_for, status from run where task_id = ? order by started_at desc limit 1", m[1]) : null
         if (old && ['failed', 'cancelled'].includes(old.status)) {
           // The same run goes on with everything it already found. Its earlier failures no longer count against it.
-          await q.run('update run set sent = 0, error = null, finished_at = null, since = (select coalesce(max(seq), -1) + 1 from step where run_id = ?) where id = ?', old.id, old.id)
+          await q.run('update run set sent = 0, part = 0, send_tries = 0, send_at = 0, error = null, finished_at = null, since = (select coalesce(max(seq), -1) + 1 from step where run_id = ?) where id = ?', old.id, old.id)
           await q.run("update task set status = 'queued', next_run_at = ?, updated_at = ? where id = ?", old.scheduled_for, Date.now(), m[1])
           return void await audit(q, 'task_resume')
         }
