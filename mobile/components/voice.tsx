@@ -4,7 +4,7 @@ import { api, useApi } from '../lib/api'
 import { t } from '../lib/i18n'
 import { heard } from '../lib/heard'
 import { handsFreeWork, listen, manualStop, speak, speaking, speakPlain, stayAwake, stopListening, stopSpeaking } from '../lib/voice'
-import { Button, Card, Chips, Icon, Press, Row, T, useColors } from './ui'
+import { Act, Button, Card, Chips, Icon, Press, Row, T, useColors } from './ui'
 
 /** Talk instead of typing: it ends by itself a moment after the last word. `start` listens as soon as it appears. */
 export function Mic({ onText, onError, light, start }: { onText: (s: string) => void; onError: (s: string) => void; light?: boolean; start?: boolean }) {
@@ -26,7 +26,7 @@ export const spoken = (s: string) => s.replace(/```[\s\S]*?```/g, '').replace(/\
 export function Speak({ text }: { text: string }) {
   const [on, setOn] = useState(false), [none, setNone] = useState(false)
   useEffect(() => stopSpeaking, [])
-  return <Button style={{ flex: 1 }} kind="soft" icon={on ? 'stop' : 'volume-high-outline'} disabled={none} title={none ? t('مفيش صوت مثبت', 'No voice installed') : on ? t('وقّف', 'Stop') : t('اقراهالي', 'Read aloud')}
+  return <Act icon={on ? 'stop' : 'volume-high-outline'} disabled={none} title={none ? t('مفيش صوت مثبت', 'No voice installed') : on ? t('وقّف', 'Stop') : t('اقراهالي', 'Read aloud')}
     onPress={async () => { if (on) { stopSpeaking(); return setOn(false) } const ok = await speak(spoken(text)).catch(() => false); setOn(ok); setNone(!ok) }} />
 }
 

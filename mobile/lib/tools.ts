@@ -66,6 +66,7 @@ export const sections = (): Section[] => [
   ] }, { title: t('ملفاتك', 'Your files'), list: [
       ['folder', t('ملفاتي', 'My files'), '/files', 'رفع تلخيص ترجمة وورد صور upload summarize'],
       ['document-attach', t('أدوات PDF', 'PDF tools'), '/pdf', 'دمج تقسيم تحويل وورد صفحات بي دي اف merge split convert word'],
+      ['aperture', t('اسأل بالكاميرا', 'Ask with the camera'), '/look', 'صورة كاميرا اسأل ايه ده منتج مسألة camera photo ask what is this'],
       ['camera', t('ماسح الورق', 'Document scanner'), '/scanner', 'سكانر تصوير ورق مستند كاميرا إكسل جدول scan paper pdf excel'],
       ['scan', t('نص من صورة', 'Text from a picture'), '/scan', 'قراءة فاتورة ورقة تصوير ocr صورة نص عربي receipt read'],
       ['folder-open', t('فولدر الشغل', 'Work folder'), '/folder', 'ملفات الجهاز device'],

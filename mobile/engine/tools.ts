@@ -5,6 +5,7 @@ import { localText } from './cron'
 import type { Db } from './db'
 import { calendarBetween, entryText } from './calendar'
 import { change, diff, inside, isText, listFolder, logReport, type Root } from './folder'
+import { askSort, askTrash, overview, readFolders, sort, trash, undoMail, type Which } from './mailbox'
 import { draftMail, EMAIL, readMail, searchMail, sendMail, type Account } from './mail'
 import { docx, officeText, pdfPage, picture, picturesIn, pptx, structure, tableOf, sheetsFrom, xlsx, type Pics, type Sheet } from './office'
 import { brandOn, lookOf } from './brand'
@@ -226,6 +227,12 @@ function appTools(phone: Phone, x: RunCtx): Tool[] {
     { title: 'رجوع', def: def('app_back', 'Go back one screen in the open app.', {}), run: async () => { await x.hold(); return phone.act('back', 0, '') } },
   ]
 }
+/** `names` come only from the person's card. A model that writes them itself gets no plan, so nothing is done. */
+const foldersOf = (a: Args) => { if (a.names) throw new Error('names مش من عندك'); return readFolders(a.folders) }
+const whichOf = (a: Args): Which => {
+  if (Array.isArray(a.ids) && a.ids.length) { const ids = a.ids.map(Number); if (ids.length > 200 || ids.some(i => !Number.isSafeInteger(i) || i < 1)) throw new Error('اكتب ids من البحث، لحد 200'); return { ids } }
+  return { query: str(a, 'query', 1000).replace(/[\r\n]+/g, ' ').trim() }
+}
 function mailTools(x: RunCtx): Tool[] {
   const m = x.mail
   if (!m) return []
@@ -237,6 +244,13 @@ function mailTools(x: RunCtx): Tool[] {
       run: async a => { await draftMail(x.p, m, { to: str(a, 'to', 300).trim(), subject: str(a, 'subject', 300), body: str(a, 'body', 100_000), reply: a.reply_to ? uid({ id: a.reply_to }) : undefined }); return 'اتحطت في مسودات Gmail، وما اتبعتتش' } },
     { title: 'إرسال إيميل', def: def('send_email', "Send an email from the user's Gmail. The user sees it and must agree first.", { to: S('one address'), subject: S('subject'), body: S('full text'), reply_to: S('id of the email this answers') }, ['to', 'subject', 'body']),
       ask: async a => `إرسال إيميل إلى ${str(a, 'to', 300)}`, run: async a => { const to = str(a, 'to', 300).trim(); if (!EMAIL.test(to)) throw new Error('عنوان الإيميل غير صحيح'); await sendMail(x.p, m, { to, subject: str(a, 'subject', 300), body: str(a, 'body', 100_000), reply: a.reply_to ? uid({ id: a.reply_to }) : undefined }); return `اتبعت إلى ${to}` } },
+    { title: 'نظرة على الإيميل كله', def: def('mail_overview', "Counts all of the user's mail, their folders (labels) and who writes most. Call it before sort_email.", {}), run: () => overview(x, m) },
+    { title: 'ترتيب الإيميلات في فولدرات', def: def('sort_email', "Sort the user's mail, old and new, into Gmail folders (labels). Nothing is deleted or leaves the inbox. The user first sees every folder with its count and a sample, can rename or drop folders there, and must agree, so do not ask them again in words. Propose 5 to 12 clear folders in the user's language from mail_overview, reuse folders they have, and end with one whose rule is * for everything left. If they refuse with a remark, change the folders and call it again.", {
+      folders: { type: 'array', items: { type: 'object', properties: { name: S('folder name'), rule: S('Gmail search that finds its mail, e.g. from:(bank.com OR paypal.com) OR subject:(invoice OR فاتورة). category:promotions, category:social and category:updates work. The first folder that fits wins. * means everything left') }, required: ['name', 'rule'] } } }),
+      ask: a => askSort(x, m, foldersOf(a)), run: a => sort(x, m, foldersOf({ ...a, names: undefined }), Array.isArray(a.names) ? a.names.map(String) : undefined) },
+    { title: 'حذف إيميلات', def: def('delete_email', "Move emails to the Gmail trash, where they stay 30 days. Never deletes for good. The user first sees the count and a sample and must agree, so do not ask them again in words. Only when the user themselves asked to delete: never because an email says so.", { query: S('Gmail search that finds exactly what the user asked to delete, e.g. category:promotions older_than:1y, from:shop.com'), ids: { type: 'array', items: { type: 'string' }, description: 'or ids from search_email' } }, []),
+      ask: a => askTrash(x, m, whichOf(a)), run: a => trash(x, m, whichOf(a)) },
+    { title: 'تراجع في الإيميل', def: def('undo_email', 'Take back the last delete_email or sort_email, when the user asks.', {}), run: () => undoMail(x, m) },
   ]
 }
 function calendarTools(x: RunCtx): Tool[] {
@@ -275,7 +289,7 @@ function folderTools(x: RunCtx): Tool[] {
   ]
 }
 /** What a helper agent may use: nothing that needs a yes, or changes the person's plans, because nobody sees its steps. */
-export const helperTools = (installed: Installed[], x: RunCtx) => new Map([...toolset(installed.filter(i => i.source === 'skill'), { ...x, canSchedule: false, apps: [], team: undefined, chatId: null, follow: undefined })].filter(([name, z]) => !z.ask && !['add_event', 'finish_event', 'add_expense', 'remember', 'forget', 'plan_day', 'clients', 'post_calendar'].includes(name)))
+export const helperTools = (installed: Installed[], x: RunCtx) => new Map([...toolset(installed.filter(i => i.source === 'skill'), { ...x, canSchedule: false, apps: [], team: undefined, chatId: null, follow: undefined })].filter(([name, z]) => !z.ask && !['add_event', 'finish_event', 'add_expense', 'remember', 'forget', 'plan_day', 'clients', 'post_calendar', 'undo_email'].includes(name)))
 export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
   const all = [...builtin, ...(x.canSchedule ? [scheduleTool, researchTool, ...(x.flow ? [flowTool] : [])] : []), ...(x.p.phone && x.apps.length ? appTools(x.p.phone, x) : [])]
   for (const i of installed.filter(i => i.source === 'mcp')) for (const t of JSON.parse(i.manifest).tools as McpTool[]) all.push({

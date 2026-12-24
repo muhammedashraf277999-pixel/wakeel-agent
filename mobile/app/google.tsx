@@ -9,10 +9,10 @@ import { t, when } from '../lib/i18n'
 import { router } from 'expo-router'
 import { uuidv7 } from '../lib/api'
 
-type Google = { mail: string | null; canMail: boolean; phoneCalendar: boolean | null; ical: boolean }
+type Google = { mail: string | null; undo: { id: string; title: string; at: number }[]; canMail: boolean; phoneCalendar: boolean | null; ical: boolean }
 export default function GoogleScreen() {
   const q = useApi<Google>('/google'), client = useQueryClient(), d = q.data
-  const [f, set] = useState({ user: '', pass: '', url: '' }), [busy, setBusy] = useState(''), [error, setError] = useState(''), [week, setWeek] = useState<{ title: string; at: number }[] | null>(null)
+  const [f, set] = useState({ user: '', pass: '', url: '', drop: '' }), [done, setDone] = useState(''), [busy, setBusy] = useState(''), [error, setError] = useState(''), [week, setWeek] = useState<{ title: string; at: number }[] | null>(null)
   const [daily] = useState(uuidv7), SUM = t('لخص إيميلاتي الجديدة: هات بـ search_email غير المقروء من آخر يومين واقرا المهم منه. رتبهم: محتاج رد أو فعل مني (والمطلوب وآخر ميعاد)، وللعلم، وإعلانات في سطر واحد. ونبهني لأي رسالة شكلها نصب.', 'Sum up my new email: get the unread of the last two days with search_email and read what matters. Sort them: needs my reply or action (what and by when), for information, and adverts in one line. Warn me of any message that looks like a scam.')
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const linked = d?.phoneCalendar || d?.ical
@@ -29,6 +29,15 @@ export default function GoogleScreen() {
           <Field ltr autoCapitalize="none" keyboardType="email-address" label={t('إيميل Gmail', 'Gmail address')} placeholder="name@gmail.com" value={f.user} onChangeText={user => set({ ...f, user })} />
           <Field ltr secureTextEntry autoCapitalize="none" label={t('كلمة مرور التطبيقات', 'App password')} placeholder="xxxx xxxx xxxx xxxx" value={f.pass} onChangeText={pass => set({ ...f, pass })} />
           <Button busy={busy === 'mail'} disabled={!!busy || !f.user.trim() || !f.pass.trim()} title={t('اربط Gmail', 'Link Gmail')} onPress={() => act('mail', async () => { await api('POST', '/google/mail', { user: f.user, pass: f.pass }); set({ ...f, pass: '' }) })} /></>}</Card>
+      {d.mail ? <><T w={700}>{t('تنظيف وترتيب', 'Clean and sort')}</T>
+        <Card style={{ gap: 12 }}><T dim>{t('هيعرض عليك الفولدرات وعدد الإيميلات وعينة منهم، ومش هيغير حاجة قبل موافقتك.', 'You see the folders, the number of emails and a sample first. Nothing changes before you agree.')}</T>
+          <Button icon="folder-open" busy={busy === 'sort'} disabled={!!busy} title={t('رتب كل الإيميلات في فولدرات', 'Sort all mail into folders')} onPress={() => act('sort', () => startChat(t('رتب كل إيميلات Gmail بتاعتي، القديمة والجديدة، في فولدرات: شوف mail_overview الأول، وبعدها اقترح التقسيمة بـ sort_email.', 'Sort all my Gmail, old and new, into folders: look at mail_overview first, then propose the folders with sort_email.'), t('ترتيب الإيميل', 'Sort my mail')))} />
+          <Field label={t('عايز تحذف إيه؟', 'What do you want to delete?')} placeholder={t('إعلانات أقدم من 6 شهور', 'Adverts older than 6 months')} value={f.drop} maxLength={300} onChangeText={drop => set({ ...f, drop })} />
+          <Button kind="soft" icon="trash" busy={busy === 'drop'} disabled={!!busy || !f.drop.trim()} title={t('اعرضهم عليا قبل الحذف', 'Show them before deleting')} onPress={() => act('drop', () => startChat(`${t('احذف من إيميلات Gmail بتاعتي بـ delete_email', 'Delete from my Gmail with delete_email')}: ${f.drop.trim()}`, t('حذف إيميلات', 'Delete mail')))} />
+          <T size={13} dim>{t('الحذف بينقل لسلة مهملات Gmail، وجوجل بيمسحها نهائياً بعد 30 يوم.', 'Deleted mail goes to the Gmail trash, which Google empties after 30 days.')}</T>
+          {done ? <Note text={done} /> : null}
+          {d.undo.map(u => <Row key={u.id}><T style={{ flex: 1 }}>{u.title}{'\n'}<T size={13} dim>{when(u.at)}</T></T><Button kind="soft" icon="arrow-undo" busy={busy === u.id} disabled={!!busy} title={t('تراجع', 'Undo')} onPress={() => act(u.id, async () => setDone((await api<{ text: string }>('POST', '/google/mail/undo', { id: u.id })).text))} /></Row>)}
+        </Card></> : null}
       <T w={700}>{t('تقويم جوجل', 'Google Calendar')}</T>
       <Card style={{ gap: 12 }}>{d.phoneCalendar !== null ? d.phoneCalendar ? <T>{t('شغال: بيقرأ تقويم الموبايل ويضيف عليه، وجوجل بيزامنه لوحده.', 'On: reads and adds to the phone\u2019s calendar, which Google syncs by itself.')}</T>
         : <><T dim>{t('بيستخدم تقويم الموبايل المربوط بحساب جوجل. محتاج إذنك علشان يقرأ مواعيدك ويضيف اللي تطلبه.', 'Uses the phone calendar linked to your Google account. It needs your permission to read events and add the ones you ask for.')}</T><Button busy={busy === 'cal'} icon="calendar" title={t('اسمح بالتقويم', 'Allow the calendar')} onPress={() => act('cal', askCalendar)} /></>

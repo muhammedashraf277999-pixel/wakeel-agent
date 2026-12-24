@@ -5,7 +5,7 @@ import { useNavigationState } from 'expo-router/react-navigation'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Icon, Press, Row, T, useColors, type IconName } from '../../components/ui'
+import { Glyph, Icon, Press, Row, T, useColors, type IconName } from '../../components/ui'
 import { useApi } from '../../lib/api'
 import { t, useLang } from '../../lib/i18n'
 import { setMenu, useMenu } from '../../lib/menu'
@@ -22,7 +22,7 @@ function Side({ state, onGo, width = 264 }: { state?: Bar['state']; /** Closes t
   const link = (icon: IconName, title: string, onPress: () => void, on = false, count = 0) => <Pressable key={title} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ selected: on }} onPress={() => { onGo?.(); onPress() }} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: on ? c.soft : hovered ? c.bg : 'transparent' })}>
     <Icon name={icon} size={20} color={on ? c.accent : c.dim} /><T size={15} w={on ? 700 : 500} color={on ? c.accent : c.text} style={{ flex: 1 }}>{title}</T>{count ? <View style={{ minWidth: 22, borderRadius: 11, backgroundColor: c.accent, alignItems: 'center' }}><T size={12} w={700} color={c.onAccent}>{count}</T></View> : null}</Pressable>
   return <View accessibilityRole="menu" style={{ width, paddingTop: inset.top + 18, paddingBottom: inset.bottom + 14, paddingHorizontal: 14, gap: 4, backgroundColor: c.card, borderColor: c.line, borderStartWidth: 0, borderEndWidth: 1 }}>
-    <Row style={{ paddingHorizontal: 6, marginBottom: 14 }}><View style={{ width: 38, height: 38, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}><LinearGradient colors={[c.heroB, c.heroA]} style={StyleSheet.absoluteFill} /><Icon name="sparkles" size={19} color="#FFFFFF" /></View>
+    <Row style={{ paddingHorizontal: 6, marginBottom: 14 }}><Glyph icon="sparkles" size={40} tone="main" />
       <View style={{ flex: 1 }}><T w={700} size={17}>{t('وكيلي', 'Wakeel')}</T><T size={12} dim lines={1}>{me?.name ?? ''}</T></View></Row>
     <Press accessibilityRole="button" accessibilityLabel={t('مهمة بتفاصيل', 'Detailed task')} onPress={() => { onGo?.(); router.push('/new') }} style={{ minHeight: 46, borderRadius: 14, overflow: 'hidden', flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}><LinearGradient colors={[c.accent2, c.accent]} style={StyleSheet.absoluteFill} /><Icon name="add" color={c.onAccent} /><T w={700} color={c.onAccent}>{t('مهمة جديدة', 'New task')}</T></Press>
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 2 }} showsVerticalScrollIndicator={false}>
@@ -52,8 +52,8 @@ function Seen({ id, children }: { id: string; children: ReactNode }) {
 }
 export default function TabsLayout() {
   const c = useColors(), { bottom } = useSafeAreaInsets(), { width } = useWindowDimensions(), wide = width >= 900
-  const tab = (name: string) => <Tabs.Screen key={name} name={name} options={{ title: pages[name][1](), tabBarIcon: ({ color }: { color: unknown }) => <Icon name={pages[name][0]} size={23} color={color as string} /> }} />
-  return <><Tabs {...(wide ? { tabBar: (b: Bar) => <Side state={b.state} /> } : {})} screenOptions={{ headerShown: false, tabBarPosition: wide ? 'left' : 'bottom' /* the start side, so the right in Arabic */, tabBarActiveTintColor: c.accent, tabBarInactiveTintColor: c.dim, tabBarLabelStyle: { fontFamily: 'Plex_500', fontSize: width < 400 ? 11 : 12, lineHeight: 20 }, tabBarStyle: { backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderTopWidth: 1, borderRadius: 26, height: 76, marginHorizontal: Math.max(14, (width - 680) / 2), marginBottom: bottom + 10, marginTop: 4, paddingTop: 7, paddingBottom: 9, boxShadow: '0 10px 30px rgba(3, 30, 20, 0.14)' }, sceneStyle: { backgroundColor: c.bg } }}
+  const tab = (name: string) => <Tabs.Screen key={name} name={name} options={{ title: pages[name][1](), tabBarIcon: ({ color, focused }: { color: unknown; focused: boolean }) => <View style={{ width: 52, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: focused ? c.soft : 'transparent' }}><Icon name={(focused ? pages[name][0] : `${pages[name][0]}-outline`) as IconName} size={22} color={color as string} /></View> }} />
+  return <><Tabs {...(wide ? { tabBar: (b: Bar) => <Side state={b.state} /> } : {})} screenOptions={{ headerShown: false, tabBarPosition: wide ? 'left' : 'bottom' /* the start side, so the right in Arabic */, tabBarActiveTintColor: c.accent, tabBarInactiveTintColor: c.dim, tabBarLabelStyle: { fontFamily: 'Plex_500', fontSize: width < 400 ? 11 : 12, lineHeight: 20 }, tabBarStyle: { backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderTopWidth: 1, borderRadius: 26, height: 76, marginHorizontal: Math.max(14, (width - 680) / 2), marginBottom: bottom + 10, marginTop: 4, paddingTop: 7, paddingBottom: 9, boxShadow: '0 2px 6px rgba(3, 30, 20, 0.06), 0 14px 34px rgba(3, 30, 20, 0.13)' }, sceneStyle: { backgroundColor: c.bg } }}
     {...(Platform.OS === 'web' ? { screenLayout: p => <Seen id={p.route.key}>{p.children}</Seen> } : {})}>
     {['chats', 'index', 'events', 'tools', 'settings'].map(tab)}
   </Tabs>{wide ? null : <Drawer />}</>

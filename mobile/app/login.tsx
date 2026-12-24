@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { View } from 'react-native'
-import { Button, Card, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../components/ui'
+import { Button, Card, Field, Glyph, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { api, signIn } from '../lib/api'
 import { getLang, setLang, t } from '../lib/i18n'
 import { useSession } from './_layout'
@@ -22,7 +22,7 @@ export default function Login() {
   }
   return <Screen title="">
     <View style={{ gap: 6, marginBottom: 12, alignItems: 'flex-start' }}>
-      <View style={{ width: 60, height: 60, borderRadius: 18, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}><Icon name="flash" size={30} color={c.onAccent} /></View>
+      <Glyph icon="sparkles" size={64} tone="main" />
       <T size={28} w={700}>{t('وكيلي', 'Wakeel')}</T>
       <T dim>{creating ? t('اعمل حسابك على الجهاز ده. بياناتك بتفضل عليه، متشفرة بكلمة مرورك.', 'Create your account on this device. Your data stays here, encrypted with your password.') : t('اختار حسابك واكتب كلمة المرور.', 'Choose your account and enter its password.')}</T>
     </View>

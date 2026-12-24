@@ -1,4 +1,5 @@
 import { sheetsFrom } from '../../mobile/engine/office'
+import { openName, packName, spans } from '../../mobile/engine/mailbox'
 import { scores, TESTS } from '../../mobile/engine/quality'
 import { trust } from '../../mobile/engine/trust'
 import { hearGemini, sayGemini } from '../../mobile/engine/voice'
@@ -58,20 +59,25 @@ const plainAsks: string[] = [], drawn: string[] = []
 const call = (name: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
 const checks: string[] = [], users0 = (m: Msg[]) => m.filter(x => x.role === 'user').map(x => String(x.content)).join('\n')
 let planned = 0, sections = 0, stumble = 0
-const meanings: string[][] = [], briefs: string[] = [], looks: string[] = [], klein: string[] = [], seconds: string[] = []; let eye = [true]; const judged: string[] = [], taught: string[] = []; let taughtRules: { rule: string; keys: string; quote: string }[] = []
+const meanings: string[][] = [], briefs: string[] = [], looks: string[] = [], klein: string[] = [], seconds: string[] = []; let eye = [true]; const judged: string[] = [], taught: string[] = [], crew: string[] = []; let taughtRules: { rule: string; keys: string; quote: string; edits?: number[] }[] = [], taughtFacts: { fact: string; quote: string; old?: string }[] = []
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   if (Array.isArray(m[0]?.content) && String(m[0].content[0].text).startsWith('Look at the picture')) { looks.push(m[0].content[0].text); return { role: 'assistant', content: JSON.stringify({ ok: eye.length > 1 ? eye.shift() : eye[0], why: 'a round ornament' }) } }
   const pic = Array.isArray(m[1]?.content), prompt: string = pic ? m[1].content[0].text : m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
   const say = (content: string) => ({ role: 'assistant', content })
   if (m.length === 1 && String(m[0].content).includes('<need>')) return say('Here: ' + JSON.stringify({ own: [{ title: 'تقرير مبيعات', description: 'كل أسبوع', body: 'خطوة 1' }], skills: ['nope'], search: ['notes'] }))
   const all = m.map(x => String(x.content)).join('\n')
+  if (all.includes('You read only what a person wrote')) { taught.push(prompt); return say('ok ' + JSON.stringify({ rules: taughtRules, facts: taughtFacts })) }
+  // The team of an important request: two gather, one writes, another model reviews.
+  if (all.includes('ultrawork') && all.includes('انت بتجمع بس')) { crew.push('gather'); return say('مبيعات 2,450 جنيه https://team.test/a') }
+  if (all.includes('ultrawork') && all.includes('You check an answer')) { crew.push('review'); return say(JSON.stringify({ ok: false, fix: ['اكتب السنة'] })) }
+  if (all.includes('ultrawork') && all.includes('You are the second of two experts')) { crew.push('second'); return say('SECOND says 5') }
+  if (all.includes('ultrawork') && prompt) { crew.push('write'); return say(users0(m).includes('مراجعة قبل التسليم') ? `FINAL ${users0(m).includes('اكتب السنة')} ${users0(m).includes('987654')} 2450` : 'DRAFT 987654') }
   if (all.includes("You turn an Egyptian's request")) { briefs.push(prompt); return say(prompt.includes('مسدس') ? '```json\n' + JSON.stringify({ means: 'مسدس (السلاح)', prompt: 'A black handgun, studio photo, side view, no text, no watermark', must: 'a handgun' }) + '\n```' : 'no') }
   if (all.includes('You plan work before it starts')) return say(prompt.includes('bigwork') ? 'Sure ' + JSON.stringify({ questions: [{ q: 'لمين؟', options: ['مدير', 'عميل'] }, { q: '' }], steps: ['ابحث', 'اكتب', 'سلّم ملف'] }) : prompt.includes('tinywork') ? '{"small":true}' : 'no json')
   if (all.includes('You are the second of two experts')) { seconds.push(prompt); return say('SECOND says 5') }
   if (prompt.includes('bigwork') && !all.includes('You check an answer')) return say(`BIG ${String(m[0].content).includes('الخطة:\n1) خطوة معدلة')} ${String(m[0].content).includes('مدير')} ${tools?.some(t => t.function.name === 'agree_plan')} ${m.length}`)
   if (prompt.includes('weightywork') && !all.includes('You check an answer')) return say(users0(m).includes('SECOND says 5') ? 'BOTH agree on 5' : 'FIRST says 4')
   if (all.includes('You change one part of a finished text')) return say(all.includes('سعر الدولار') ? 'NEEDS_SEARCH' : '```\nالجزء الجديد\n```')
-  if (all.includes('You read only what a person wrote')) { taught.push(prompt); return say('ok ' + JSON.stringify({ rules: taughtRules })) }
   // A model that trusts its old memory: it searches only when it is sent back, or never.
   if (all.includes('latest stubborn')) return say('In 2023 it was 1000')
   if (all.includes('latest goldx') && prompt) { if (results.length) return say(`GOLD ${String(results[0].content).includes('النهارده 20')}`); return users0(m).includes('مراجعة قبل التسليم') && tools ? call('web_search', { query: 'goldx price 2023' }) : say('In 2023 it was 1000') }
@@ -187,17 +193,37 @@ const phone: Phone = { allow: a => { allowed = a }, ready: () => true, installed
 const root = mkdtempSync(join(tmpdir(), 'wakeel-folder-')), glances: string[] = [], mailed: string[] = []
 // Gmail: enough IMAP and SMTP to check what we send.
 const inbox = `From: =?UTF-8?B?${Buffer.from('محمد').toString('base64')}?= <m@x.com>\r\nSubject: =?windows-1256?B?${Buffer.from([0xda, 0xd1, 0xd6]).toString('base64')}?=\r\nMessage-ID: <abc@x.com>\r\nContent-Type: multipart/mixed; boundary="b1"\r\n\r\n--b1\r\nContent-Type: multipart/alternative; boundary=b2\r\n\r\n--b2\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from('السعر 500').toString('base64')}\r\n--b2\r\nContent-Type: text/html\r\n\r\n<b>x</b>\r\n--b2--\r\n--b1\r\nContent-Type: application/pdf; name="offer.pdf"\r\nContent-Disposition: attachment; filename="offer.pdf"\r\n\r\nxx\r\n--b1--\r\n`
+// The rest of the mailbox: numbers change when a message moves, its Gmail id does not.
+type Mail = { id: string; from: string; subject: string; labels: string[]; trash?: boolean; uid: number }
+const mails: Mail[] = ([['shop@ads.com', 'خصم 50%'], ['shop@ads.com', 'عرض "اليوم"\r\n موافق'], ['bank@bank.com', 'كشف حساب'], ['sam@x.com', 'سلام'], ['old@bank.com', 'قديم']] as const).map(([from, subject], i) => ({ id: `90071992547409930${i}`, from, subject, uid: i + 1, labels: i === 4 ? ['&BigGRg-'] : ['\\Inbox'] }))
+const folders = new Set(['&BigGRg-']); let uids = 100
+const ALL = '"[Gmail]/All Mail"', BIN = '"[Gmail]/Trash"'
+function mailbox(l: string, box: string, query: string | null): string[] | null {
+  const here = mails.filter(m => (box === BIN) === !!m.trash && (box !== 'INBOX' || m.labels.includes('\\Inbox'))), cmd = l.replace(/^\S+ /, '')
+  const among = (set: string) => here.filter(m => set.split(',').some(r => { const [a, b] = r.split(':'); return b === '*' || m.uid >= +a && m.uid <= +(b ?? a) }))
+  if (query !== null) return [`* SEARCH ${here.filter(m => /nouserlabels/.test(query) ? !m.labels.some(z => !z.startsWith('\\')) : [...query.matchAll(/from:([\w.@]+)/g)].some(z => m.from.includes(z[1])) || !/from:|category:/.test(query)).map(m => m.uid).join(' ')}`]
+  let m = cmd.match(/^UID SEARCH X-GM-LABELS "(.+)"/); if (m) return [`* SEARCH ${here.filter(z => z.labels.includes(m![1])).map(z => z.uid).join(' ')}`]
+  m = cmd.match(/^UID FETCH (\S+) \(UID X-GM-MSGID/); if (m) return among(m[1]).map(z => `* 1 FETCH (UID ${z.uid} X-GM-MSGID ${z.id} X-GM-LABELS (${z.labels.map(q => `"${q.replace('\\', '\\\\')}"`).join(' ')}))`)
+  m = cmd.match(/^UID FETCH (\S+) \(UID BODY/); if (m && box !== 'INBOX') return among(m[1]).map(z => { const h = `From: ${z.from}\r\nSubject: ${`=?UTF-8?B?${Buffer.from(z.subject).toString('base64')}?=`}\r\n\r\n`; return `* 1 FETCH (UID ${z.uid} BODY[HEADER] {${h.length}}\r\n${h})` })
+  m = cmd.match(/^UID MOVE (\S+) (.+)$/); if (m) { mailed.push(cmd); for (const z of among(m[1])) { z.uid = uids++; z.trash = m[2] === BIN; z.labels = z.labels.filter(q => q !== '\\Inbox'); if (m[2] === 'INBOX') z.labels.push('\\Inbox') } return [] }
+  m = cmd.match(/^UID STORE (\S+) ([+-])X-GM-LABELS \("(.+)"\)/); if (m) { assert.ok(folders.has(m[3])); mailed.push(cmd); for (const z of among(m[1])) z.labels = [...z.labels.filter(q => q !== m![3]), ...(m[2] === '+' ? [m[3]] : [])]; return [] }
+  m = cmd.match(/^(CREATE|DELETE) "(.+)"/); if (m) { mailed.push(cmd); m[1] === 'CREATE' ? folders.add(m[2]) : folders.delete(m[2]); return [] }
+  m = cmd.match(/^STATUS "(.+)"/); if (m) return [`* STATUS "${m[1]}" (MESSAGES ${mails.filter(z => z.labels.includes(m![1])).length})`]
+  m = cmd.match(/^(?:SELECT|EXAMINE) (.+)$/); if (m) return [`* ${mails.filter(z => (m![1] === BIN) === !!z.trash).length} EXISTS`, '* OK [UIDVALIDITY 7] x']
+  return null
+}
 async function gmail(host: string) {
-  const out: Buffer[] = []; let got = '', data = false, want = 0, adding = 0, end = '', wake = () => {}
+  const out: Buffer[] = []; let box = 'INBOX', last = ''; let got = '', data = false, want = 0, adding = 0, end = '', wake = () => {}
   const put = (s: string) => { out.push(Buffer.from(s)); wake() }
   put(host.startsWith('imap') ? '* OK hi\r\n' : '220 hi\r\n')
   const line = (l: string) => {
     if (host.startsWith('smtp')) { if (data) { if (l === '.') { data = false; put('250 ok\r\n') } else mailed.push(l); return } if (l === 'DATA') data = true; if (!l.startsWith('EHLO')) mailed.push(l); return put(l.startsWith('EHLO') ? '250-a\r\n250 b\r\n' : l.startsWith('AUTH') ? '235 ok\r\n' : l === 'DATA' ? '354 go\r\n' : '250 ok\r\n') }
-    if (want) { want = 0; mailed.push(`search ${l}`); return put('* SEARCH 5 9\r\na3 OK\r\n') }
-    const tag = l.split(' ')[0], lit = l.match(/\{(\d+)\}$/)
+    if (want) { want = 0; if (box === 'INBOX') { mailed.push(`search ${l}`); return put('* SEARCH 5 9\r\na3 OK\r\n') } return put(`${mailbox(last, box, l)![0]}\r\n${last.split(' ')[0]} OK\r\n`) }
+    const tag = l.split(' ')[0], lit = l.match(/\{(\d+)\}$/); last = l
     if (lit) { if (l.includes('APPEND')) { mailed.push(`draft ${l}`); adding = +lit[1]; end = tag } else want = 1; return put('+ go\r\n') }
-    if (l.includes('LIST ""')) return put(`* LIST (\\HasNoChildren) "/" "INBOX"\r\n* LIST (\\HasNoChildren \\Drafts) "/" "[Gmail]/&BmUGMwZIBi8GJwYq-"\r\n${tag} OK\r\n`)
+    if (l.includes('LIST ""')) return put(`* LIST (\\HasNoChildren) "/" "INBOX"\r\n* LIST (\\HasNoChildren \\Drafts) "/" "[Gmail]/&BmUGMwZIBi8GJwYq-"\r\n* LIST (\\All \\HasNoChildren) "/" ${ALL}\r\n* LIST (\\HasNoChildren \\Trash) "/" ${BIN}\r\n${[...folders].map(n => `* LIST (\\HasNoChildren) "/" "${n}"\r\n`).join('')}${tag} OK\r\n`)
     if (l.includes('LOGIN') && !l.includes('abcdefghijklmnop')) return put(`${tag} NO [AUTHENTICATIONFAILED] x\r\n`)
+    const st = mailbox(l, box, null), at = l.match(/ (?:SELECT|EXAMINE) (.+)$/); if (at) box = at[1]; if (st) return put(`${st.map(z => `${z}\r\n`).join('')}${tag} OK\r\n`)
     if (l.includes('HEADER.FIELDS')) { const h = inbox.split('\r\n\r\n')[0]; put(`* 1 FETCH (UID 9 FLAGS () BODY[HEADER.FIELDS (FROM)] {${Buffer.byteLength(h)}}\r\n${h})\r\n`) } else if (l.includes('BODY.PEEK[]')) put(`* 1 FETCH (UID 9 BODY[]<0> {${Buffer.byteLength(inbox)}}\r\n${inbox})\r\n`)
     put(`${tag} OK\r\n`)
   }
@@ -295,8 +321,8 @@ assert.equal(youtubeId('https://evil.test/youtube.com/watch?v=dQw4w9WgXcQ'), nul
     assert.equal(day(F.hitDate({ title: 'Best phones 2024', url: 'https://a.t/x', note: 'Dec 1, 2026 y' }, T)), '2024-12-31'); assert.equal(day(F.hitDate({ title: 'x', url: 'https://a.t/2025/03/04/x', note: '' }, T)), '2025-03-04')
     const now = new Date(T); assert.equal(F.freshQuery('best phones 2024 price', 'أحسن موبايل', now), 'best phones price'); assert.equal(F.freshQuery('أسعار الذهب ٢٠٢٤', 'سعر الدهب', now), 'أسعار الذهب')
     for (const [q, said] of [['phones 2026', 'x'], ['egypt election 2024', 'نتيجة انتخابات 2024'], ['gold price 2025', 'سعر الدهب السنة اللي فاتت']] as const) assert.equal(F.freshQuery(q, said, now), q)
-    for (const s of ['الدولار بكام النهارده', 'أحدث موبايلات سامسونج', 'مين رئيس وزراء فرنسا', 'latest iphone price']) assert.ok(F.timely(s), s)
-    for (const s of ['عامل ايه النهارده', 'اكتبلي إعلان بسعر 200 جنيه', 'فكرني اشوف الأخبار', 'اشرح لي الكسور']) assert.ok(!F.timely(s), s)
+    for (const s of ['الدولار بكام النهارده', 'أحدث موبايلات سامسونج', 'مين رئيس وزراء فرنسا', 'latest iphone price', 'أحسن لابتوب للبرمجة', 'الحد الأدنى للأجور في مصر', 'visa fees for Italy']) assert.ok(F.timely(s), s)
+    for (const s of ['عامل ايه النهارده', 'اكتبلي إعلان بسعر 200 جنيه', 'فكرني اشوف الأخبار', 'اشرح لي الكسور', 'اشرح قانون نيوتن', 'دي فكرة رئيسية', 'إيه مواعيدي']) assert.ok(!F.timely(s), s)
     assert.match(read(`<title>t</title><script type="application/ld+json">{"datePublished":"2024-03-01T08:00:00Z","dateModified":"2026-10-05T08:00:00Z"}</script><article>${'<p>كلام كتير عن الموضوع.</p>'.repeat(30)}</article>`), /\[تاريخ: اتنشر 2024-03-01، اتحدّث 2026-10-05\]/)
     const asked: string[] = [], li = (n: string, note: string) => `<li class="b_algo"><h2><a href="https://${n}.test/p">gold price egypt ${n}</a></h2><div class="b_caption"><p>${note} · gold price egypt</p></div></li>`, page = (d: string) => R(200, `<title>gold price egypt</title><meta property="article:published_time" content="${d}"><article>${'<p>gold price egypt today and tomorrow in full.</p>'.repeat(20)}</article>`, { 'content-type': 'text/html' })
     const old = '2024-05-01', fresh = day(Date.now() - 86_400_000 * 5); let any = true
@@ -496,7 +522,7 @@ assert.equal((await wait(oid, 'done')).runs.length, 1); await until('late delive
   await until('given up', async () => (await one('select sent from run where task_id = ?', fid)).sent === 1); await sleep(300); cut = () => ''
   assert.equal(files(), from + 3); assert.equal(told(), 2); assert.equal(notices.slice(bell).filter(x => x.startsWith('خلصت')).length, 1); assert.equal((await one('select count(*) as n from run where task_id = ?', fid)).n, 1) // the result once, and one word on where the file is
   // An update leaves finished results where they are.
-  await e.close(); await raw.exec("update run set sent = 0; alter table run drop column part; alter table space drop column person; alter table space drop column phone; alter table space drop column email; alter table space drop column locked; drop index if exists event_space; alter table event drop column space_id; alter table provider drop column cap; drop table bill; drop table post; pragma user_version = 12"); const quiet = sent.length; e = start(); await api('POST', '/restore'); await sleep(400); assert.equal(sent.filter(x => x.method !== 'getMe').length, sent.slice(0, quiet).filter(x => x.method !== 'getMe').length); await raw.close()
+  await e.close(); await raw.exec("update run set sent = 0; alter table run drop column part; alter table run drop column notes; alter table task drop column ultra; alter table memory drop column said; drop table edit; alter table space drop column person; alter table space drop column phone; alter table space drop column email; alter table space drop column locked; drop index if exists event_space; alter table event drop column space_id; alter table provider drop column cap; drop table bill; drop table post; pragma user_version = 12"); const quiet = sent.length; e = start(); await api('POST', '/restore'); await sleep(400); assert.equal(sent.filter(x => x.method !== 'getMe').length, sent.slice(0, quiet).filter(x => x.method !== 'getMe').length); await raw.close()
   ok('a result reaches Telegram once: not again after a cut upload, a lost answer, a restart or an update')
 }
 const past = id(); await api('POST', '/tasks', { id: past, prompt: 'missed', runAt: Date.now() - 3600_000 }); await wait(past, 'done'); ok('a task missed while the device was off runs on return')
@@ -628,6 +654,24 @@ await refused(api('POST', '/google/mail', { user: 'me@gmail.com', pass: 'aaaa bb
 const ml = await said([['search_email', { query: 'من:محمد' }], ['read_email', { id: '9' }]]); assert.match(ml, /id 9 \(جديدة\) \| من: محمد <m@x\.com> \| عرض/); assert.match(ml, /offer\.pdf/); assert.match(ml, /السعر 500/); assert.ok(mailed.includes('search من:محمد')); const outbox = mailed.length; assert.match(await said([['draft_email', { to: 'm@x.com', subject: 'رد', body: 'تمام', reply_to: '9' }]]), /مسود/); assert.ok(mailed.slice(outbox).some(x => x.includes('APPEND') || x.startsWith('draft '))); assert.ok(!mailed.slice(outbox).some(x => /^(MAIL|RCPT|DATA)/.test(x)))
 const before = mailed.length, sm = await doing([['send_email', { to: 'm@x.com', subject: 'رد على العرض الخاص بالأسعار الجديدة للشهر القادم', body: 'تمام\n.\nشكراً', reply_to: '9' }]], 'waiting_approval'); assert.match(sm.steps.at(-1).title, /m@x\.com/); assert.equal(mailed.length, before); await yes(sm)
 assert.ok(mailed.includes('RCPT TO:<m@x.com>') && mailed.includes('In-Reply-To: <abc@x.com>') && mailed.at(-1) === Buffer.from('تمام\n.\nشكراً').toString('base64')); assert.match(await said([['send_email', { to: 'a@b.com\r\nBcc: x@y.com', subject: 's', body: 'b' }]]).catch(() => 'asked'), /غير صحيح|asked/); ok('Gmail: search, read Arabic mail, and send only after a yes')
+assert.equal(packName('شغل & عمل'), '&BjQGOgZE- &- &BjkGRQZE-'); assert.equal(openName(packName('فواتير & Bills')), 'فواتير & Bills'); assert.equal(spans([3, 1, 2, 9]), '1:3,9')
+{
+  const labels = () => mails.map(m => m.labels.map(openName).join('+')), was = labels(), calls = mailed.length, title = (z: any) => z.steps.at(-1).title as string
+  const binned = await doing([['delete_email', { query: 'from:ads.com' }]], 'waiting_approval'); assert.match(title(binned), /نقل 2 إيميل/); assert.match(title(binned), /خصم 50%/); assert.ok(title(binned).includes('عرض "اليوم" موافق')); assert.equal(mailed.length, calls)
+  // Mail that comes after the question is not part of the yes.
+  mails.push({ id: '555', from: 'new@ads.com', subject: 'جديد', labels: ['\\Inbox'], uid: 50 }); await yes(binned); assert.deepEqual(mails.filter(m => m.trash).map(m => m.uid >= 100 && m.from), ['shop@ads.com', 'shop@ads.com'])
+  assert.match(await said([['undo_email', {}]]), /رجع 2/); assert.ok(!mails.some(m => m.trash)); assert.deepEqual(labels().slice(0, 5), was); mails.pop()
+  const no = await doing([['delete_email', { query: 'from:bank.com' }]], 'waiting_approval'); await api('POST', `/steps/${no.steps.at(-1).id}`, { approve: false }); await wait(no.id, 'done'); assert.ok(!mails.some(m => m.trash))
+  assert.match(await said([['delete_email', { query: 'from:nobody.com' }]]), /مفيش إيميلات مطابقة/)
+  assert.match(await said([['mail_overview', {}]]), /كل الإيميلات: 5[\s\S]*2 \| shop@ads\.com/)
+  const plan = [{ name: 'بنوك', rule: 'from:bank.com' }, { name: 'إعلانات', rule: 'from:ads.com' }, { name: 'الباقي', rule: '*' }]
+  const quiet = mailed.length; assert.match(await said([['sort_email', { folders: plan, names: ['x', 'y', 'z'] }]]), /ما اتعملش أي تغيير|مش من عندك/); await said([['sort_email', { folders: [{ name: 'INBOX', rule: '*' }] }]]); assert.equal(mailed.length, quiet)
+  const sorted = await doing([['sort_email', { folders: plan }]], 'waiting_approval'); assert.match(title(sorted), /ترتيب 5 إيميل/); assert.match(title(sorted), /بنوك: 2 إيميل/); assert.equal(mailed.length, quiet)
+  await api('POST', `/steps/${sorted.steps.at(-1).id}`, { approve: true, names: ['فلوس', 'إعلانات', ''] }); await wait(sorted.id, 'done')
+  assert.deepEqual(labels(), ['\\Inbox+إعلانات', '\\Inbox+إعلانات', '\\Inbox+فلوس', '\\Inbox', `${was[4]}+فلوس`]); assert.ok(!folders.has(packName('الباقي')))
+  const [last] = (await api('GET', '/google')).undo; assert.match(last.title, /ترتيب 4 إيميل في 2 فولدر/); await api('POST', '/google/mail/undo', { id: last.id }); assert.deepEqual(labels(), was); assert.equal(folders.size, 1)
+  await refused(api('POST', '/google/mail/undo', { id: last.id }), 404); ok('Gmail: trash and folders only after a yes, to exactly what was shown, names as the person changed them, and undone')
+}
 await refused(api('POST', '/google/ical', { url: 'https://evil.test/a.ics' }), 400); await api('POST', '/google/ical', { url: 'https://calendar.google.com/calendar/ical/me/private-1/basic.ics' })
 const wk = (await api('POST', '/google/week')).map((x: any) => x.title); assert.ok(wk.includes('Long title'), wk.join()); const t0 = +back(0); assert.equal(readIcal(ICS, t0 - 86_400_000 * 30, t0 + 86_400_000 * 30).filter(x => x.title === 'اجتماع, أسبوعي').length, 6 - (new Date(t0 + 86_400_000 * 30) > back(-28) ? 0 : 1))
 await api('POST', '/brief', { time: `${pad2(new Date().getHours())}:00` }); await until('brief', () => sent.some(x => x.body.text?.includes('صباح الخير') && x.body.text.includes('Long title'))); ok('Google Calendar is read, repeats included, and joins the morning brief')
@@ -762,8 +806,28 @@ assert.equal((await api('GET', '/tasks')).length, tasksBefore); assert.equal((aw
   taughtRules = [{ rule: 'ابدأ بالخلاصة في سطر', keys: '', quote: 'ابدأ بالخلاصة' }]; await say('بعد كده ابدأ بالخلاصة الأول'); const [r] = await until('a learned rule', async () => { const z = (await api('GET', '/rules')).rules; return z.length && z }); assert.equal(r.text, 'ابدأ بالخلاصة في سطر'); assert.ok(!taught[0].includes('ANSWER') && taught[0].includes('ابدأ بالخلاصة الأول'))
   await say('hello again'); assert.ok(String(llm.at(-1)![0].content).includes('ابدأ بالخلاصة في سطر')); assert.equal(taught.length, 1)
   await api('POST', '/rules', { id: r.id, text: 'الخلاصة في الآخر', keys: '' }); assert.equal((await api('GET', '/rules')).rules[0].text, 'الخلاصة في الآخر'); await refused(api('POST', '/rules', { id: id(), text: 'الباسورد 12345', keys: '' }), 400)
-  await api('POST', '/learn', { on: false }); await say('دايماً رد بالعربي'); await sleep(200); assert.equal(taught.length, 1); assert.ok(!String(llm.at(-1)![0].content).includes('الخلاصة في الآخر')); await api('POST', '/learn', { on: true }); await api('DELETE', '/rules'); assert.deepEqual(await api('GET', '/rules'), { on: true, rules: [] }); await api('DELETE', `/chats/${c}`)
+  await api('POST', '/learn', { on: false }); await say('دايماً رد بالعربي'); await sleep(200); assert.equal(taught.length, 1); assert.ok(!String(llm.at(-1)![0].content).includes('الخلاصة في الآخر')); await api('POST', '/learn', { on: true }); await api('DELETE', '/rules'); assert.deepEqual(await api('GET', '/rules'), { on: true, edits: 0, rules: [] }); await api('DELETE', `/chats/${c}`)
   ok('it learns from what the person says, shows it, and forgets or stops when told')
+}
+{
+  // It also learns who they are, from plain talk once there is enough of it, and from changes made to its work more than once.
+  const L = await import('../../mobile/engine/learned'), F = await import('../../mobile/engine/facts'), said = ['أنا محاسب في طنطا وبدرس إنجليزي'], both = (facts: object[]) => JSON.stringify({ facts })
+  assert.deepEqual(L.factsFrom(both([{ fact: 'محاسب في طنطا', quote: 'أنا محاسب في طنطا' }, { fact: 'عنده 3 عيال', quote: 'عندي 3 عيال' }, { fact: 'مرتبه 9000', quote: 'أنا محاسب' }]), said).map(f => f.fact), ['محاسب في طنطا']); assert.ok(L.tells(said[0]) && !L.tells('عايز أعرف سعر الدولار') && !L.tells('أنا عايز فيديو'))
+  const e = [{ was: 'يجب عليك دفع الرسوم قبل نهاية الشهر', now: 'لازم تدفع', wish: '' }, { was: 'يجب الحضور', now: 'لازم تيجي', wish: '' }], rule = (r: string, edits: number[]) => L.rulesFrom(JSON.stringify({ rules: [{ rule: r, keys: '', quote: '', edits }] }), [], e).length
+  assert.equal(rule('استخدم لازم بدل يجب', [1, 2]), 1); assert.equal(rule('استخدم لازم بدل يجب', [1]), 0); assert.equal(rule('استخدم لازم بدل يجب', [1, 1, 9]), 0); assert.equal(rule('يجب عليك دفع الرسوم قبل كل شيء', [1, 2]), 0)
+  const many = Array.from({ length: 80 }, (_, i) => ({ id: String(i), body: `معلومة رقم ${i} ${'كلام '.repeat(12)}`, said: '' })); many[3].body = 'عنده مطعم سمك'; const some = L.pickFacts(many, 'اكتب إعلان للمطعم بتاعي مطعم'); assert.ok(some.length < 80 && some.some(f => f.id === '3') && some.some(f => f.id === '79')); assert.equal(L.pickFacts(many.slice(0, 5), 'x').length, 5)
+  assert.deepEqual(F.strayNumbers('السعر 1,250 جنيه وزاد 18.5% ومبيعات 4.2 مليون وعددهم 777 سنة 2019', 'price 1250 EGP, 18.5 percent, 4200000'), ['777', '2019']); assert.deepEqual(F.strayNumbers('حوالي 1250 و 3 فروع', '1249.6'), []); assert.deepEqual(F.strayLinks('شوف https://a.test/x و https://b.test/y. و https://c.test', 'https://a.test/x'), ['https://b.test/y'])
+  const c = id(), say = async (text: string) => { const m = id(); await api('POST', `/chats/${c}`, { id: m, text, typed: true }); await wait(m, 'done'); return m }, msg = async (m: string) => (await api('GET', `/chats/${c}`)).messages.find((z: any) => z.id === m)
+  taught.length = 0; taughtRules = []; taughtFacts = [{ fact: 'محاسب في طنطا', quote: 'أنا محاسب في طنطا' }]; const m1 = await say('أنا محاسب في طنطا'); const known = await until('a learned fact', async () => { const l = await api('GET', '/memories'); return l.some((f: any) => f.text === 'محاسب في طنطا') && l }); assert.equal(known.find((f: any) => f.text === 'محاسب في طنطا').said, 'أنا محاسب في طنطا')
+  assert.deepEqual((await until('shown under the message', async () => (await msg(m1)).notes)).learned, ['محاسب في طنطا']); taughtFacts = [{ fact: 'محاسب في القاهرة', quote: 'نقلت القاهرة', old: 'محاسب في طنطا' }]; await say('نقلت القاهرة'); await until('the fact changed', async () => { const l = (await api('GET', '/memories')).map((f: any) => f.text); return l.includes('محاسب في القاهرة') && !l.includes('محاسب في طنطا') })
+  await say('hello again'); assert.ok(String(llm.at(-1)![0].content).includes('محاسب في القاهرة')); const n = taught.length; taughtFacts = []; for (let i = 0; i < 6; i++) await say(`plain ${i}`); await sleep(200); assert.equal(taught.length, n); await say('plain 7'); await until('plain talk read', async () => taught.length === n + 1); assert.ok(taught.at(-1)!.includes('plain 0') && !taught.at(-1)!.includes('ANSWER'))
+  taughtRules = [{ rule: 'استخدم لازم بدل يجب', keys: '', quote: '', edits: [1, 2] }]; const t = await say('editwork'), cut = async (text: string) => api('POST', `/tasks/${t}/part`, { id: id(), from: 0, old: (await msg(t)).result, text }); await cut('يجب الحضور'); await sleep(150); assert.equal(taught.length, n + 1); await cut('لازم الحضور')
+  const r = await until('a rule from changes', async () => (await api('GET', '/rules')).rules[0]); assert.equal(r.text, 'استخدم لازم بدل يجب'); assert.ok(taught.at(-1)!.includes('before: يجب الحضور\nafter: لازم الحضور')); const after = await say('hello rule'); assert.deepEqual((await msg(after)).notes.used, ['استخدم لازم بدل يجب']); assert.equal((await api('GET', '/rules')).rules[0].times, 1)
+  taughtRules = [{ rule: 'اكتب التاريخ الأول', keys: '', quote: 'plain 1' }]; assert.equal((await api('POST', '/learn/past', {})).learned, 1); assert.ok(taught.at(-1)!.includes('plain 1')); taughtRules = []
+  await api('POST', '/learn', { on: false }); await refused(api('POST', '/learn/past', {}), 409); await say('hello off'); assert.ok(!String(llm.at(-1)![0].content).includes('محاسب في القاهرة')); assert.equal((await api('GET', '/rules')).edits, 0); await api('POST', '/learn', { on: true }); await api('DELETE', '/rules'); await api('DELETE', '/memories'); taughtRules = []; await api('DELETE', `/chats/${c}`)
+  crew.length = 0; const u = id(), uc = id(); await api('POST', `/chats/${uc}`, { id: u, text: 'ultrawork', typed: true, ultra: true }); await wait(u, 'done'); const um = (await api('GET', `/chats/${uc}`)).messages[0]
+  assert.equal(um.result, 'FINAL true true 2450'); assert.equal(crew.filter(z => z === 'gather').length, 2); assert.equal(crew.filter(z => z === 'write').length, 2); assert.ok(crew.includes('review')); assert.ok(um.notes.ultra.length); assert.deepEqual(um.steps.map((z: any) => z.name), ['ask_team']); await api('DELETE', `/chats/${uc}`)
+  ok('it learns who they are and what they change, says so, and checks figures against what was found')
 }
 {
   // One part of a result changes, the rest stays letter for letter, and the old text comes back.

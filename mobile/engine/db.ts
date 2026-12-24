@@ -137,6 +137,14 @@ create table post (id text primary key, title text not null, body text not null,
 create index post_at on post (done, at);
 pragma user_version = 14;`
 
+// What a reply took into account and what was learned from it, the words a known fact came from, and the person's own changes to what was written for them.
+const V15 = `
+alter table run add column notes text;
+alter table task add column ultra integer not null default 0;
+alter table memory add column said text not null default '';
+create table edit (id text primary key, was text not null, now text not null, wish text not null default '', at integer not null);
+pragma user_version = 15;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
@@ -154,6 +162,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 12) await raw.exec(`begin; ${V12} commit;`)
   if (user_version < 13) await raw.exec(`begin; ${V13} commit;`)
   if (user_version < 14) await raw.exec(`begin; ${V14} commit;`)
+  if (user_version < 15) await raw.exec(`begin; ${V15} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

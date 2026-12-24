@@ -3,7 +3,7 @@ import { ApiError, bytes, hex, NetworkError, text, type Platform, type Wire } fr
 // Gmail over IMAP and SMTP with an app password. No Google project, no server in between.
 export type Account = { user: string; pass: string }
 const CP1256 = '€پ‚ƒ„…†‡ˆ‰ٹ‹Œچژڈگ‘’“”•–—ک™ڑ›œ‌‍ں ،¢£¤¥¦§¨©ھ«¬­®¯°±²³´µ¶·¸¹؛»¼½¾؟ہءآأؤإئابةتثجحخدذرزسشصض×طظعغـفقكàلâمنهوçèéêëىيîïًٌٍَôُِ÷ّùْûü‎‏ے'
-const latin = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return s }
+export const latin = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return s }
 export const b64 = (b: Uint8Array) => btoa(latin(b))
 export const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/[^A-Za-z0-9+/]/g, '')), c => c.charCodeAt(0))
 // shortcut: other old charsets come out as Latin letters, add a table when someone meets one.
@@ -12,7 +12,7 @@ const quoted = (s: string) => Uint8Array.from(s.replace(/=\r?\n/g, '').replace(/
 export const words = (s: string) => s.replace(/\?=\s+=\?/g, '?==?').replace(/=\?([^?*]+)(?:\*[^?]*)?\?([bq])\?([^?]*)\?=/gi, (_, cs, k, v) => { try { return decode(k.toLowerCase() === 'b' ? unb64(v) : quoted(v.replace(/_/g, ' ')), cs) } catch { return v } })
 
 type Headers = Record<string, string>
-const headers = (s: string): Headers => Object.fromEntries(s.replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/).flatMap(l => { const i = l.indexOf(':'); return i > 0 ? [[l.slice(0, i).toLowerCase(), l.slice(i + 1).trim()]] : [] }))
+export const headers = (s: string): Headers => Object.fromEntries(s.replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/).flatMap(l => { const i = l.indexOf(':'); return i > 0 ? [[l.slice(0, i).toLowerCase(), l.slice(i + 1).trim()]] : [] }))
 /** `raw` holds one byte per character. */
 export function readMime(raw: string, depth = 0): { head: Headers; body: string; files: string[] } {
   const cut = raw.search(/\r?\n\r?\n/), head = headers(cut < 0 ? raw : raw.slice(0, cut)), rest = cut < 0 ? '' : raw.slice(cut).replace(/^\r?\n\r?\n/, '')
@@ -45,8 +45,8 @@ async function withWire<T>(p: Platform, host: 'imap.gmail.com' | 'smtp.gmail.com
   try { return await fn(new Line(w)) } finally { await w.close().catch(() => {}) }
 }
 type Reply = { line: string; data: Uint8Array[] }
-type Imap = (...parts: (string | Uint8Array)[]) => Promise<Reply[]>
-const q = (s: string) => `"${s.replace(/[\r\n]/g, '').replace(/(["\\])/g, '\\$1')}"`
+export type Imap = (...parts: (string | Uint8Array)[]) => Promise<Reply[]>
+export const quote = (s: string) => `"${s.replace(/[\r\n]/g, '').replace(/(["\\])/g, '\\$1')}"`
 export const imap = <T>(p: Platform, a: Account, fn: (cmd: Imap) => Promise<T>) => withWire(p, 'imap.gmail.com', 993, async l => {
   let n = 0
   await l.line()
@@ -67,7 +67,7 @@ export const imap = <T>(p: Platform, a: Account, fn: (cmd: Imap) => Promise<T>) 
       out.push(r)
     }
   }
-  await cmd(`LOGIN ${q(a.user)} ${q(a.pass)}`)
+  await cmd(`LOGIN ${quote(a.user)} ${quote(a.pass)}`)
   return fn(cmd)
 })
 const headLine = (h: Headers) => `من: ${words(h.from ?? '')} | ${words(h.subject ?? '(من غير عنوان)')} | ${h.date ?? ''}`

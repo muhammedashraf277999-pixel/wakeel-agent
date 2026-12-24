@@ -6,7 +6,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/ملف|فايل|مستند|عقد|ترجم|pdf|word|excel|وورد|[اإ]كسيل|[اإ]كسل|csv|شيت|بيانات|رسم بياني|حلل|دمج|قسم|صفح|قايمة|قائمة|file|document|translate|sheet|table|chart|merge|split|data|convert/i, ['list_files', 'search_files', 'translate_file', 'analyze_table', 'pdf_tools', 'write_file']],
   [/كود|برمج|برنامج|تطبيق|موقع|سكريبت|دالة|خطأ|لعبة|html|css|code|program|app\b|script|function|bug|error|game|website|python|java|sql/i, ['write_project', 'run_code', 'write_file']],
   [/فولدر|مجلد|لوج|folder|\blogs?\b/i, ['folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_save', 'folder_delete', 'analyze_log', 'write_file']],
-  [/[اإ]يميل|بريد|رسال|جيميل|رد على|ابعت|mail|inbox|reply|send/i, ['search_email', 'read_email', 'draft_email', 'send_email']],
+  [/[اإ]يميل|بريد|رسال|رساي|جيميل|رد على|ابعت|mail|inbox|reply|send/i, ['search_email', 'read_email', 'draft_email', 'send_email', 'mail_overview', 'sort_email', 'delete_email', 'undo_email']],
   [/اتعلم|علمني|كورس|درس|دروس|[اإ]شرح|ذاكر|مذاكرة|امتحان|اختبار|كروت|مادة|learn|course|lesson|study|exam|quiz|cards|teach/i, ['make_cards', 'set_lessons', 'make_quiz']],
   [/صور|ارسم|رسم|رسمة|لوجو|شعار|بوستر|تصميم|صمم|غلاف|[اإ]علان|بوست|بانر|كارت|عرض|شرائح|picture|image|photo|draw|logo|poster|design|banner|cover|slide|presentation|powerpoint/i, ['make_image', 'make_design', 'make_chart', 'draw_shape']],
   [/مثلث|مربع|مستطيل|مخمس|سداسي|مسدس|مثمن|دايرة|دائرة|هندسي|هندسة|polygon|hexagon|triangle|circle|geometr/i, ['draw_shape', 'make_image']],

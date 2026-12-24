@@ -17,6 +17,7 @@ export async function loadLang() {
   if (v === 'light' || v === 'dark') { theme = v; subs.forEach(f => f()) }
   if ((await getSecret('lang')) === 'en') { lang = 'en'; subs.forEach(f => f()) } }
 
+export const day = (at: number) => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(at))
 export const when = (iso: number | null) => iso
   ? new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)) : ''
 export const statusText = (s: string) => ({

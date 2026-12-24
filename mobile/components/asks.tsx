@@ -26,6 +26,19 @@ function PlanCard({ plan, busy, onStart, onSkip }: { plan: Plan; busy: '' | 'sta
     <Button kind="soft" title={t('ابدأ على طول من غير ردود', 'Start now without answers')} busy={busy === 'skip'} disabled={!!busy} onPress={onSkip} />
   </Card>
 }
+const foldersIn = (s: string | null): string[] | null => { try { const l = JSON.parse(s ?? '').folders; return Array.isArray(l) && l.length ? l.map(f => String(f.name)) : null } catch { return null } }
+/** The folders the agent proposes for the mail. The person renames them or empties a name to leave one out. */
+function FolderCard({ title, folders, busy, onYes, onNo }: { title: string; folders: string[]; busy: '' | 'yes' | 'no' | 'other'; onYes: (names: string[]) => void; onNo: () => void }) {
+  const c = useColors(), [names, setNames] = useState(folders)
+  return <Card style={{ borderColor: c.accent, borderWidth: 1.5, gap: 12 }}>
+    <Row><Icon name="mail" color={c.accent} /><T w={700} style={{ flex: 1 }}>{t('الفولدرات المقترحة', 'Proposed folders')}</T></Row>
+    <T selectable>{title}</T>
+    <T dim>{t('غيّر أي اسم، أو امسحه لو مش عايز الفولدر ده.', 'Change any name, or clear it to leave that folder out.')}</T>
+    {names.map((n, i) => <Field key={i} label={folders[i]} value={n} maxLength={40} onChangeText={v => setNames(l => l.map((x, k) => (k === i ? v : x)))} />)}
+    <Row><Button style={{ flex: 1 }} icon="checkmark" title={t('رتبهم', 'Sort them')} busy={busy === 'yes'} disabled={!!busy || !names.some(n => n.trim())} onPress={() => onYes(names)} />
+      <Button style={{ flex: 1 }} kind="bad" title={t('ارفض', 'Refuse')} busy={busy === 'no'} disabled={!!busy} onPress={onNo} /></Row>
+  </Card>
+}
 const planOf = (s: string | null): Plan | null => { try { const p = JSON.parse(s ?? ''); return Array.isArray(p.steps) && Array.isArray(p.questions) ? p : null } catch { return null } }
 
 /** What the agent is waiting for: a question to answer, or a step to allow. */
@@ -42,7 +55,8 @@ export function Asks({ steps, onDone }: { steps: Step[]; onDone: () => Promise<u
     <Field label={t('ردك', 'Your answer')} multiline maxLength={4000} value={reply} onChangeText={setReply} />
     <Row><Button style={{ flex: 1 }} title={t('ابعت الرد', 'Send answer')} busy={busy === s.id} disabled={!!busy || !reply.trim()} onPress={() => act(s.id, `/steps/${s.id}/answer`, { text: reply.trim() })} />
       <Button style={{ flex: 1 }} kind="soft" title={t('كمّل من غيري', 'Decide for me')} disabled={!!busy} onPress={() => act(`${s.id}s`, `/steps/${s.id}`, { approve: true })} /></Row>
-  </Card> : <Card key={s.id} style={{ borderColor: c.warn, borderWidth: 1.5 }}>
+  </Card> : s.name === 'sort_email' && foldersIn(s.args) ? <FolderCard key={s.id} title={s.title ?? ''} folders={foldersIn(s.args)!} busy={busy === s.id ? 'yes' : busy === `${s.id}n` ? 'no' : busy ? 'other' : ''}
+    onYes={names => act(s.id, `/steps/${s.id}`, { approve: true, names })} onNo={() => act(`${s.id}n`, `/steps/${s.id}`, { approve: false })} /> : <Card key={s.id} style={{ borderColor: c.warn, borderWidth: 1.5 }}>
     <T w={700}>{t('الوكيل عايز يستخدم', 'The agent wants to use')}: {s.title}</T>
     <T dim selectable>{pretty(s.args)}</T>
     <Row><Button style={{ flex: 1 }} title={t('موافق', 'Allow')} busy={busy === s.id} disabled={!!busy} onPress={() => act(s.id, `/steps/${s.id}`, { approve: true })} />

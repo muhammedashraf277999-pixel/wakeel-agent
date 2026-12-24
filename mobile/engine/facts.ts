@@ -7,6 +7,15 @@ import { searchAll, words } from './web'
 
 export const latin = (s: string) => s.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/(\d)[,٬](?=\d{3})/g, '$1')
 export const numbers = (s: string) => [...new Set(latin(s).match(/\d+(?:\.\d+)?/g) ?? [])]
+/** Figures of an answer that nothing it was made from gives, not even rounded or in thousands and millions. Small counts and this year are left out. */
+export function strayNumbers(out: string, from: string, now = new Date()) {
+  const has = numbers(from).map(Number), all = has.flatMap(n => [n, n * 1e3, n * 1e6, n * 1e9]).sort((a, b) => a - b)
+  const near = (n: number) => { let lo = 0, hi = all.length; while (lo < hi) { const m = (lo + hi) >> 1; if (all[m] < n * 0.99) lo = m + 1; else hi = m } return lo < all.length && all[lo] <= n * 1.01 }
+  const year = (n: number) => n >= 1900 && n <= 2100, exact = new Set(has)
+  return numbers(out.replace(/https?:\/\/\S+/g, ' ').replace(/```[\s\S]*?```/g, ' ')).filter(s => { const n = +s; return year(n) ? n !== now.getFullYear() && !exact.has(n) : (n >= 100 || s.includes('.')) && ![1, 1e3, 1e6, 1e9].some(k => near(n * k)) }).slice(0, 8)
+}
+/** Links of an answer that came from no tool and not from the person. */
+export const strayLinks = (out: string, from: string) => [...new Set(out.match(/https?:\/\/[^\s)\]>"،]+/g) ?? [])].map(u => u.replace(/[.,;:!?]+$/, '')).filter(u => /^https?:\/\/[^/]+\/./.test(u) && !from.includes(u.replace(/\/$/, ''))).slice(0, 5)
 /** The passage of a text that says the same as the claim: most of its words and every number of it. */
 export function says(claim: string, text: string) {
   const want = [...new Set(words(claim).filter(w => !/^\d+$/.test(w)))], nums = numbers(claim), lines = latin(text).split(/(?<=[.!؟?])\s+|\n+/).map(l => l.trim()).filter(Boolean)

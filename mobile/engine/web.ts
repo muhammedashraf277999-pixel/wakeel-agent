@@ -6,7 +6,7 @@ import { getJson, type Provider } from './net'
 import { NetworkError, text, type Platform, type Res } from './platform'
 
 /** Names this app, and the browser engine it is built on, so sites answer with a normal page. */
-export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/4.6 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
+export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/4.7 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
 /** The words of a page in the letters it was written in: older Arabic sites are not in UTF-8. */
 export const textOf = (r: Pick<Res, 'body' | 'headers'>) => { const set = r.headers['content-type']?.match(/charset=["']?([\w-]+)/i)?.[1] ?? decode(r.body.subarray(0, 3000), '8859-1').match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1] ?? ''; return /1256|1252|8859-1/.test(set) ? decode(r.body, set.toLowerCase()) : text(r.body) }
 /** One more try when a site is busy or the line drops for a moment. A refusal is an answer and stays one. */
