@@ -394,7 +394,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     const paceKey = t.digest ? 'digest' : `${t.chat_id ? 'chat' : 'task'}|${kind}`, first = steps.length === 0 && !run.tries, w = newWork(got.spent || usualOf(got.paces, paceKey)); x.work.set(taskId, w)
     const ctx: RunCtx = { p, db, chatId: t.chat_id, shut: new Map(), tick: (label, done, total, o) => tick(w, label, done, total, o),
       ...(p.runPage && got.providers.length ? { film: async (a: Row) => {
-        const o = wish.parse(Object.fromEntries(Object.entries({ ...a, about: String(a.about ?? '').slice(0, 4000) }).filter(([k]) => k in wish.shape))), id = uid(), f = await writeFilm(m => ctx.ask('deep', m), o, '', ctx.seen.join('\n').match(/https?:\/\/[^\s)>\]"]+/g)?.filter((u, i, l) => l.indexOf(u) === i && o.about.includes(u)) ?? [], uid)
+        const o = wish.parse(Object.fromEntries(Object.entries({ ...a, about: String(a.about ?? '').slice(0, 4000) }).filter(([k]) => k in wish.shape))), id = uid(), f = await writeFilm(m => ctx.ask('deep', m), o, '', ctx.seen.join('\n').match(/https?:\/\/[^\s)>\]"]+/g)?.filter((u, i, l) => l.indexOf(u) === i && o.about.includes(u)) ?? [], uid, sharp)
         const s = await studio(db, got.providers); if (!s.stock.pixabay && !s.stock.pexels) for (const z of f.scenes) if (z.kind === 'real') z.kind = s.images.cf ? 'photo' : 'drawn' // no key yet: the film still comes out
         await saveFilm(db, id, f); return told(f, await makeFilm({ ...s, runId: run.id, tick: (label, done, total) => tick(w, label, done, total, {}) }, id, f, alive))
       } } : {}),
@@ -714,6 +714,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   const filmOf = async (q: Q, id: string) => film.parse(JSON.parse(found(await q.one('select body from film where id = ?', id)).body))
   const sceneOf = (f: Film, id: string) => { const s = f.scenes.find(z => z.id === id); if (!s) throw new ApiError(404, 'المشهد غير موجود'); return s }
   const saveFilm = (q: Q, id: string, f: Film) => q.run('insert into film (id, title, body, created_at, updated_at) values (?,?,?,?,?) on conflict (id) do update set title = excluded.title, body = excluded.body, updated_at = excluded.updated_at', id, f.title, JSON.stringify(f), Date.now(), Date.now())
+  /** A computer makes the sharper picture in about the time a phone needs for the smaller one. */
+  const sharp = p.memory ? 1080 : 720
   const spoken = async (q: Q): Promise<SayAs> => JSON.parse(await setting(q, 'say_as') ?? '{}')
   const stockKeys = async (q: Q) => ({ pixabay: await setting(q, 'pixabay'), pexels: await setting(q, 'pexels') })
   const studio = async (q: Q, providers: Provider[]): Promise<Studio> => ({ p, db: q as Db, providers, uid, runId: null, say: await spoken(q), logo: (await brandOn(q))?.logo || undefined, stock: await stockKeys(q), images: { cf: JSON.parse(await setting(q, 'cloudflare') ?? 'null'), agreed: !!await setting(q, 'image_public') } })
@@ -856,7 +858,9 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         for (const f of await x.db.all('select name, mime, data from file where run_id = ? order by id', r.id)) {
           const go = (method: string, field: string) => tg(l.token, method, form(`w${hex(p.random(12))}`, { chat_id: l.chat }, { field, name: f.name, data: f.data }), 60_000)
           // A picture is seen in the chat at once. One that Telegram will not show goes as a file.
-          if (/^image\/(png|jpeg)$/.test(f.mime)) await go('sendPhoto', 'photo').catch(e => { if (e instanceof NetworkError) throw e; return go('sendDocument', 'document') }); else await go('sendDocument', 'document')
+          if (f.data.length > 49_000_000) await say(l.token, l.chat, `${f.name} أكبر من اللي تيليجرام بيسمح بيه للبوتات (50 ميجا). هتلاقيه في ملفاتك جوه البرنامج.`)
+          else if (f.mime === 'video/mp4') await go('sendVideo', 'video').catch(e => { if (e instanceof NetworkError) throw e; return go('sendDocument', 'document') })
+          else if (/^image\/(png|jpeg)$/.test(f.mime)) await go('sendPhoto', 'photo').catch(e => { if (e instanceof NetworkError) throw e; return go('sendDocument', 'document') }); else await go('sendDocument', 'document')
         }
       }
       await x.db.run('update run set sent = 1 where id = ?', r.id)
@@ -1316,12 +1320,12 @@ if (!await setting(q, 'learn_off') && safeRule(b.why)) await saveRule(q, b.memor
     ['POST', /^\/films\/write$/, on(z.object({ id: id36, wish }).strict(), async (b, _m, { db }) => {
       const ask = await asking(db, 'deep'), w = b.wish; let notes = '', from: string[] = []
       if (w.search && !w.mine) { const r = await readWide(p, [w.about.slice(0, 300)], await setting(db, 'tavily') ?? undefined, await keysOf(db) as Parameters<typeof readWide>[3], 8, 25_000).catch(() => null); if (r) { from = r.pages.filter(z => z.body).map(z => z.url).filter(u => trust(u) > 0).sort((a, b) => trust(b) - trust(a)).slice(0, 6); notes = wideText(r, [w.about.slice(0, 300)], 9000) } }
-      await saveFilm(db, b.id, await writeFilm(ask, w, notes, from, uid)); await audit(db, 'film_written')
+      await saveFilm(db, b.id, await writeFilm(ask, w, notes, from, uid, sharp)); await audit(db, 'film_written')
     })],
     ['POST', new RegExp(`^/films/${ID}/make$`), on(z.object({ task: id36 }).strict(), (b, m, { db }) => db.tx(async q => {
       const f = await filmOf(q, m[1]), busy = await q.one("select id from task where film = ? and status not in ('done','failed','cancelled')", m[1]); if (busy) return { task: busy.id }
       await firstAgent(q); const r = await createTask(q, { id: b.task, title: `فيديو: ${f.title}`.slice(0, 200), prompt: `اعمل فيديو "${f.title}" من الاستوديو`, telegram: false }); await q.run('update task set film = ? where id = ?', m[1], b.task)
-      await q.run("delete from film_part where kind in ('media','shot') and film_id in (select id from film where updated_at < ?)", Date.now() - 30 * 86_400_000) // large, and made again when needed
+      await q.run("delete from film_part where (kind = 'media' or kind like 'shot%') and film_id in (select id from film where updated_at < ?)", Date.now() - 30 * 86_400_000) // large, and made again when needed
       return { task: r.id }
     }))],
     ['POST', new RegExp(`^/films/${ID}/still$`), on(z.object({ scene: id36 }).strict(), async (b, m, { db }) => { const f = await filmOf(db, m[1]); return { data: await peek(await studio(db, await keysOf(db)), m[1], f, sceneOf(f, b.scene)) } })],
@@ -1330,7 +1334,7 @@ if (!await setting(q, 'learn_off') && safeRule(b.why)) await saveRule(q, b.memor
       if (!b.data) return void await db.run("delete from film_part where film_id = ? and scene = ? and kind = 'own'", m[1], b.scene)
       const d = await soundOf(p, b.data).catch(() => { throw new ApiError(400, 'الجهاز معرفش يقرا التسجيل ده') }); if (!d) throw new ApiError(400, 'التسجيل مفيهوش صوت مسموع'); await keep(db, m[1], b.scene, 'own', 'own', {}, d)
     })],
-    ['POST', /^\/films\/stock$/, on(z.object({ query: z.string().trim().min(2).max(200), shape: z.enum(SHAPES) }).strict(), async (b, _m, { db }) => Promise.all((await stock(p, await stockKeys(db), b.query, b.shape)).slice(0, 12).map(async ({ image, ...s }) => {
+    ['POST', /^\/films\/stock$/, on(z.object({ query: z.string().trim().min(2).max(200), shape: z.enum(SHAPES), size: z.union([z.literal(720), z.literal(1080)]).default(720) }).strict(), async (b, _m, { db }) => Promise.all((await stock(p, await stockKeys(db), b.query, b.shape, b.size)).slice(0, 12).map(async ({ image, ...s }) => {
       // Small pictures, fetched here so the screen itself never goes to the network.
       return { ...s, image: siteOf(image) ? await p.fetch(image, { timeout: 15_000, max: 300_000 }).then(r => (r.status === 200 ? r.body : null), () => null) : null }
     })))],

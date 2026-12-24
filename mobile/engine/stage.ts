@@ -131,6 +131,51 @@ function person(g,o,t,i,mouth,x,face){
   g.restore();
 }
 
+// Where each picture of a clip lies in its file, for reading them in order. Anything unusual (turned, cut into pieces, another codec) gives null, and the clip is then read by jumping.
+function isom(u){
+  const v=new DataView(u.buffer,u.byteOffset,u.byteLength),kids=(a,b)=>{const o=[];while(a+8<=b){let n=v.getUint32(a),h=8;const t=String.fromCharCode(u[a+4],u[a+5],u[a+6],u[a+7]);if(n===1){n=Number(v.getBigUint64(a+8));h=16}else if(!n)n=b-a;if(n<h||a+n>b)break;o.push({t,a:a+h,b:a+n});a+=n}return o},in1=(p,...l)=>l.reduce((q,t)=>q&&kids(q.a,q.b).find(z=>z.t===t),p);
+  const moov=in1({a:0,b:u.length},'moov');if(!moov)return null;
+  for(const tr of kids(moov.a,moov.b).filter(z=>z.t==='trak')){
+    const md=in1(tr,'mdia'),hd=in1(md,'hdlr');if(!hd||v.getUint32(hd.a+8)!==0x76696465)continue;
+    const tk=in1(tr,'tkhd'),mx=tk.a+(u[tk.a]?52:40);if(v.getInt32(mx)!==65536||v.getInt32(mx+4)||v.getInt32(mx+12)||v.getInt32(mx+16)!==65536)return null;
+    const mh=in1(md,'mdhd'),scale=v.getUint32(mh.a+(u[mh.a]?20:12)),st=in1(md,'minf','stbl'),e=in1(st,'stsd').a+8,name=String.fromCharCode(u[e+4],u[e+5],u[e+6],u[e+7]);if(name!=='avc1')return null;
+    const cc=kids(e+86,e+v.getUint32(e)).find(z=>z.t==='avcC'),desc=u.slice(cc.a,cc.b),el=in1(tr,'edts','elst');let shift=0;
+    if(el){const w=u[el.a]?20:12,l=[];for(let i=0;i<v.getUint32(el.a+4);i++){const m=u[el.a]?Number(v.getBigInt64(el.a+8+i*w+8)):v.getInt32(el.a+8+i*w+4);if(m>=0)l.push(m)}if(l.length>1)return null;shift=l[0]||0}
+    const runs=(n,k)=>{const b=in1(st,n);if(!b)return null;const o=[];for(let i=0,c=v.getUint32(b.a+4);i<c;i++)o.push(Array.from({length:k},(_,j)=>v.getInt32(b.a+8+(i*k+j)*4)));return o};
+    const sz=in1(st,'stsz'),same=v.getUint32(sz.a+4),n=v.getUint32(sz.a+8),size=i=>same||v.getUint32(sz.a+12+i*4),key=runs('stss',1),keys=key&&new Set(key.map(k=>k[0]-1)),far=in1(st,'co64'),off=far?Array.from({length:v.getUint32(far.a+4)},(_,i)=>Number(v.getBigUint64(far.a+8+i*8))):runs('stco',1).map(z=>z[0]>>>0),sc=runs('stsc',3);
+    const list=[];for(let c=0,s=0,i=0;c<off.length&&i<n;c++){while(sc[s+1]&&sc[s+1][0]<=c+1)s++;let a=off[c];for(let k=0;k<sc[s][1]&&i<n;k++,i++){const z=size(i);list.push({a,z,ts:0,key:!keys||keys.has(i)});a+=z}}
+    let t=0,i=0;for(const [c,d] of runs('stts',2))for(let k=0;k<c&&i<n;k++){list[i++].ts=t;t+=d}i=0;for(const [c,d] of runs('ctts',2)||[])for(let k=0;k<c&&i<n;k++)list[i++].ts+=d;
+    for(const q of list)q.ts=Math.round((q.ts-shift)/scale*1e6);return {codec:'avc1.'+[1,2,3].map(j=>desc[j].toString(16).padStart(2,'0')).join(''),desc,len:t/scale,list}
+  }return null;
+}
+function webm(u){
+  let a=0,scale=1e6,base=0,num=0,tr=null,codec='';const list=[],vint=keep=>{const f=u[a];let n=1;while(n<9&&!(f&(256>>n)))n++;if(n>8)throw 0;let x=keep?f:f&(255>>n);let all=x===(255>>n);for(let i=1;i<n;i++){x=x*256+u[a+i];all=all&&u[a+i]===255}a+=n;return keep||!all?x:-1},int=n=>{let x=0;for(let i=0;i<n;i++)x=x*256+u[a+i];return x};
+  // Containers are stepped into and their ends ignored, so a file without lengths reads the same.
+  const deep=new Set([0x18538067,0x1549A966,0x1654AE6B,0xAE,0x1F43B675,0xA0]);
+  while(a<u.length-2){const id=vint(true),n=vint(false);if(deep.has(id)){if(id===0xAE)tr={};continue}if(n<0)return null;
+    if(id===0x2AD7B1)scale=int(n);else if(id===0xE7)base=int(n);else if(tr&&id===0xD7)tr.n=int(n);else if(tr&&id===0x83)tr.v=int(n)===1;else if(tr&&id===0x86)tr.c=String.fromCharCode(...u.subarray(a,a+n));
+    else if(id===0xFB&&list.length)list[list.length-1].key=false;
+    else if(id===0xA3||id===0xA1){if(!codec){if(!tr||!tr.v)return null;num=tr.n;codec={V_VP8:'vp8',V_VP9:'vp09.00.40.08',V_AV1:'av01.0.08M.08'}[tr.c];if(!codec)return null}const from=a,k=vint(false),d=(u[a]<<8|u[a+1])<<16>>16,fl=u[a+2];a+=3;if(k===num){if(fl&6)return null;list.push({a,z:from+n-a,ts:Math.round((base+d)*scale/1000),key:id===0xA1||!!(fl&128)})}a=from}
+    a+=n}
+  if(!list.length)return null;const end=Math.max(...list.map(q=>q.ts));return {codec,desc:null,len:(end+end/Math.max(1,list.length-1))/1e6,list};
+}
+async function reel(u){
+  if(typeof VideoDecoder==='undefined')return null;let T=null;try{T=u[0]===0x1a?webm(u):isom(u)}catch{}if(!T||!T.list.length||!T.list[0].key||T.list.some(q=>q.a+q.z>u.length))return null;
+  const cfg={codec:T.codec,...(T.desc?{description:T.desc}:{})};try{if(!(await VideoDecoder.isConfigSupported(cfg)).supported)return null}catch{return null}
+  let dec=null,next=0,out=[],cur=null,want=-1,bad=null,ended=false,draining=false,wake=()=>{};
+  const close=()=>{if(dec&&dec.state!=='closed')dec.close();dec=null;for(const f of out)f.close();out=[];if(cur)cur.close();cur=null};
+  const start=us=>{close();bad=null;ended=draining=false;next=0;T.list.forEach((q,i)=>{if(q.key&&q.ts<=us)next=i});const me=dec=new VideoDecoder({output:f=>{if(me!==dec)return f.close();if(f.timestamp<=want){if(cur)cur.close();cur=f}else out.push(f);wake()},error:e=>{if(me===dec)bad=e;wake()}});dec.configure(cfg)};
+  return {len:T.len,close,async at(sec){
+    const us=Math.round(sec*1e6)+500,back=us<want;want=us;if(!dec||back)start(us);
+    while(out.length&&out[0].timestamp<=us){if(cur)cur.close();cur=out.shift()}
+    for(let late=performance.now()+8000;!out.length&&!ended;){
+      if(bad)throw bad;if(performance.now()>late)throw new Error('slow clip');
+      while(next<T.list.length&&dec.decodeQueueSize<6){const q=T.list[next++];dec.decode(new EncodedVideoChunk({type:q.key?'key':'delta',timestamp:q.ts,data:u.subarray(q.a,q.a+q.z)}))}
+      if(next>=T.list.length&&!draining){draining=true;const me=dec;dec.flush().then(()=>{if(me===dec)ended=true;wake()},()=>{})}
+      await new Promise(r=>{const e=setTimeout(r,100);wake=()=>{clearTimeout(e);r()};if(dec)dec.ondequeue=wake})}
+    if(bad||!(cur||out[0]))throw bad||new Error('clip');return cur||out[0]}};
+}
+
 async function stage(){
   const {W,H,fps}=D,N=D.frames,ratio=W/H,c=canvas(W,H),g=c.getContext('2d',{alpha:false}),dur=N/fps,U=Math.min(W,H)/1080;
   const drawn=D.kind==='drawn',crowd=D.people.length,tall=ratio<1,size=drawn&&crowd?Math.max(...D.people.map(o=>o.look.age==='kid'?.72:1)):1,base={wide:tall?860:760,medium:tall?640:470,close:tall?430:285}[D.angle]*(D.angle==='wide'?1:size)*(crowd>1&&D.angle!=='wide'?1.18:1),need=crowd>1?(D.angle==='close'?300:360)*(crowd-1)+(ratio<1?120:200):0;
@@ -144,7 +189,9 @@ async function stage(){
     q.setTransform(s,0,0,s,-x0*s,-y0*s);G2=q;PLACE[D.place][i](paint(q,D.light));let out=L1;const soft=(D.angle==='close'?5:D.angle==='medium'?2.4:0)*(i?1:1.5)*(W>H?H:W)/720;if(soft){out=canvas(L1.width,L1.height);const b=out.getContext('2d');b.filter='blur('+soft+'px)';b.drawImage(L1,0,0)}layers.push({c:out,d,s,x0,y0})}
   let pic=null,video=null;
   if(D.kind==='photo'){pic=await createImageBitmap(new Blob([bin(D.media)]))}
-  if(D.kind==='clip'){video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';video.src=URL.createObjectURL(new Blob([bin(D.media)],{type:D.mime||'video/mp4'}));await new Promise((ok,no)=>{video.onloadeddata=ok;video.onerror=()=>no(new Error('clip'));setTimeout(()=>no(new Error('clip')),20000)})}
+  // In order when the file allows it. Jumping to every picture takes about ten times as long.
+  let fast=null;const show=async()=>{video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';video.src=URL.createObjectURL(new Blob([bin(D.media)],{type:D.mime||'video/mp4'}));await new Promise((ok,no)=>{video.onloadeddata=ok;video.onerror=()=>no(new Error('clip'));setTimeout(()=>no(new Error('clip')),20000)})};if(D.kind==='clip'){const u=bin(D.media);fast=await reel(u);if(!fast)await show()}
+  if(!drawn)g.imageSmoothingQuality='high';
   const before=D.before?await createImageBitmap(new Blob([bin(D.before)])):null;
   const logo=D.logo?await createImageBitmap(new Blob([bin(D.logo)])):null;
   const grain=canvas(256,256),gg=grain.getContext('2d'),gd=gg.createImageData(256,256);for(let i=0;i<gd.data.length;i+=4){const v=rnd(i)*255;gd.data[i]=gd.data[i+1]=gd.data[i+2]=v;gd.data[i+3]=10}gg.putImageData(gd,0,0);
@@ -166,7 +213,8 @@ async function stage(){
       if(D.light!=='night'){const s=g.createLinearGradient(W,0,W*.35,H);s.addColorStop(0,D.light==='sunset'?'rgba(255,190,110,.30)':'rgba(255,255,240,.16)');s.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=s;g.fillRect(0,0,W,H)}
     }else{const e=ease(k),z={still:1.02,in:lerp(1.02,1.16,e),out:lerp(1.16,1.02,e),right:1.12,left:1.12}[D.move]*({wide:1,medium:1.12,close:1.32}[D.angle]),px={right:lerp(-.4,.4,e),left:lerp(.4,-.4,e)}[D.move]||0;
       if(pic)cover(pic,pic.width,pic.height,z,px,-.06);
-      else{const len=video.duration||1,at=(D.from+t)%Math.max(.1,len-.05);if(Math.abs(video.currentTime-at)>.001)await new Promise(ok=>{const e=setTimeout(ok,1500);video.onseeked=()=>{clearTimeout(e);ok()};video.currentTime=at});cover(video,video.videoWidth,video.videoHeight,z,px,0)}}
+      else{const spot=len=>(D.from+t)%Math.max(.1,len-.05);if(fast)try{const p=await fast.at(spot(fast.len));cover(p,p.displayWidth,p.displayHeight,z,px,0)}catch{fast.close();fast=null;await show()}
+        if(!fast){const at=spot(video.duration||1);if(Math.abs(video.currentTime-at)>.001)await new Promise(ok=>{const e=setTimeout(ok,1500);video.onseeked=()=>{clearTimeout(e);ok()};video.currentTime=at});cover(video,video.videoWidth,video.videoHeight,z,px,0)}}}
     // Colour of the whole picture.
     const wash=(op,a,col)=>{g.globalCompositeOperation=op;g.globalAlpha=a;g.fillStyle=col;g.fillRect(0,0,W,H);g.globalAlpha=1;g.globalCompositeOperation='source-over'};
     if(!drawn&&D.light==='night')wash('multiply',.5,'#31407E');if(!drawn&&D.light==='sunset')wash('soft-light',.5,'#FF8A3C');
@@ -197,21 +245,22 @@ async function stage(){
 }
 /** Pictures only, to look at a scene before making it. */
 async function still(at){const s=await stage();const out=[];for(const f of at){await s.frame(Math.max(0,Math.min(D.frames-1,f)));out.push(s.c.toDataURL('image/jpeg',.86).split(',')[1])}return JSON.stringify(out)}
-/** Every frame, encoded: lengths, which ones are key frames, and the bytes. */
-async function shoot(){
+/** The frames from one on, encoded: lengths, which ones are key frames, and the bytes. It stops after a minute with what it has, so a slow phone takes more turns instead of running out of time. */
+async function shoot(from=0){
+  const begun=performance.now(),turn=new MessageChannel(),breathe=()=>new Promise(r=>{turn.port1.onmessage=r;turn.port2.postMessage(0)}); // not a timer, which slows down while the screen is off
   if(typeof VideoEncoder==='undefined')throw new Error('no encoder');
   const s=await stage(),{W,H,fps,bitrate}=D;let cfg=null;
-  for(const codec of ['avc1.4d0028','avc1.42e01f','avc1.42001f']){for(const more of [{hardwareAcceleration:'prefer-software'},{}]){const q={codec,width:W,height:H,bitrate,framerate:fps,avc:{format:'avc'},...more};try{if((await VideoEncoder.isConfigSupported(q)).supported){cfg=q;break}}catch{}}if(cfg)break}
+  for(const codec of ['avc1.640028','avc1.4d0028','avc1.42e01f','avc1.42001f']){for(const more of [{hardwareAcceleration:'prefer-software'},{}]){const q={codec,width:W,height:H,bitrate,framerate:fps,avc:{format:'avc'},...more};try{if((await VideoEncoder.isConfigSupported(q)).supported){cfg=q;break}}catch{}}if(cfg)break}
   if(!cfg)throw new Error('no encoder');
   const parts=[],size=[],key=[];let desc='',bad=null;
   const enc=new VideoEncoder({output:(x,m)=>{const u=new Uint8Array(x.byteLength);x.copyTo(u);parts.push(u);size.push(u.length);key.push(x.type==='key'?1:0);if(m&&m.decoderConfig&&m.decoderConfig.description)desc=text64(new Uint8Array(ArrayBuffer.isView(m.decoderConfig.description)?m.decoderConfig.description.buffer.slice(m.decoderConfig.description.byteOffset,m.decoderConfig.description.byteOffset+m.decoderConfig.description.byteLength):m.decoderConfig.description))},error:e=>{bad=e}});
   enc.configure(cfg);
-  for(let f=0;f<D.frames;f++){if(bad)throw bad;await s.frame(f);const v=new VideoFrame(s.c,{timestamp:Math.round(f*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(v,{keyFrame:f%(fps*2)===0});v.close();while(enc.encodeQueueSize>4)await new Promise(r=>enc.addEventListener('dequeue',r,{once:true}))}
+  for(let f=from;f<D.frames&&(f===from||performance.now()-begun<60000);f++){if(bad)throw bad;await breathe();await s.frame(f);const v=new VideoFrame(s.c,{timestamp:Math.round(f*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(v,{keyFrame:f===from||f%(fps*2)===0});v.close();while(enc.encodeQueueSize>4)await new Promise(r=>enc.addEventListener('dequeue',r,{once:true}))}
   await enc.flush();enc.close();if(bad)throw bad;
   const all=new Uint8Array(size.reduce((a,b)=>a+b,0));let at=0;for(const p of parts){all.set(p,at);at+=p.length}
   return JSON.stringify({size,key,desc,last:s.c.toDataURL('image/jpeg',.9).split(',')[1],data:text64(all)});
 }
 `
-/** A script for the sealed page: `still` gives pictures of the frames asked for, `shoot` the whole scene. */
+/** A script for the sealed page: `still` gives pictures of the frames asked for, `shoot` the scene itself, as much of it as fits in one turn. */
 export const stageScript = (d: Shot, run: string) => `(async()=>{const D=${JSON.stringify(d).replace(/</g, '\\u003c')};${STAGE};return ${run}})()`
 export const STAGE_PAGE = `<!doctype html><meta charset="utf-8"><meta http-equiv="content-security-policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; media-src blob:; img-src blob: data:">`
