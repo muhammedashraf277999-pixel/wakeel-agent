@@ -17,7 +17,7 @@ import { flat } from './find'
 import { addItems, askFor, brief as goalSoFar, itemsFrom, itemsOf, JUDGE, MOST, next as nextStep, PLANNER, ROUNDS, settle, verdict, type Item, type NewItem, type Project } from './project'
 import { chat, form, getJsonless, isAllowedProvider, findModels, isLoopback, places, tidyAddress, transcribe, type Message, type Provider, type ToolCall } from './net'
 import { ApiError, errorText, hex, LockedError, NetworkError, StoppedByUser, text, unhex, type Platform, type Row } from './platform'
-import { hearGemini, sayGemini, SPOKEN, TERMS } from './voice'
+import { hearGemini, sayGemini, SPOKEN, TERMS, listVoices } from './voice'
 import { hasGemini, isGemini } from './gemini'
 import { mend } from './find'
 import { lastResult, newPart, revise, REWRITER } from './revise'
@@ -1344,8 +1344,9 @@ if (!await setting(q, 'learn_off') && safeRule(b.why)) await saveRule(q, b.memor
     ['POST', /^\/films\/spell$/, on(z.object({ word: z.string().trim().min(1).max(40), sound: z.instanceof(Uint8Array).refine(d => d.length > 0 && d.length <= 10_000_000).optional() }).strict(), async (b, _m, { db }) => {
       const ask = await asking(db, 'fast'); return { ways: await spell(p, await keysOf(db), b.word, b.sound ? { mime: detectMime('a', b.sound)?.replace('video/', 'audio/') ?? 'audio/ogg', data: b.sound } : null, s => ask([{ role: 'user', content: s }])) }
     })],
-    ['POST', /^\/films\/hear$/, on(z.object({ text: z.string().trim().min(1).max(300), by: z.enum(['egypt', 'device']), man: z.boolean() }).strict(), async (b, _m, { db }) => {
-      const d = b.by === 'egypt' ? await sayGemini(p, await keysOf(db) as Parameters<typeof sayGemini>[1], b.text, { man: b.man }) : await p.sayFile?.(b.text, b.man)
+    ['GET', /^\/films\/voices$/, async (_b, _m, { db }) => listVoices(p, await keysOf(db) as Parameters<typeof listVoices>[1])],
+    ['POST', /^\/films\/hear$/, on(z.object({ text: z.string().trim().min(1).max(300), by: z.enum(['egypt', 'device']), man: z.boolean(), voice: z.string().regex(/^[\w-]{1,80}$/).optional() }).strict(), async (b, _m, { db }) => {
+      const d = b.by === 'egypt' ? await sayGemini(p, await keysOf(db) as Parameters<typeof sayGemini>[1], b.text, { man: b.man, voice: b.voice, best: !!b.voice }) : await p.sayFile?.(b.text, b.man)
       if (!d) throw new ApiError(429, b.by === 'egypt' ? 'الصوت المصري مش متاح دلوقتي: حصته المجانية خلصت أو مفيش مفتاح Gemini' : 'مفيش صوت عربي على الجهاز'); return { data: d }
     })],
     ['POST', /^\/films\/say$/, on(z.object({ word: z.string().trim().min(1).max(40), as: z.string().trim().min(1).max(80).nullable() }).strict(), (b, _m, { db }) => db.tx(async q => {

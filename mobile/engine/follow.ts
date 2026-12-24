@@ -1,6 +1,6 @@
 import { collectNews, openStories, type Digest, type Story } from './news'
 import { errorText, NetworkError, text, type Platform } from './platform'
-import { closedSite, pageText, UA, wanted, words, youtubeFeed } from './web'
+import { closedSite, pageText, textOf, UA, wanted, words, youtubeFeed } from './web'
 
 /** One subject of the daily follow-up. Each is gathered and written apart from the others. */
 export type Topic = { id: string; topic: string; /** Whole sites, and single pages that are compared with their last visit. */ sites: string[]; /** Only the chosen addresses, not the rest of the web. */ only?: boolean; seen: string[]; /** The lines each page had last time, as short marks. */ pages?: Record<string, string> }
@@ -25,7 +25,7 @@ export function newLines(body: string, was: string | undefined) {
 export async function visit(p: Platform, url: string, was: string | undefined) {
   const closed = closedSite(url); if (closed) throw new Error('محتاج تسجيل دخول أو بيمنع القراءة الآلية')
   const r = await p.fetch(url, { timeout: 25_000, max: 8_000_000, headers: UA }); if (r.status !== 200) throw new Error(r.status === 403 || r.status === 401 ? 'بيمنع البرامج من القراءة' : `رد بخطأ ${r.status}`)
-  const [title, , ...rest] = pageText(text(r.body), 40_000).split('\n\nروابط:\n')[0].split('\n')
+  const [title, , ...rest] = pageText(textOf(r), 40_000).split('\n\nروابط:\n')[0].split('\n')
   return { title: title || new URL(url).hostname, first: was === undefined, ...newLines(rest.join('\n'), was) }
 }
 /** Everything new on one subject, read and ready to be written up. */

@@ -7,7 +7,7 @@ const latin = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i +
 export const b64 = (b: Uint8Array) => btoa(latin(b))
 const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/[^A-Za-z0-9+/]/g, '')), c => c.charCodeAt(0))
 // shortcut: other old charsets come out as Latin letters, add a table when someone meets one.
-const decode = (b: Uint8Array, charset = 'utf-8') => (/1256/.test(charset) ? Array.from(b, x => (x < 128 ? String.fromCharCode(x) : CP1256[x - 128])).join('') : /8859-1|1252/.test(charset) ? latin(b) : text(b))
+export const decode = (b: Uint8Array, charset = 'utf-8') => (/1256/.test(charset) ? Array.from(b, x => (x < 128 ? String.fromCharCode(x) : CP1256[x - 128])).join('') : /8859-1|1252/.test(charset) ? latin(b) : text(b))
 const quoted = (s: string) => Uint8Array.from(s.replace(/=\r?\n/g, '').replace(/=([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))), c => c.charCodeAt(0) & 255)
 export const words = (s: string) => s.replace(/\?=\s+=\?/g, '?==?').replace(/=\?([^?*]+)(?:\*[^?]*)?\?([bq])\?([^?]*)\?=/gi, (_, cs, k, v) => { try { return decode(k.toLowerCase() === 'b' ? unb64(v) : quoted(v.replace(/_/g, ' ')), cs) } catch { return v } })
 

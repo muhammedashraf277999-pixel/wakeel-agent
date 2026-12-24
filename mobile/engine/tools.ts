@@ -27,7 +27,7 @@ import { deepResearch } from './research'
 import { deskTools, readPages, remember } from './desk'
 import type { Kind } from './route'
 import { cronError } from './cron'
-import { closedSite, feedText, pageText, refusal, searchAll, UA, wasSeen, youtubeFeed } from './web'
+import { calmly, closedSite, drawn, feedText, pageText, refusal, searchAll, textOf, UA, wasSeen, youtubeFeed } from './web'
 import { aboutPast, freshQuery, stampOf } from './fresh'
 import { readWide, wideText } from './wide'
 
@@ -80,7 +80,7 @@ const def = (name: string, description: string, properties: Record<string, objec
 async function readPage(x: RunCtx, url: string) {
   if (!/^https?:\/\//.test(url)) url = `https://${url}`
   if (!wasSeen(url, x.seen)) throw new Error('افتح فقط عناوين ذكرها المستخدم أو ظهرت في نتائج البحث. ابحث عنها أولاً.')
-  const get = (u: string) => x.p.fetch(u.replace(/^http:/, 'https:'), { timeout: 30_000, max: 12_000_000, headers: UA })
+  const get = (u: string) => calmly(x.p, u.replace(/^http:/, 'https:'), { timeout: 30_000, max: 12_000_000 })
   const host = url.match(/^https?:\/\/([^/?#:]+)/i)?.[1].toLowerCase() ?? '', next = 'دوّر على نفس المعلومة بعنوانها بـ web_search وافتح موقع تاني كاتبها، أو كمّل بالملخص اللي في نتايج البحث، وقول إن الصفحة دي ما اتفتحتش.'
   if (x.shut?.has(host)) throw new Error(`${x.shut.get(host)}. ${next}`)
   const closed = closedSite(url), feed = youtubeFeed(url)
@@ -92,8 +92,9 @@ async function readPage(x: RunCtx, url: string) {
   if (/^(video|audio)\//.test(type)) throw new Error('ده فيديو أو تسجيل. استخدم watch_video.')
   if (type.includes('pdf')) return x.p.pdfText(r.body)
   if (!/text|json|xml/.test(type)) throw new Error('نوع الصفحة غير مدعوم')
-  if (!type.includes('html')) return text(r.body)
-  const page = pageText(text(r.body)); return stampOf(page.slice(0, 2000)) ? page : `[تاريخ: مش مكتوب في الصفحة]\n${page}`
+  if (!type.includes('html')) return textOf(r)
+  let page: string; try { page = pageText(textOf(r)) } catch (e) { const s = await drawn(x.p, url.replace(/^http:/, 'https:')); if (!s) throw e; page = s.slice(0, 12_000) }
+  return stampOf(page.slice(0, 2000)) ? page : `[تاريخ: مش مكتوب في الصفحة]\n${page}`
 }
 
 const asks = (a: Args, x: RunCtx) => [str(a, 'query', 400), ...(Array.isArray(a.more) ? a.more : []).filter((q): q is string => typeof q === 'string').map(q => q.slice(0, 400))].map(q => freshQuery(q, x.said))

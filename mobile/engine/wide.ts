@@ -1,8 +1,8 @@
-import { NetworkError, text, type Platform } from './platform'
+import { NetworkError, type Platform } from './platform'
 import type { Provider } from './net'
 import { freshNote, hitDate, newFirst, stamp, stamped, stampOf, unstamped, youth } from './fresh'
 import { trust, trustText } from './trust'
-import { blocks, closedSite, findAll, pageText, plain, searchAll, UA, wanted, words, type Hit } from './web'
+import { blocks, calmly, closedSite, drawn, findAll, pageText, plain, searchAll, textOf, wanted, words, type Hit } from './web'
 
 export type Page = Hit & { from: string; body?: string; why?: string; /** How many words of the subject the page has. */ about: number }
 export type Wide = { found: number; read: number; pages: Page[] }
@@ -10,9 +10,10 @@ export type Wide = { found: number; read: number; pages: Page[] }
 const pagesRead = new Map<string, { at: number; body: string }>(), FRESH = 10 * 60_000
 export const forgetPages = () => pagesRead.clear()
 async function open(p: Platform, url: string) {
-  const r = await p.fetch(url, { timeout: 12_000, max: 2_000_000, headers: UA }), type = r.headers['content-type'] ?? ''
+  const r = await calmly(p, url, { timeout: 12_000, max: 3_000_000 }), type = r.headers['content-type'] ?? ''
   if (r.status !== 200) throw new Error(String(r.status))
-  const body = type.includes('pdf') ? await p.pdfText(r.body) : !type || /text|xml/.test(type) ? pageText(text(r.body), 60_000).split('\n\nروابط:\n')[0] : ''
+  let body = ''
+  if (type.includes('pdf')) body = await p.pdfText(r.body); else if (!type || /text|xml/.test(type)) try { body = pageText(textOf(r), 60_000).split('\n\nروابط:\n')[0] } catch (e) { body = await drawn(p, url) ?? '' ; if (!body) throw e }
   if (body.includes('(المقال باشتراك مدفوع') || body.length < 80) throw new Error('مقفولة')
   pagesRead.delete(url); pagesRead.set(url, { at: Date.now(), body }); if (pagesRead.size > 120) pagesRead.delete(pagesRead.keys().next().value!)
   return body
@@ -38,13 +39,13 @@ export async function readWide(p: Platform, queries: string[], tavily: string | 
     seen.add(k); hosts.set(from, n + 1); pages.push({ ...h, from, about: 0 })
   }
   const about = (s: string) => { const has = words(s).join(' '); return Math.max(0, ...wants.map(w => (w.length ? w.filter(z => has.includes(z)).length / w.length : 0))) }
-  const queue: Page[] = []; for (const x of past ? pages : newFirst(pages)) if (closedSite(x.url)) x.why = 'موقع بيمنع القراءة'; else if (queue.length < most) queue.push(x)
+  const queue: Page[] = [], /** One takes the place of a page that did not open. */ spare: Page[] = []; for (const x of past ? pages : newFirst(pages)) if (closedSite(x.url)) x.why = 'موقع بيمنع القراءة'; else if (queue.length < most) queue.push(x); else spare.push(x)
   const count = queue.length; let done = 0; opened?.(0, count)
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let x; Date.now() < until && (x = queue.shift());) try {
       const url = x.url.replace(/^http:/, 'https:'), had = pagesRead.get(url), body = had && had.at > Date.now() - FRESH ? had.body : await open(p, url)
       x.body = body; x.about = about(`${x.title} ${body}`); x.at = hitDate({ ...x, at: stamped(body) || x.at }) || undefined
-    } catch (e) { x.why = e instanceof NetworkError ? 'ما ردش' : 'بتمنع القراءة أو مقفولة' } finally { opened?.(++done, count) }
+    } catch (e) { x.why = e instanceof NetworkError ? 'ما ردش' : 'بتمنع القراءة أو مقفولة'; const next = spare.shift(); if (next) queue.push(next) } finally { opened?.(Math.min(++done, count), count) }
   }))
   const rank = (x: Page) => x.about + trust(x.url) * 0.15 + (past ? 0 : youth(x.at)), read = pages.filter(x => x.body), on = read.filter(x => x.about >= 0.5)
   return { found: pages.length, read: read.length, pages: [...(on.length ? on : read).sort((a, b) => rank(b) - rank(a)), ...pages.filter(x => !x.body)] }

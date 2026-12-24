@@ -2,7 +2,7 @@ import { parse } from 'node-html-parser'
 import { localText } from './cron'
 import { ApiError, errorText, NetworkError, text, type Platform } from './platform'
 import { trustText } from './trust'
-import { closedSite, pageText, refusal, relevant, UA, wasSeen, words, youtubeFeed, type Hit } from './web'
+import { closedSite, pageText, refusal, relevant, textOf, UA, wasSeen, words, youtubeFeed, type Hit } from './web'
 
 export type Digest = { topic: string; sites: string[]; /** Speak up between editions when many papers carry the same story. */ alert?: boolean; /** Nothing but the chosen sites. */ only?: boolean; /** What earlier editions were offered: address, space, headline. */ seen: string[] }
 export type Story = Hit & { at: number; from: string; /** The same event in other papers. */ also?: { url: string; from: string }[]; body?: string; /** Why the article itself was not read. */ why?: string }
@@ -102,7 +102,7 @@ export async function openStories(p: Platform, l: Story[], most = 2500) {
       try {
         const r = await p.fetch(url.replace(/^http:/, 'https:'), { timeout: 20_000, max: 8_000_000, headers: UA })
         if (r.status !== 200) { if ([401, 403].includes(r.status)) shut.set(host, refusal(r.status)); throw new Error(refusal(r.status)) }
-        const body = pageText(text(r.body)).split('\n\nروابط:\n')[0]
+        const body = pageText(textOf(r)).split('\n\nروابط:\n')[0]
         if (body.includes('(المقال باشتراك مدفوع')) throw new Error('المقال باشتراك')
         if (body.length > 400) return void (s.body = body.slice(0, most))
       } catch (e) { s.why ??= e instanceof NetworkError ? 'الموقع ما ردش' : errorText(e) }

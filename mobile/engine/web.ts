@@ -1,11 +1,28 @@
 import { parse, type HTMLElement } from 'node-html-parser'
 import { dateOf, freshNote, hitDate, newFirst, pageDates, stamp, stamped } from './fresh'
 import { native } from './gemini'
+import { decode } from './mail'
 import { getJson, type Provider } from './net'
-import { NetworkError, text, type Platform } from './platform'
+import { NetworkError, text, type Platform, type Res } from './platform'
 
 /** Names this app, and the browser engine it is built on, so sites answer with a normal page. */
-export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/4.3 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
+export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Wakeel/4.4 Chrome/140.0.0.0 Safari/537.36', 'accept-language': 'ar,en;q=0.8', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
+/** The words of a page in the letters it was written in: older Arabic sites are not in UTF-8. */
+export const textOf = (r: Pick<Res, 'body' | 'headers'>) => { const set = r.headers['content-type']?.match(/charset=["']?([\w-]+)/i)?.[1] ?? decode(r.body.subarray(0, 3000), '8859-1').match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1] ?? ''; return /1256|1252|8859-1/.test(set) ? decode(r.body, set.toLowerCase()) : text(r.body) }
+/** One more try when a site is busy or the line drops for a moment. A refusal is an answer and stays one. */
+export async function calmly(p: Platform, url: string, r: { timeout: number; max: number }, wait = 1200): Promise<Res> {
+  const go = () => p.fetch(url, { ...r, headers: UA }), busy = (n: number) => n === 408 || n === 425 || n === 429 || n >= 500, from = Date.now()
+  try { const a = await go(); if (!busy(a.status)) return a } catch (e) { if (!(e instanceof NetworkError) || Date.now() - from > r.timeout / 2) throw e }
+  await new Promise(ok => setTimeout(ok, wait)); return go()
+}
+/** A public page that only scripts can draw, read through a free reader that opens it like a browser. It gets the address and nothing else, so an address that may carry something private is not given to it. */
+export async function drawn(p: Platform, url: string): Promise<string | null> {
+  if (!/^https:\/\/[^/?#@]+(\/[^?#]*)?$/.test(url) || /[\w-]{40,}/.test(url.replace(/^https:\/\/[^/]+/, '').replace(/[a-z]+-|-[a-z]+/gi, ''))) return null
+  const r = await p.fetch(`https://r.jina.ai/${url}`, { timeout: 30_000, max: 3_000_000, headers: { accept: 'text/plain', 'user-agent': UA['user-agent'] } }).catch(() => null), s = r?.status === 200 ? text(r.body) : '', at = s.indexOf('Markdown Content:')
+  if (at < 0 || /^Warning: Target URL returned error/m.test(s.slice(0, at))) return null
+  const day = Date.parse(s.match(/^Published Time: (.+)$/m)?.[1] ?? ''), body = s.slice(at + 17).replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\n{3,}/g, '\n\n').trim()
+  return body.length > 200 ? `${s.match(/^Title: (.+)$/m)?.[1] ?? ''}\n${day ? stamp(day) : ''}\n\n${body}` : null
+}
 export type Hit = { title: string; url: string; note: string; /** When it was written, if known. */ at?: number }
 const clean = (s = '') => s.replace(/\s+/g, ' ').trim()
 const web = (u: string) => /^https?:\/\//.test(u)
@@ -20,6 +37,10 @@ export const parseBing = (html: string): Hit[] => parse(html).querySelectorAll('
   if (inner) try { url = text(Uint8Array.from(atob(inner.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))) } catch { return [] }
   return a && web(url) && !/^https?:\/\/(www\.)?bing\.com\//.test(url) ? [{ title: clean(a.text), url, note: clean(r.querySelector('.b_caption p')?.text ?? r.querySelector('p')?.text) }] : []
 })
+/** Bing's own feed of the same results, which it still gives when its page asks for a browser. */
+export const parseBingFeed = (xml: string): Hit[] => parse(xml.replace(/<(\/?)link>/g, '<$1address>')).querySelectorAll('item').flatMap(r => { const url = clean(r.querySelector('address')?.text).replace(/&amp;/g, '&'); return web(url) && !/^https?:\/\/(www\.)?bing\.com\//.test(url) ? [{ title: clean(r.querySelector('title')?.text), url, note: clean(parse(r.querySelector('description')?.text ?? '').text) }] : [] })
+/** The plain page of the same search site, for old browsers. */
+export const parseDuckLite = (html: string): Hit[] => { const d = parse(html), notes = d.querySelectorAll('.result-snippet'); return d.querySelectorAll('a.result-link').flatMap((a, i) => { const href = (a.getAttribute('href') ?? '').replace(/&amp;/g, '&'), inner = href.match(/[?&]uddg=([^&]+)/)?.[1], url = inner ? decodeURIComponent(inner) : href; return web(url) && !/duckduckgo\.com\/y\.js/.test(url) ? [{ title: clean(a.text), url, note: clean(notes[i]?.text) }] : [] }) }
 export const parseNews = (xml: string): Hit[] => parse(xml.replace(/<(\/?)link>/g, '<$1address>')).querySelectorAll('item').flatMap(r => {
   const link = clean(r.querySelector('address')?.text), url = link.match(/[?&]url=([^&]+)/)?.[1]
   try { return url && web(decodeURIComponent(url)) ? [{ title: clean(r.querySelector('title')?.text), url: decodeURIComponent(url), note: clean(parse(r.querySelector('description')?.text ?? '').text), at: dateOf(r.querySelector('pubDate')?.text ?? r.querySelector('pubdate')?.text ?? '') || undefined }] : [] } catch { return [] }
@@ -61,7 +82,7 @@ export function relevant(query: string, l: Hit[]) {
 
 /** Every result carries its date, so an old page is never taken for a new one. */
 const dated = (l: Hit[]) => l.map(h => ({ ...h, at: hitDate(h) || undefined }))
-const bingAt = 'https://www.bing.com/search?q=', duckAt = 'https://html.duckduckgo.com/html/?q='
+const bingAt = 'https://www.bing.com/search?q=', duckAt = 'https://html.duckduckgo.com/html/?q=', liteAt = 'https://lite.duckduckgo.com/lite/?q='
 /** The search sites' own filter for the last twelve months. */
 const lastYear = () => { const d = Math.floor(Date.now() / 86_400_000); return `&filters=ex1%3a%22ez5_${d - 365}_${d}%22` }
 async function tavilyHits(p: Platform, key: string, query: string, most: number, past: boolean): Promise<Hit[]> {
@@ -84,12 +105,12 @@ export async function searchWeb(p: Platform, query: string, tavily: string | und
     from(`https://www.bing.com/news/search?q=${q}&format=rss`, parseNews),
     from(`https://${/[\u0600-\u06ff]/.test(query) ? 'ar' : 'en'}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${q}&srlimit=2&format=json`, s => ((JSON.parse(s).query?.search ?? []) as { title: string; snippet: string; pageid: number }[]).map(w => ({ title: `${w.title} (Wikipedia)`, url: `https://${/[\u0600-\u06ff]/.test(query) ? 'ar' : 'en'}.wikipedia.org/?curid=${w.pageid}`, note: clean(parse(w.snippet).text) }))),
   ])
-  const bing = [...recent, ...every], good = relevant(query, bing), duck = good.length > 2 ? [] : (await Promise.all([past ? [] : from(`${duckAt}${q}&df=y`, parseDuck), from(duckAt + q, parseDuck)])).flat(), main = order([...good, ...relevant(query, duck)])
+  const bing = [...recent, ...every], good = relevant(query, bing), duck = good.length > 2 ? [] : (await Promise.all([past ? [] : from(`${duckAt}${q}&df=y`, parseDuck), from(duckAt + q, parseDuck)])).flat(), found = [...good, ...relevant(query, duck)], spare = found.length > 2 ? [] : relevant(query, (await Promise.all([from(`${bingAt}${q}&format=rss`, parseBingFeed), from(liteAt + q, parseDuckLite)])).flat()), main = order([...found, ...spare])
   if (!past) news.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
   const once = (l: Hit[], n: number) => l.filter(h => !seen.has(h.url) && seen.add(h.url)).slice(0, n)
   const all = (l: Hit[]) => [show(once(l, most)), show(once(news, most > 5 ? 5 : 3)), show(once(wiki, most > 5 ? 2 : 1))].map((s, i) => s && (i === 1 ? `أخبار:\n${s}` : s)).filter(Boolean).join('\n\n')
   if (main.length || relevant(query, news).length) return all(main)
-  if (offline >= (past ? 4 : 6)) throw new NetworkError('لا يوجد اتصال')
+  if (offline >= (past ? 6 : 8)) throw new NetworkError('لا يوجد اتصال')
   // Google itself, through the person's own Gemini key.
   const g = await native(p, providers, { contents: [{ parts: [{ text: `Search the web and list what you find, with sources, for: ${query}` }] }], tools: [{ google_search: {} }] }).catch(() => null)
   if (g) return `${g.text}\n\n${g.sources.map(s => `${s.title}\n${s.url}`).join('\n\n')}`
@@ -111,7 +132,8 @@ export async function findAll(p: Platform, query: string, tavily: string | undef
     ...(past ? [] : [1, 11].map(first => from(`${bingAt}${q}${lastYear()}${first > 1 ? `&first=${first}` : ''}`, parseBing))), ...(past ? [] : [from(`${duckAt}${q}&df=y`, parseDuck)]),
     ...(past ? [1, 11, 21] : [1, 11]).map(first => from(`${bingAt}${q}${first > 1 ? `&first=${first}` : ''}`, parseBing)), from(duckAt + q, parseDuck),
   ])
-  return [...paid, ...relevant(query, found.flat()), ...relevant(query, encyclopedia), ...relevant(query, news).slice(0, 10)].filter(h => web(h.url))
+  const main = relevant(query, found.flat()); if (main.length + paid.length < 6) main.push(...relevant(query, (await Promise.all([from(`${bingAt}${q}&format=rss`, parseBingFeed), from(`${bingAt}${q}&format=rss&first=11`, parseBingFeed), from(liteAt + q, parseDuckLite)])).flat()))
+  return [...paid, ...main, ...relevant(query, encyclopedia), ...relevant(query, news).slice(0, 10)].filter(h => web(h.url))
 }
 /** A list of results back from its text. */
 export const blocks = (found: string): Hit[] => found.split('\n\n').flatMap(b => { const m = b.match(/^(.+)\n(https?:\/\/\S+)\n?([\s\S]*)$/m); return m ? [{ title: m[1], url: m[2], note: m[3], at: stamped(m[3]) || undefined }] : [] })
@@ -125,6 +147,29 @@ export async function searchAll(p: Platform, queries: string[], tavily: string |
   return end(found.join('\n\n'))
 }
 
+/** Pages drawn by scripts mostly carry their words with them as data. Only whole sentences are taken from it, in their order. */
+function carried(html: string, scripts: string[]) {
+  const seen = new Set<string>(), out: string[] = []; let size = 0
+  const take = (raw: string, deep: number) => {
+    for (const m of raw.matchAll(/"((?:[^"\\]|\\.){40,})"/g)) {
+      if (size > 80_000) return
+      let s: string; try { s = JSON.parse(`"${m[1].replace(/[\n\r\t]/g, ' ')}"`) } catch { continue }
+      if (deep < 2 && /"[^"]{40,}"/.test(s) && /[{[]/.test(s)) { take(s, deep + 1); continue }
+      const plainly = clean(/<[a-z!/]/i.test(s) ? parse(s).structuredText : s), count = plainly.split(' ').length
+      if (count < 6 || (plainly.match(/[\p{L}\p{M}\s\d.,،؛:؟?!'"()-]/gu)?.length ?? 0) < plainly.length * 0.93 || /function\s*\(|=>|\bvar\b|px;|https?:\/\/\S+$/.test(plainly) || seen.has(plainly)) continue
+      seen.add(plainly); out.push(plainly); size += plainly.length
+    }
+  }
+  for (const s of scripts) if (/__NEXT_DATA__|__next_f|__NUXT|__INITIAL_STATE__|__APOLLO_STATE__|__PRELOADED_STATE__|^\s*[{[]/.test(s)) take(s, 0)
+  for (const m of html.matchAll(/<noscript[^>]*>([\s\S]{200,}?)<\/noscript>/gi)) { const s = clean(parse(m[1]).structuredText); if (s.length > 200 && !seen.has(s)) out.push(s) }
+  return out.join('\n\n')
+}
+/** Where the paragraphs are, on a page that does not mark its article. */
+function densest(doc: HTMLElement) {
+  const by = new Map<HTMLElement, number>(); let all = 0
+  for (const q of doc.querySelectorAll('p')) { const n = clean(q.text).length; if (n < 60 || !q.parentNode) continue; all += n; by.set(q.parentNode, (by.get(q.parentNode) ?? 0) + n) }
+  const top = [...by].sort((a, b) => b[1] - a[1])[0]; return top && top[1] > 600 && top[1] > all * 0.6 ? top[0] : null
+}
 /** The article itself, without menus and side columns. */
 export function pageText(html: string, most = 12_000) {
   const doc = parse(html, { blockTextElements: { script: true, style: false, noscript: false } })
@@ -133,12 +178,14 @@ export function pageText(html: string, most = 12_000) {
   if (!paid) for (const s of doc.querySelectorAll('script')) if (s.getAttribute('type') === 'application/ld+json') told = [told, ...[...s.rawText.matchAll(/"articleBody"\s*:\s*("(?:[^"\\]|\\.)*")/g)].map(m => { try { return parse(JSON.parse(m[1].replace(/[\n\r\t]/g, ' '))).structuredText } catch { return '' } })].sort((a, b) => b.length - a.length)[0]
   const day = pageDates(html), title = clean(doc.querySelector('title')?.text), summary = doc.querySelector('meta[name=description]')?.getAttribute('content') ?? '', about = [stamp(day.made, day.changed), summary].filter(Boolean).join(' ')
   if (paid) return `${title}\n${about}\n\n(المقال باشتراك مدفوع، وده اللي الجريدة بتعرضه للكل. اكتفي بيه وقول إنه باشتراك.)`
+  const scripts = doc.querySelectorAll('script').map(s => s.rawText)
   doc.querySelectorAll('script,style,noscript,svg,nav,footer,aside,form,iframe,button').forEach(n => n.remove())
   const size = (n: HTMLElement) => n.structuredText.length
   const story = [...doc.querySelectorAll('article'), ...doc.querySelectorAll('main'), ...doc.querySelectorAll('[role=main]')].sort((a, b) => size(b) - size(a))[0]
-  const at = story && size(story) > 300 ? story : doc, body = at.structuredText.replace(/<!doctype[^>]*>/i, '').replace(/\n{3,}/g, '\n\n').trim()
+  const at = story && size(story) > 300 ? story : densest(doc) ?? doc, body = at.structuredText.replace(/<!doctype[^>]*>/i, '').replace(/\n{3,}/g, '\n\n').trim()
   const links = at.querySelectorAll('a').filter(a => web(a.getAttribute('href') ?? '') && clean(a.text)).slice(0, 40).map(a => `${clean(a.text).slice(0, 80)}: ${a.getAttribute('href')}`)
-  const main = told.length > body.length / 2 ? told : body
+  let main = told.length > body.length / 2 ? told : body
+  if (main.length < 600) { const more = carried(html, scripts); if (more.length > main.length * 1.5 && more.length > 200) main = more }
   if (main.length < 80 && summary.length < 80) throw new Error('الصفحة دي بتتعرض بالجافاسكريبت أو محتاجة تسجيل دخول، فمقدرتش أقرا محتواها. جرّب مصدر تاني.')
   return `${title}\n${about}\n\n${main.slice(0, most)}\n\nروابط:\n${links.join('\n')}`
 }

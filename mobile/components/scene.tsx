@@ -6,6 +6,7 @@ import { angles, colors, cuts, feels, kinds, lights, moods, moves, picture, plac
 import { t } from '../lib/i18n'
 import { pickBytes } from '../lib/transfer'
 import { canFilm, manualStop, playBytes, record, stopListening } from '../lib/voice'
+import { Narrator } from './narrator'
 import { Button, Card, Chips, Field, Icon, More, Note, Row, T, useColors } from './ui'
 
 const useAct = () => { const [busy, setBusy] = useState(''), [error, setError] = useState(''); return { busy, error, act: (k: string, fn: () => Promise<unknown>) => async () => { setBusy(k); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy('') } } }
@@ -77,6 +78,7 @@ export function SceneCard({ film, id, s, n, own, image, looking, onLook, set, on
       </More>
       <More title={t('الصوت والنطق', 'Voice and pronunciation')}>
         {!own && film.voice.by === 'egypt' ? pick(t('المشاعر في الكلام', 'Feeling in the voice'), s.feel, feels(t('زي الفيديو', 'As the video')), feel => set({ feel })) : null}
+        {!own && film.voice.by === 'egypt' ? <Narrator title={s.voice ? t('غيّر صوت المشهد ده', 'Change the voice of this scene') : t('صوت تاني للمشهد ده', 'Another voice for this scene')} value={s.voice} man={film.voice.man} none={t('رجّع صوت الفيديو', 'Back to the voice of the video')} onChange={voice => set({ voice })} /> : null}
         {s.say && (own || film.voice.by !== 'none') ? <><Button kind="soft" icon="volume-medium" busy={busy === 'listen'} disabled={!!busy} title={t('اسمع المشهد', 'Hear the scene')} onPress={act('listen', async () => { await flush(); await playBytes((await api<{ data: Uint8Array }>('POST', `/films/${id}/listen`, { scene: s.id })).data) })} />
           <T size={12} dim>{t('اللي بتسمعه هو نفسه اللي هيتحط في الفيديو، فمش بيستهلك حصتك مرتين.', 'What you hear is what goes into the video, so it does not use your free share twice.')}</T></> : null}
         <Recorder title={own ? t('سجّل المشهد تاني بصوتك', 'Record the scene again') : t('سجّل المشهد بصوتك', 'Record the scene yourself')} busy={busy === 'own'} onDone={async data => act('own', async () => { await flush(); await api('POST', `/films/${id}/voice`, { scene: s.id, data }); onOwn() })()} />
