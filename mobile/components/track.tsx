@@ -4,14 +4,10 @@ import { effects, type Film, type Track } from '../lib/film'
 import { t } from '../lib/i18n'
 import { pickBytes } from '../lib/transfer'
 import { Recorder } from './scene'
-import { Button, Card, Chips, Field, Icon, More, Note, Row, T, useColors } from './ui'
+import { Seconds } from './seconds'
+import { Button, Card, Chips, Icon, More, Note, Row, T, useColors } from './ui'
 
 type Lies = Pick<Track, 'scene' | 'at' | 'long' | 'fadeIn' | 'fadeOut' | 'duck'>
-/** A number that may be empty while it is written. */
-function Seconds({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
-  const [s, setS] = useState(value ? String(value) : '')
-  return <Field label={label} value={s} keyboardType="decimal-pad" ltr maxLength={5} style={{ flex: 1 }} onChangeText={v => { const w = v.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[,٫]/g, '.'); setS(w); const n = Number(w); if (Number.isFinite(n)) onChange(Math.max(0, Math.min(600, n))) }} />
-}
 /** When a sound starts and ends, how it comes and goes, and whether it steps back for the voice. */
 export function Lie({ film, v, set }: { film: Film; v: Lies; set: (p: Partial<Lies>) => void }) {
   const fades = [{ v: 0, label: t('من غير', 'None') }, { v: 0.8, label: t('قصير', 'Short') }, { v: 1.6, label: t('متوسط', 'Medium') }, { v: 3, label: t('طويل', 'Long') }]

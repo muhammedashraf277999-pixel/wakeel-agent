@@ -2,11 +2,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Image, Pressable, View } from 'react-native'
 import { api, uuidv7 } from '../lib/api'
-import { angles, colors, cuts, feels, kinds, lights, moods, moves, picture, places, poses, type Film, type Scene } from '../lib/film'
+import { angles, colors, cuts, feels, kinds, lights, moods, moves, paces, picture, places, poses, type Film, type Scene } from '../lib/film'
 import { t } from '../lib/i18n'
 import { pickBytes } from '../lib/transfer'
 import { canFilm, manualStop, playBytes, record, stopListening } from '../lib/voice'
 import { Narrator } from './narrator'
+import { Seconds } from './seconds'
 import { Button, Card, Chips, Field, Icon, More, Note, Row, T, useColors } from './ui'
 
 const useAct = () => { const [busy, setBusy] = useState(''), [error, setError] = useState(''); return { busy, error, act: (k: string, fn: () => Promise<unknown>) => async () => { setBusy(k); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy('') } } }
@@ -36,8 +37,8 @@ function Say({ film, text }: { film: Film; text: string }) {
   </>
 }
 type Clip = { id: number; seconds: number; page: string; by: string; url: string; image: Uint8Array | null }
-export function SceneCard({ film, id, s, n, own, image, looking, onLook, set, onMove, onRemove, onAdd, onOwn, flush }: { film: Film; id: string; s: Scene; n: number; own: boolean; image?: string; looking: boolean; onLook: () => void; set: (p: Partial<Scene>) => void; onMove: (by: number) => void; onRemove: () => void; onAdd: () => void; onOwn: () => void; flush: () => Promise<unknown> }) {
-  const c = useColors(), [open, setOpen] = useState(false), { busy, error, act } = useAct(), [clips, setClips] = useState<Clip[] | null>(null), who = s.people[0]
+export function SceneCard({ film, id, s, n, own, image, looking, start, onLook, set, onOwn, flush }: { film: Film; id: string; s: Scene; n: number; own: boolean; image?: string; looking: boolean; onLook: () => void; /** Opened at once, when it was chosen on the timeline. */ start: boolean; set: (p: Partial<Scene>) => void; onOwn: () => void; flush: () => Promise<unknown> }) {
+  const c = useColors(), [open, setOpen] = useState(start), { busy, error, act } = useAct(), [clips, setClips] = useState<Clip[] | null>(null), who = s.people[0]
   const person = (p: Partial<Scene['people'][number]>) => set({ people: [{ ...(who ?? { who: 0, pose: 'talk', mood: 'calm', speaks: true }), ...p }, ...s.people.slice(1)] })
   const mine = async (f: { name: string; data: Uint8Array } | null) => { if (f) set({ kind: 'mine', file: (await api<{ id: string }>('POST', '/files', f)).id }) }
   const pick = <V extends string>(label: string, value: V, items: { v: V; label: string }[], onChange: (v: V) => void) => <><T w={500} size={14}>{label}</T><Chips value={value} onChange={onChange} items={items} /></>
@@ -68,6 +69,11 @@ export function SceneCard({ film, id, s, n, own, image, looking, onLook, set, on
         {pick(t('الشخص بيعمل إيه', 'What the person does'), who?.pose ?? 'talk', poses(), pose => person({ pose }))}
         {pick(t('الإحساس', 'Feeling'), who?.mood ?? 'calm', moods(), mood => person({ mood }))}
         {film.cast.length > 1 ? <><T w={500} size={14}>{t('مين', 'Who')}</T><Chips value={who?.who ?? 0} onChange={v => person({ who: v })} items={film.cast.map((p, i) => ({ v: i, label: p.name || `${i + 1}` }))} /></> : null}</> : null}
+      <More title={t('المدة والسرعة', 'Length and speed')}>
+        <T w={500} size={14}>{t('أقل مدة للمشهد', 'Least length')}</T><Chips value={s.long} onChange={long => set({ long })} items={[{ v: 0, label: t('على قد الكلام', 'As its words') }, ...[3, 5, 8, 12, 20].map(v => ({ v, label: t(`${v} ثواني`, `${v} s`) }))]} />
+        {!own && film.voice.by === 'egypt' && s.say ? pick(t('سرعة الكلام', 'Speed of the words'), s.pace, paces(), pace => set({ pace })) : null}
+        {(s.kind === 'real' && s.clip) || s.kind === 'mine' ? <Seconds key={s.clip?.url ?? s.file} label={t('ابدأ اللقطة من الثانية', 'Start the clip at second')} value={s.clip?.from ?? s.from} onChange={from => set(s.clip ? { clip: { ...s.clip, from } } : { from })} /> : null}
+      </More>
       <More title={t('الإضاءة والكاميرا والانتقال', 'Light, camera and transition')}>
         {s.kind === 'drawn' ? pick(t('الإضاءة', 'Light'), s.light, lights(), light => set({ light })) : null}
         {pick(t('الألوان', 'Colors'), s.color, colors(), color => set({ color }))}
@@ -84,9 +90,6 @@ export function SceneCard({ film, id, s, n, own, image, looking, onLook, set, on
         <Recorder title={own ? t('سجّل المشهد تاني بصوتك', 'Record the scene again') : t('سجّل المشهد بصوتك', 'Record the scene yourself')} busy={busy === 'own'} onDone={async data => act('own', async () => { await flush(); await api('POST', `/films/${id}/voice`, { scene: s.id, data }); onOwn() })()} />
         {own ? <Button kind="soft" icon="refresh" disabled={!!busy} title={t('رجّع صوت الراوي', 'Back to the narrator')} onPress={act('own', async () => { await api('POST', `/films/${id}/voice`, { scene: s.id, data: null }); onOwn() })} /> : film.voice.by !== 'none' && s.say ? <Say film={film} text={s.say} /> : null}
       </More>
-      <Row style={{ flexWrap: 'wrap' }}>
-        <Button kind="soft" icon="arrow-up" title={t('فوق', 'Up')} disabled={n === 1} onPress={() => onMove(-1)} /><Button kind="soft" icon="arrow-down" title={t('تحت', 'Down')} disabled={n === film.scenes.length} onPress={() => onMove(1)} />
-        <Button kind="soft" icon="add" title={t('مشهد بعده', 'Scene after')} disabled={film.scenes.length >= 24} onPress={onAdd} /><Button kind="bad" icon="trash-outline" title={t('امسح', 'Delete')} disabled={film.scenes.length < 2} onPress={onRemove} /></Row>
       {error ? <Note bad text={error} /> : null}
     </> : null}
   </Card>

@@ -12,11 +12,11 @@ import { calendarBetween, entryText, isIcal, readIcal } from './calendar'
 import { rootOf, undo } from './folder'
 import { b64, EMAIL, imap, type Account } from './mail'
 import { brief, dueEvents, finishEvent, saveEvent, snoozeEvent, spending } from './planner'
-import { film, keep, listen, makeFilm, peek, plain as soundOf, sayKey, SHAPES, spell, siteOf, stock, stockOf, tryKey, told, wish, writeFilm, type Film, type SayAs, type Studio } from './film'
+import { changeFilm, coverOf, film, keep, listen, makeFilm, postOf, QUICK_ASK, QUICK_NAME, srtOf, peek, plain as soundOf, sayKey, SHAPES, spell, siteOf, stock, stockOf, tryKey, told, wish, writeFilm, type Film, type SayAs, type Studio } from './film'
 import { flat } from './find'
 import { addItems, askFor, brief as goalSoFar, itemsFrom, itemsOf, JUDGE, MOST, next as nextStep, PLANNER, ROUNDS, settle, verdict, type Item, type NewItem, type Project } from './project'
 import { chat, form, getJsonless, isAllowedProvider, findModels, isLoopback, places, tidyAddress, transcribe, type Message, type Provider, type ToolCall } from './net'
-import { ApiError, errorText, hex, LockedError, NetworkError, StoppedByUser, text, unhex, type Platform, type Row } from './platform'
+import { bytes, ApiError, errorText, hex, LockedError, NetworkError, StoppedByUser, text, unhex, type Platform, type Row } from './platform'
 import { hearGemini, sayGemini, SPOKEN, TERMS, listVoices } from './voice'
 import { hasGemini, isGemini } from './gemini'
 import { mend } from './find'
@@ -394,7 +394,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     const paceKey = t.digest ? 'digest' : `${t.chat_id ? 'chat' : 'task'}|${kind}`, first = steps.length === 0 && !run.tries, w = newWork(got.spent || usualOf(got.paces, paceKey)); x.work.set(taskId, w)
     const ctx: RunCtx = { p, db, chatId: t.chat_id, shut: new Map(), tick: (label, done, total, o) => tick(w, label, done, total, o),
       ...(p.runPage && got.providers.length ? { film: async (a: Row) => {
-        const o = wish.parse(Object.fromEntries(Object.entries({ ...a, about: String(a.about ?? '').slice(0, 4000) }).filter(([k]) => k in wish.shape))), id = uid(), f = await writeFilm(m => ctx.ask('deep', m), o, '', ctx.seen.join('\n').match(/https?:\/\/[^\s)>\]"]+/g)?.filter((u, i, l) => l.indexOf(u) === i && o.about.includes(u)) ?? [], uid, sharp)
+        const o = wish.parse(Object.fromEntries(Object.entries({ ...a, about: String(a.about ?? '').slice(0, 4000) }).filter(([k]) => k in wish.shape))), id = uid(), f = await writeFilm(m => ctx.ask('deep', m), o, '', ctx.seen.join('\n').match(/https?:\/\/[^\s)>\]"]+/g)?.filter((u, i, l) => l.indexOf(u) === i && o.about.includes(u)) ?? [], uid, sharp, ...await brandFor(db))
         const s = await studio(db, got.providers); if (!s.stock.pixabay && !s.stock.pexels) for (const z of f.scenes) if (z.kind === 'real') z.kind = s.images.cf ? 'photo' : 'drawn' // no key yet: the film still comes out
         await saveFilm(db, id, f); return told(f, await makeFilm({ ...s, runId: run.id, tick: (label, done, total) => tick(w, label, done, total, {}) }, id, f, alive))
       } } : {}),
@@ -493,7 +493,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     }
     try {
       if (t.film) { // made from the studio: what is ready stays, so a second try only makes the rest
-        const f = await filmOf(db, t.film); return await finish('done', told(f, await makeFilm({ ...await studio(db, got.providers), runId: run.id, tick: ctx.tick }, t.film, f, alive)))
+        const f = await filmOf(db, t.film); return await finish('done', told(f, await makeFilm({ ...await studio(db, got.providers), runId: run.id, tick: ctx.tick }, t.film, f, alive, t.prompt === QUICK_ASK)))
       }
       if (!got.providers.length) return await plainly() || await finish('failed', 'اربط نموذج من الإعدادات')
       if (p.online && !got.providers.some(r => isLoopback(r.base_url)) && !await p.online().catch(() => true) && await plainly()) return
@@ -718,6 +718,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   const sharp = p.memory ? 1080 : 720
   const spoken = async (q: Q): Promise<SayAs> => JSON.parse(await setting(q, 'say_as') ?? '{}')
   const stockKeys = async (q: Q) => ({ pixabay: await setting(q, 'pixabay'), pexels: await setting(q, 'pexels') })
+  const brandFor = async (q: Q): Promise<[string, string?]> => { const b = await brandOn(q); return b ? [[b.name, b.line, b.phone, b.site].filter(Boolean).join(', '), b.color] : [''] }
   const studio = async (q: Q, providers: Provider[]): Promise<Studio> => ({ p, db: q as Db, providers, uid, runId: null, say: await spoken(q), logo: (await brandOn(q))?.logo || undefined, stock: await stockKeys(q), images: { cf: JSON.parse(await setting(q, 'cloudflare') ?? 'null'), agreed: !!await setting(q, 'image_public') } })
   const keysOf = async (q: Q) => sources(await q.all('select * from provider order by pos')) as Provider[]
   const asking = async (q: Q, kind: 'deep' | 'fast') => {
@@ -1320,15 +1321,25 @@ if (!await setting(q, 'learn_off') && safeRule(b.why)) await saveRule(q, b.memor
     ['POST', /^\/films\/write$/, on(z.object({ id: id36, wish }).strict(), async (b, _m, { db }) => {
       const ask = await asking(db, 'deep'), w = b.wish; let notes = '', from: string[] = []
       if (w.search && !w.mine) { const r = await readWide(p, [w.about.slice(0, 300)], await setting(db, 'tavily') ?? undefined, await keysOf(db) as Parameters<typeof readWide>[3], 8, 25_000).catch(() => null); if (r) { from = r.pages.filter(z => z.body).map(z => z.url).filter(u => trust(u) > 0).sort((a, b) => trust(b) - trust(a)).slice(0, 6); notes = wideText(r, [w.about.slice(0, 300)], 9000) } }
-      await saveFilm(db, b.id, await writeFilm(ask, w, notes, from, uid, sharp)); await audit(db, 'film_written')
+      await saveFilm(db, b.id, await writeFilm(ask, w, notes, from, uid, sharp, ...await brandFor(db))); await audit(db, 'film_written')
     })],
-    ['POST', new RegExp(`^/films/${ID}/make$`), on(z.object({ task: id36 }).strict(), (b, m, { db }) => db.tx(async q => {
+    ['POST', new RegExp(`^/films/${ID}/make$`), on(z.object({ task: id36, quick: z.boolean().default(false) }).strict(), (b, m, { db }) => db.tx(async q => {
       const f = await filmOf(q, m[1]), busy = await q.one("select id from task where film = ? and status not in ('done','failed','cancelled')", m[1]); if (busy) return { task: busy.id }
-      await firstAgent(q); const r = await createTask(q, { id: b.task, title: `فيديو: ${f.title}`.slice(0, 200), prompt: `اعمل فيديو "${f.title}" من الاستوديو`, telegram: false }); await q.run('update task set film = ? where id = ?', m[1], b.task)
-      await q.run("delete from film_part where (kind = 'media' or kind like 'shot%') and film_id in (select id from film where updated_at < ?)", Date.now() - 30 * 86_400_000) // large, and made again when needed
+      await firstAgent(q); const r = await createTask(q, { id: b.task, title: `${b.quick ? QUICK_NAME : 'فيديو: '}${f.title}`.slice(0, 200), prompt: b.quick ? QUICK_ASK : `اعمل فيديو "${f.title}" من الاستوديو`, telegram: false }); await q.run('update task set film = ? where id = ?', m[1], b.task)
+      await q.run("delete from film_part where (kind = 'media' or kind like 'shot%' or kind like 'quick%') and film_id in (select id from film where updated_at < ?)", Date.now() - 30 * 86_400_000) // large, and made again when needed
       return { task: r.id }
     }))],
     ['POST', new RegExp(`^/films/${ID}/still$`), on(z.object({ scene: id36 }).strict(), async (b, m, { db }) => { const f = await filmOf(db, m[1]); return { data: await peek(await studio(db, await keysOf(db)), m[1], f, sceneOf(f, b.scene)) } })],
+    ['POST', new RegExp(`^/films/${ID}/change$`), on(z.object({ want: z.string().trim().min(2).max(1000) }).strict(), async (b, m, { db }) => changeFilm(await asking(db, 'deep'), await filmOf(db, m[1]), b.want, uid))], // given back and not saved, so it can be undone
+    // The same film in another shape. Its voices go with it, so nothing is read twice.
+    ['POST', new RegExp(`^/films/${ID}/copy$`), on(z.object({ id: id36, shape: z.enum(SHAPES) }).strict(), (b, m, { db }) => db.tx(async q => {
+      if (await q.one('select 1 from film where id = ?', b.id)) return
+      const f = await filmOf(q, m[1]); await saveFilm(q, b.id, { ...f, shape: b.shape, title: `${f.title.slice(0, 80)} (${{ tall: 'طولي', wide: 'عرضي', square: 'مربع' }[b.shape]})` })
+      await q.run("insert into film_part (film_id, scene, kind, hash, meta, data) select ?, scene, kind, hash, meta, data from film_part where film_id = ? and kind in ('own', 'voice')", b.id, m[1])
+    }))],
+    ['POST', new RegExp(`^/films/${ID}/post$`), on(none, async (_b, m, { db }) => postOf(await asking(db, 'fast'), await filmOf(db, m[1])))],
+    ['POST', new RegExp(`^/films/${ID}/cover$`), on(z.object({ id: id36, scene: id36, words: z.string().trim().max(60) }).strict(), async (b, m, { db }) => { const f = await filmOf(db, m[1]), d = await coverOf(await studio(db, await keysOf(db)), m[1], f, b.scene, b.words); await saveFile(db, b.id, `غلاف - ${f.title}.jpg`, d); return { data: d } })],
+    ['POST', new RegExp(`^/films/${ID}/srt$`), on(z.object({ id: id36 }).strict(), async (b, m, { db }) => { const f = await filmOf(db, m[1]); await saveFile(db, b.id, `ترجمة - ${f.title}.srt`, bytes(await srtOf(await studio(db, await keysOf(db)), m[1], f))) })],
     ['POST', new RegExp(`^/films/${ID}/listen$`), on(z.object({ scene: id36.optional(), track: id36.optional() }).strict(), async (b, m, { db }) => ({ data: await listen(await studio(db, await keysOf(db)), m[1], await filmOf(db, m[1]), b) }))],
     ['POST', new RegExp(`^/films/${ID}/voice$`), on(z.object({ scene: id36, data: z.instanceof(Uint8Array).refine(d => d.length > 0 && d.length <= 10_000_000, 'التسجيل طويل').nullable() }).strict(), async (b, m, { db }) => {
       sceneOf(await filmOf(db, m[1]), b.scene)
