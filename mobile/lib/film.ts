@@ -1,4 +1,5 @@
 import type { Film, Scene } from '../engine/film'
+import type { FX } from '../engine/sound'
 import { t } from './i18n'
 
 export type { Film, Scene }
@@ -16,6 +17,9 @@ export const cuts = (): List<Scene['cut']> => list({ cut: t('مباشر', 'Cut')
 export const poses = (): List<Scene['people'][number]['pose']> => list({ talk: t('بيتكلم', 'Talking'), stand: t('واقف', 'Standing'), walk: t('ماشي', 'Walking'), wave: t('بيسلم', 'Waving'), point: t('بيشاور', 'Pointing'), think: t('بيفكر', 'Thinking'), cheer: t('فرحان', 'Cheering') })
 export const moods = (): List<Scene['people'][number]['mood']> => list({ calm: t('هادي', 'Calm'), happy: t('مبسوط', 'Happy'), sad: t('زعلان', 'Sad'), surprised: t('مستغرب', 'Surprised'), serious: t('جاد', 'Serious') })
 export const musics = (): List<Film['music']['mood']> => list({ calm: t('هادية', 'Calm'), happy: t('مرحة', 'Happy'), epic: t('حماسية', 'Epic'), tech: t('تقنية', 'Tech'), sad: t('حزينة', 'Sad'), mine: t('من عندي', 'My own'), none: t('من غير', 'None') })
+export type Track = Film['tracks'][number]
+export const effects = (): List<(typeof FX)[number]> => list({ whoosh: t('هوا سريع', 'Whoosh'), pop: t('بوب', 'Pop'), ding: t('جرس', 'Ding'), boom: t('ضربة قوية', 'Boom'), riser: t('تصاعد تشويق', 'Rising tension'), rain: t('مطر', 'Rain'), wind: t('ريح', 'Wind'), sea: t('موج بحر', 'Sea waves'), heart: t('دقات قلب', 'Heartbeat'), clock: t('ساعة', 'Clock') })
+export const feels = (first: string): List<Scene['feel']> => list({ auto: first, warm: t('دافي', 'Warm'), excited: t('حماس', 'Excited'), happy: t('فرح', 'Happy'), calm: t('هدوء', 'Calm'), sad: t('حزن', 'Sad'), suspense: t('تشويق', 'Suspense'), serious: t('جدية', 'Serious'), surprised: t('دهشة', 'Surprise'), whisper: t('همس', 'Whisper') })
 export const hairs = (): List<Film['cast'][number]['hair']> => list({ short: t('قصير', 'Short'), curly: t('كيرلي', 'Curly'), long: t('طويل', 'Long'), bun: t('مرفوع', 'Bun'), bald: t('أصلع', 'Bald'), hijab: t('حجاب', 'Hijab') })
 export const seconds = (f: Film) => Math.round(f.scenes.reduce((n, s) => n + Math.max(2.6, s.say.split(/\s+/).filter(Boolean).length * 0.42) + 0.7, 0))
 export const picture = (d: Uint8Array) => { let s = ''; for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000)); return `data:image/jpeg;base64,${btoa(s)}` }

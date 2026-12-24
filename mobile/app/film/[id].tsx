@@ -3,12 +3,14 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import { Progress, type Work } from '../../components/progress'
 import { SceneCard } from '../../components/scene'
+import { AddTrack, Lie, TrackCard } from '../../components/track'
 import { Button, Card, Chips, Field, More, Note, Screen, Skeleton, T } from '../../components/ui'
 import { Watch } from '../../components/watch'
 import { api, uuidv7, useApi } from '../../lib/api'
-import { hairs, musics, picture, seconds, shapes, type Film, type Scene } from '../../lib/film'
+import { feels, hairs, musics, picture, seconds, shapes, type Film, type Scene } from '../../lib/film'
 import { t } from '../../lib/i18n'
 import { openFile, pickBytes } from '../../lib/transfer'
+import { playBytes } from '../../lib/voice'
 import type { Films } from '../studio'
 
 type Got = { film: Film; own: string[]; task: { id: string; status: string } | null; file: { id: string; name: string } | null }
@@ -55,9 +57,15 @@ export default function FilmScreen() {
       onMove={by => change(o => { const l = [...o.scenes]; const [x] = l.splice(n, 1); l.splice(n + by, 0, x); return { ...o, scenes: l } })} onRemove={() => change(o => ({ ...o, scenes: o.scenes.filter(x => x.id !== s.id) }))} onAdd={() => change(o => ({ ...o, scenes: [...o.scenes.slice(0, n + 1), { ...s, id: uuidv7(), say: '', title: '', clip: null, file: null }, ...o.scenes.slice(n + 1)] }))} />)}
     <T w={500} size={14}>{t('الصوت', 'Voice')}</T><Chips value={f.voice.by} onChange={by => change(o => ({ ...o, voice: { ...o.voice, by } }))} items={[{ v: 'egypt', label: t('مصري طبيعي', 'Natural Egyptian') }, { v: 'device', label: t('صوت الجهاز', 'Device voice') }, { v: 'none', label: t('من غير راوي', 'No narrator') }]} />
     {f.voice.by !== 'none' ? <Chips value={f.voice.man ? 1 : 0} onChange={v => change(o => ({ ...o, voice: { ...o.voice, man: !!v } }))} items={[{ v: 1, label: t('راجل', 'A man') }, { v: 0, label: t('ست', 'A woman') }]} /> : null}
+    {f.voice.by === 'egypt' ? <><T w={500} size={14}>{t('المشاعر في الصوت', 'Feeling in the voice')}</T><Chips value={f.voice.feel} onChange={feel => change(o => ({ ...o, voice: { ...o.voice, feel } }))} items={feels(t('حسب المشهد', 'As the scene needs'))} /><T size={12} dim>{t('تقدر تغيّرها لكل مشهد من "الصوت والنطق" جواه، وتسمعه هناك.', 'You can change it for each scene under its "Voice and pronunciation", and hear it there.')}</T></> : null}
     <T w={500} size={14}>{t('الموسيقى', 'Music')}</T><Chips value={f.music.mood} onChange={mood => change(o => ({ ...o, music: { ...o.music, mood } }))} items={musics()} />
     {f.music.mood === 'mine' ? <Button kind="soft" icon="musical-notes" busy={busy === 'song'} disabled={!!busy} title={f.music.file ? t('غيّر الملف', 'Change the file') : t('اختار ملف صوت', 'Choose a sound file')} onPress={act('song', async () => { const d = await pickBytes(); if (d) { const r = await api<{ id: string }>('POST', '/files', d); change(o => ({ ...o, music: { ...o.music, file: r.id } })) } })} /> : null}
-    {f.music.mood !== 'none' ? <><T w={500} size={14}>{t('علو الموسيقى', 'Music volume')}</T><Chips value={f.music.volume} onChange={volume => change(o => ({ ...o, music: { ...o.music, volume } }))} items={[{ v: 2, label: t('واطي', 'Low') }, { v: 4, label: t('متوسط', 'Medium') }, { v: 7, label: t('عالي', 'High') }]} /></> : null}
+    {f.music.mood !== 'none' ? <><T w={500} size={14}>{t('علو الموسيقى', 'Music volume')}</T><Chips value={f.music.volume} onChange={volume => change(o => ({ ...o, music: { ...o.music, volume } }))} items={[{ v: 2, label: t('واطي', 'Low') }, { v: 4, label: t('متوسط', 'Medium') }, { v: 7, label: t('عالي', 'High') }]} />
+      <More title={t('بداية الموسيقى ونهايتها', 'When the music starts and ends')}><Lie film={f} v={f.music} set={p => change(o => ({ ...o, music: { ...o.music, ...p } }))} /></More></> : null}
+    <T w={500} size={14}>{t('تراكات الصوت', 'Sound tracks')}</T>
+    {f.tracks.map(k => <TrackCard key={k.id} film={f} k={k} set={p => change(o => ({ ...o, tracks: o.tracks.map(z => (z.id === k.id ? { ...z, ...p } : z)) }))} onRemove={() => change(o => ({ ...o, tracks: o.tracks.filter(z => z.id !== k.id) }))} onHear={async () => { await flush(); await playBytes((await api<{ data: Uint8Array }>('POST', `/films/${id}/listen`, { track: k.id })).data) }} />)}
+    {f.tracks.length < 12 ? <AddTrack onAdd={k => change(o => ({ ...o, tracks: [...o.tracks, k] }))} /> : null}
+    <Button kind="soft" icon="headset" busy={busy === 'listen'} disabled={!!busy || running} title={t('اسمع الصوت كله قبل ما تعمل الفيديو', 'Hear all the sound before making the video')} onPress={act('listen', async () => { await flush(); await playBytes((await api<{ data: Uint8Array }>('POST', `/films/${id}/listen`, {})).data) })} />
     <More>
       <Field label={t('الاسم', 'Title')} value={f.title} onChangeText={title => { if (title.trim()) change(o => ({ ...o, title })) }} maxLength={100} />
       <T w={500} size={14}>{t('المقاس', 'Shape')}</T><Chips value={f.shape} onChange={shape => change(o => ({ ...o, shape }))} items={shapes()} />

@@ -45,9 +45,9 @@ async function voiceOf(p: Platform, v: Key, man = false) {
 }
 const STYLE = 'warm, relaxed and friendly, like an Egyptian from Cairo talking to a friend, at a natural pace'
 /** Says it in an Egyptian voice. Null when no key can now, so the device's own voice takes over. */
-export async function sayGemini(p: Platform, all: Provider[], words: string, as: { man?: boolean; style?: string } = {}): Promise<Uint8Array | null> {
+export async function sayGemini(p: Platform, all: Provider[], words: string, as: { man?: boolean; style?: string; /** The better reader first, for a performance. */ best?: boolean } = {}): Promise<Uint8Array | null> {
   const style = as.style ?? STYLE
-  for (const v of own(all)) for (const model of ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview']) {
+  for (const v of own(all)) for (const model of [...(as.best ? ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'] : ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']), 'gemini-3.1-flash-tts-preview']) {
     const k = `${v.id}|${model}`; if (!ready(k)) continue
     const old = model.includes('preview')
     const r = await ask(p, v, `models/${model}:generateContent`, { contents: [{ role: 'user', parts: [old ? { text: `Say in Egyptian Arabic (Cairo), ${style}: ${words}` } : { text: words, speech_metadata: { style } }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: old ? { prebuiltVoiceConfig: { voiceName: as.man ? 'Charon' : 'Kore' } } : { voice: await voiceOf(p, v, as.man) } } } }, 12_000_000).catch(() => null)

@@ -12,7 +12,7 @@ import { calendarBetween, entryText, isIcal, readIcal } from './calendar'
 import { rootOf, undo } from './folder'
 import { b64, EMAIL, imap, type Account } from './mail'
 import { brief, dueEvents, finishEvent, saveEvent, snoozeEvent, spending } from './planner'
-import { film, keep, makeFilm, peek, plain as soundOf, sayKey, SHAPES, spell, siteOf, stock, stockOf, tryKey, told, wish, writeFilm, type Film, type SayAs, type Studio } from './film'
+import { film, keep, listen, makeFilm, peek, plain as soundOf, sayKey, SHAPES, spell, siteOf, stock, stockOf, tryKey, told, wish, writeFilm, type Film, type SayAs, type Studio } from './film'
 import { flat } from './find'
 import { addItems, askFor, brief as goalSoFar, itemsFrom, itemsOf, JUDGE, MOST, next as nextStep, PLANNER, ROUNDS, settle, verdict, type Item, type NewItem, type Project } from './project'
 import { chat, form, getJsonless, isAllowedProvider, findModels, isLoopback, places, tidyAddress, transcribe, type Message, type Provider, type ToolCall } from './net'
@@ -1329,6 +1329,7 @@ if (!await setting(q, 'learn_off') && safeRule(b.why)) await saveRule(q, b.memor
       return { task: r.id }
     }))],
     ['POST', new RegExp(`^/films/${ID}/still$`), on(z.object({ scene: id36 }).strict(), async (b, m, { db }) => { const f = await filmOf(db, m[1]); return { data: await peek(await studio(db, await keysOf(db)), m[1], f, sceneOf(f, b.scene)) } })],
+    ['POST', new RegExp(`^/films/${ID}/listen$`), on(z.object({ scene: id36.optional(), track: id36.optional() }).strict(), async (b, m, { db }) => ({ data: await listen(await studio(db, await keysOf(db)), m[1], await filmOf(db, m[1]), b) }))],
     ['POST', new RegExp(`^/films/${ID}/voice$`), on(z.object({ scene: id36, data: z.instanceof(Uint8Array).refine(d => d.length > 0 && d.length <= 10_000_000, 'التسجيل طويل').nullable() }).strict(), async (b, m, { db }) => {
       sceneOf(await filmOf(db, m[1]), b.scene)
       if (!b.data) return void await db.run("delete from film_part where film_id = ? and scene = ? and kind = 'own'", m[1], b.scene)

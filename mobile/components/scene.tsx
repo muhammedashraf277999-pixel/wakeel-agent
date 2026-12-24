@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Image, Pressable, View } from 'react-native'
 import { api, uuidv7 } from '../lib/api'
-import { angles, colors, cuts, kinds, lights, moods, moves, picture, places, poses, type Film, type Scene } from '../lib/film'
+import { angles, colors, cuts, feels, kinds, lights, moods, moves, picture, places, poses, type Film, type Scene } from '../lib/film'
 import { t } from '../lib/i18n'
 import { pickBytes } from '../lib/transfer'
 import { canFilm, manualStop, playBytes, record, stopListening } from '../lib/voice'
@@ -10,7 +10,7 @@ import { Button, Card, Chips, Field, Icon, More, Note, Row, T, useColors } from 
 
 const useAct = () => { const [busy, setBusy] = useState(''), [error, setError] = useState(''); return { busy, error, act: (k: string, fn: () => Promise<unknown>) => async () => { setBusy(k); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy('') } } }
 /** Records with the phone's recorder, or here until the second press. */
-function Recorder({ title, busy, onDone }: { title: string; busy: boolean; onDone: (d: Uint8Array) => Promise<void> }) {
+export function Recorder({ title, busy, onDone }: { title: string; busy: boolean; onDone: (d: Uint8Array) => Promise<void> }) {
   const [on, setOn] = useState(false), { error, act } = useAct()
   return <><Button kind={on ? 'bad' : 'soft'} icon={on ? 'stop' : 'mic'} busy={busy} disabled={busy} title={on ? t('خلصت', 'Done') : title} onPress={on ? () => stopListening() : act('rec', async () => { setOn(manualStop); let d: Uint8Array | null = null; try { d = await record() } finally { setOn(false) } if (d) await onDone(d) })} />{error ? <Note bad text={error} /> : null}</>
 }
@@ -76,6 +76,9 @@ export function SceneCard({ film, id, s, n, own, image, looking, onLook, set, on
         <Field label={t('عنوان على الشاشة (اختياري)', 'Title on the screen (optional)')} value={s.title} onChangeText={title => set({ title })} maxLength={60} />
       </More>
       <More title={t('الصوت والنطق', 'Voice and pronunciation')}>
+        {!own && film.voice.by === 'egypt' ? pick(t('المشاعر في الكلام', 'Feeling in the voice'), s.feel, feels(t('زي الفيديو', 'As the video')), feel => set({ feel })) : null}
+        {s.say && (own || film.voice.by !== 'none') ? <><Button kind="soft" icon="volume-medium" busy={busy === 'listen'} disabled={!!busy} title={t('اسمع المشهد', 'Hear the scene')} onPress={act('listen', async () => { await flush(); await playBytes((await api<{ data: Uint8Array }>('POST', `/films/${id}/listen`, { scene: s.id })).data) })} />
+          <T size={12} dim>{t('اللي بتسمعه هو نفسه اللي هيتحط في الفيديو، فمش بيستهلك حصتك مرتين.', 'What you hear is what goes into the video, so it does not use your free share twice.')}</T></> : null}
         <Recorder title={own ? t('سجّل المشهد تاني بصوتك', 'Record the scene again') : t('سجّل المشهد بصوتك', 'Record the scene yourself')} busy={busy === 'own'} onDone={async data => act('own', async () => { await flush(); await api('POST', `/films/${id}/voice`, { scene: s.id, data }); onOwn() })()} />
         {own ? <Button kind="soft" icon="refresh" disabled={!!busy} title={t('رجّع صوت الراوي', 'Back to the narrator')} onPress={act('own', async () => { await api('POST', `/films/${id}/voice`, { scene: s.id, data: null }); onOwn() })} /> : film.voice.by !== 'none' && s.say ? <Say film={film} text={s.say} /> : null}
       </More>
