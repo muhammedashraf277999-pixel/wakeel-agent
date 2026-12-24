@@ -2,9 +2,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Image, Pressable, View } from 'react-native'
 import { api, uuidv7 } from '../lib/api'
-import { angles, colors, cuts, feels, kinds, lights, moods, moves, paces, picture, places, poses, type Film, type Scene } from '../lib/film'
+import { angles, chosen, colors, cuts, feels, kinds, lights, moods, moves, paces, picture, places, poses, type Film, type Scene } from '../lib/film'
 import { t } from '../lib/i18n'
-import { pickBytes } from '../lib/transfer'
+import { pickMedia } from '../lib/transfer'
 import { canFilm, manualStop, playBytes, record, stopListening } from '../lib/voice'
 import { Narrator } from './narrator'
 import { Seconds } from './seconds'
@@ -48,7 +48,7 @@ export function SceneCard({ film, id, s, n, own, image, looking, start, onLook, 
         {image ? <Image source={{ uri: image }} style={{ width: '100%', height: '100%', opacity: looking ? 0.4 : 1 }} /> : <><Icon name={looking ? 'hourglass-outline' : 'eye-outline'} color={c.accent} /><T size={12} color={c.accent}>{looking ? t('لحظة', 'Wait') : t('شوفه', 'Look')}</T></>}
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={t(`عدّل المشهد ${n}`, `Edit scene ${n}`)} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={{ flex: 1, gap: 4, minHeight: 84 }}>
-        <Row><T size={13} w={700} color={c.accent} style={{ flex: 1 }}>{n}. {kinds().find(k => k.v === s.kind)!.label}{own ? ` · ${t('بصوتك', 'your voice')}` : ''}</T><Icon name={open ? 'chevron-up' : 'create-outline'} size={18} color={c.accent} /></Row>
+        <Row><T size={13} w={700} color={c.accent} style={{ flex: 1 }}>{n}. {kinds().find(k => k.v === s.kind)!.label}{chosen(s) ? ` · ${t('📌 اختيارك', '📌 your choice')}` : ''}{own ? ` · ${t('بصوتك', 'your voice')}` : ''}</T><Icon name={open ? 'chevron-up' : 'create-outline'} size={18} color={c.accent} /></Row>
         <T lines={open ? undefined : 5}>{s.say || t('من غير كلام', 'No words')}</T>
       </Pressable>
     </Row>
@@ -59,10 +59,11 @@ export function SceneCard({ film, id, s, n, own, image, looking, start, onLook, 
       {s.kind === 'real' ? <>
         <Button kind="soft" icon="search" busy={busy === 'clips'} disabled={!!busy || s.want.trim().length < 2} title={t('اختار اللقطة بنفسي', 'Choose the clip myself')} onPress={act('clips', async () => setClips(await api<Clip[]>('POST', '/films/stock', { query: s.want.trim(), shape: film.shape, size: film.size })))} />
         {clips ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{clips.map(k => <Pressable key={k.id} accessibilityRole="button" accessibilityLabel={t(`لقطة ${k.seconds} ثانية من ${k.by}`, `Clip of ${k.seconds} seconds by ${k.by}`)} onPress={() => set({ clip: { url: k.url, page: k.page, by: k.by.slice(0, 120), from: 0 } })} style={{ width: 92, height: 120, borderRadius: 12, overflow: 'hidden', borderWidth: 3, borderColor: s.clip?.url === k.url ? c.accent : c.line, backgroundColor: c.soft }}>{k.image ? <Image source={{ uri: picture(k.image) }} style={{ width: '100%', height: '100%' }} /> : null}</Pressable>)}</View> : null}
+        {s.clip ? <Button kind="soft" icon="close" title={t('شيل اختياري وسيب الوكيل يختار', 'Drop my choice and let the agent choose')} onPress={() => set({ clip: null })} /> : null}
         {clips && !clips.length ? <Note text={t('مفيش لقطات بالوصف ده. غيّره', 'No clips for this. Change the words')} /> : null}
         <T size={12} dim>{t('اللقطات من Pixabay أو Pexels أو Wikimedia Commons، واسم صاحبها بيتكتب مع النتيجة. ما تستخدمهاش كأن الشخص بيأيد منتجك.', 'Clips are from Pixabay, Pexels or Wikimedia Commons, and their makers are named with the result. Do not use them as if the person endorses your product.')}</T></> : null}
       {s.kind === 'mine' ? <>
-        <Button kind="soft" icon="images" busy={busy === 'file'} disabled={!!busy} title={s.file ? t('غيّر الملف', 'Change the file') : t('اختار صورة أو فيديو', 'Choose a picture or a video')} onPress={act('file', async () => mine(await pickBytes()))} />
+        <Button kind="soft" icon="images" busy={busy === 'file'} disabled={!!busy} title={s.file ? t('غيّر الملف', 'Change the file') : t('اختار صورة أو فيديو', 'Choose a picture or a video')} onPress={act('file', async () => { const bad = await pickMedia(false, mine); if (bad.length) throw new Error(bad[0]) })} />
         {canFilm ? <Button kind="soft" icon="videocam" busy={busy === 'film'} disabled={!!busy} title={t('صوّر دلوقتي', 'Film it now')} onPress={act('film', async () => { const d = await record(true); await mine(d && { name: `clip-${uuidv7().slice(0, 8)}.mp4`, data: d }) })} /> : null}</> : null}
       {s.kind === 'drawn' ? <>
         {pick(t('المكان', 'Place'), s.place, places(), place => set({ place }))}

@@ -12,9 +12,9 @@ import { Button, Card, Chips, Field, More, Note, Row, Screen, Skeleton, T } from
 import { Mic } from '../../components/voice'
 import { Watch } from '../../components/watch'
 import { api, uuidv7, useApi } from '../../lib/api'
-import { feels, hairs, musics, picture, seconds, shapes, spots, subtitles, type Film, type Scene } from '../../lib/film'
+import { feels, hairs, half, musics, picture, seconds, shapes, spots, spread, subtitles, type Film, type Scene } from '../../lib/film'
 import { t } from '../../lib/i18n'
-import { openFile, pickBytes } from '../../lib/transfer'
+import { openFile, pickBytes, pickMedia } from '../../lib/transfer'
 import { playBytes } from '../../lib/voice'
 import type { Films } from '../studio'
 
@@ -25,7 +25,7 @@ const ACCENTS = [{ v: '#0E7A5F', ar: 'أخضر', en: 'Green' }, { v: '#2F6FDE', 
 /** The storyboard: every scene can be seen and changed before the film is made, and after. */
 export default function FilmScreen() {
   const { id } = useLocalSearchParams<{ id: string }>(), client = useQueryClient(), q = useApi<Got>(`/films/${id}`, d => (d?.task && BUSY.includes(d.task.status) ? 2000 : false)), about = useApi<Films>('/films').data
-  const [f, setF] = useState<Film | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(''), [seen, setSeen] = useState<Record<string, { of: string; uri: string }>>({}), [looking, setLooking] = useState(''), [tab, setTab] = useState<'scenes' | 'sound' | 'look' | 'post'>('scenes'), [at, setAt] = useState(0), [opened, setOpened] = useState(false), [want, setWant] = useState(''), [told, setTold] = useState('')
+  const [f, setF] = useState<Film | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(''), [seen, setSeen] = useState<Record<string, { of: string; uri: string }>>({}), [looking, setLooking] = useState(''), [tab, setTab] = useState<'scenes' | 'sound' | 'look' | 'post'>('scenes'), [at, setAt] = useState(0), [opened, setOpened] = useState(false), [want, setWant] = useState(''), [told, setTold] = useState(''), [broken, setBroken] = useState<Record<string, string>>({})
   const latest = useRef<Film | null>(null), dirty = useRef(false), tried = useRef(new Set<string>()), past = useRef<Film[]>([]), next = useRef<Film[]>([]), last = useRef(0)
   useEffect(() => { if (q.data && !latest.current) { latest.current = q.data.film; setF(q.data.film) } }, [q.data])
   const flush = async () => { if (dirty.current && latest.current) { dirty.current = false; try { await api('POST', '/films', { id, film: latest.current }) } catch (e) { dirty.current = true; throw e } } }
@@ -37,24 +37,28 @@ export default function FilmScreen() {
   useEffect(() => () => { flush().catch(() => {}) }, [])
   const running = !!q.data?.task && BUSY.includes(q.data.task.status), task = useApi<{ status: string; work: Work | null; runs: { error: string | null }[] }>(q.data?.task ? `/tasks/${q.data.task.id}` : '/me', () => (running ? 1000 : false)).data
   const set = (n: number, p: Partial<Scene>) => change(o => ({ ...o, scenes: o.scenes.map((s, i) => (i === n ? { ...s, ...p } : s)) }))
-  const face = (s: Scene, o: Film) => JSON.stringify([s.kind, s.want, s.clip, s.file, s.place, s.light, s.color, s.angle, s.move, s.title, s.things, s.people, s.say, s.long, o.cast, o.shape, o.subs, o.spot, o.accent])
+  const face = (s: Scene, o: Film) => JSON.stringify([s.kind, s.want, s.clip, s.file, s.from, s.place, s.light, s.color, s.angle, s.move, s.title, s.things, s.people, s.say, s.long, o.cast, o.shape, o.subs, o.spot, o.accent])
   const look = async (s: Scene) => {
     const of = face(s, latest.current!); setLooking(s.id)
     try { await flush(); const r = await api<{ data: Uint8Array }>('POST', `/films/${id}/still`, { scene: s.id }); setSeen(o => ({ ...o, [s.id]: { of, uri: picture(r.data) } })) } finally { setLooking('') }
   }
-  // Drawn scenes cost nothing, so their pictures come by themselves, one after another.
+  // Drawn scenes and the person's own files cost nothing, so their pictures come by themselves, one after another. A file that does not open is told here, before the film is made.
   useEffect(() => {
     if (!f || looking || running) return
-    const s = f.scenes.find(x => x.kind === 'drawn' && seen[x.id]?.of !== face(x, f) && !tried.current.has(x.id + face(x, f))); if (!s) return
-    const k = setTimeout(() => { tried.current.add(s.id + face(s, f)); look(s).catch(() => {}) }, 900); return () => clearTimeout(k)
+    const s = f.scenes.find(x => (x.kind === 'drawn' || (x.kind === 'mine' && x.file)) && seen[x.id]?.of !== face(x, f) && !tried.current.has(x.id + face(x, f))); if (!s) return
+    const k = setTimeout(() => { tried.current.add(s.id + face(s, f)); look(s).then(() => setBroken(({ [s.id]: _, ...o }) => o), e => { if (s.kind === 'mine') setBroken(o => ({ ...o, [s.id]: (e as Error).message })) }) }, 900); return () => clearTimeout(k)
   }, [f, seen, looking, running])
   if (q.error) return <Screen back title={t('الفيديو', 'Video')}><Note bad text={(q.error as Error).message} /></Screen>
   if (!f) return <Screen back title={t('الفيديو', 'Video')}><Skeleton /></Screen>
   const act = (k: string, fn: () => Promise<unknown>) => async () => { setBusy(k); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy('') }
   const make = (quick: boolean) => act(quick ? 'quick' : 'make', async () => { await flush(); await api('POST', `/films/${id}/make`, { task: uuidv7(), quick }); await q.refetch() })
   const cur = f.scenes[Math.min(at, f.scenes.length - 1)], place = (fn: (l: Scene[], n: number) => Scene[], go = at) => { last.current = 0; change(o => ({ ...o, scenes: fn([...o.scenes], at) })); setAt(go); setOpened(false) }
-  // In the middle of the words, where a sentence ends if one does.
-  const half = (s: Scene): [string, string] | null => { const w = s.say.trim().split(/\s+/); if (w.length < 4) return null; const mid = w.length / 2, ends = w.flatMap((x, i) => (/[.!?؟،]$/.test(x) && i < w.length - 1 ? [i + 1] : [])).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid)), k = ends.length && Math.abs(ends[0] - mid) < w.length / 3 ? ends[0] : Math.round(mid); return [w.slice(0, k).join(' '), w.slice(k).join(' ')] }, parts = half(cur)
+  const parts = half(cur)
+  const files = act('files', async () => {
+    const got: string[] = [], bad = await pickMedia(true, async d => { got.push((await api<{ id: string }>('POST', '/files', d)).id) })
+    if (got.length) { last.current = 0; change(o => ({ ...o, scenes: spread(o, got, q.data?.own ?? [], uuidv7) })); setTold(t(`اتوزع ${got.length} من ملفاتك على المشاهد. غيّر ترتيبهم من الخط الزمني.`, `${got.length} of your files are on the scenes. Change their order on the timeline.`)) }
+    if (bad.length) setError(t(`ملفات ما دخلتش: ${bad.join('، ')}`, `Files left out: ${bad.join(', ')}`))
+  }), lame = f.scenes.flatMap((s, i) => (broken[s.id] && s.kind === 'mine' ? [i + 1] : [])), empty = f.only ? f.scenes.filter(s => s.kind !== 'mine' || !s.file).length : 0
   const ask = act('ask', async () => { await flush(); const r = await api<{ film: Film; told: string }>('POST', `/films/${id}/change`, { want: want.trim() }); last.current = 0; change(() => r.film); setTold(r.told); setWant('') })
   const stop = act('stop', async () => { await api('PATCH', `/tasks/${q.data!.task!.id}`, { action: 'cancel' }); await q.refetch() })
   const file = q.data?.file, preview = !!file?.name.startsWith('معاينة'), failed = q.data?.task?.status === 'failed' ? task?.runs?.[0]?.error : null, real = f.scenes.some(s => s.kind === 'real' && !s.clip) && about && !about.stock.length, cast = (n: number, p: Partial<Film['cast'][number]>) => change(o => ({ ...o, cast: o.cast.map((c, i) => (i === n ? { ...c, ...p } : c)) }))
@@ -72,6 +76,10 @@ export default function FilmScreen() {
     <Row><Button kind="soft" icon="arrow-undo" disabled={!past.current.length} title={t('تراجع', 'Undo')} style={{ flex: 1 }} onPress={step(past, next)} /><Button kind="soft" icon="arrow-redo" disabled={!next.current.length} title={t('إعادة', 'Redo')} style={{ flex: 1 }} onPress={step(next, past)} /></Row>
     <Chips value={tab} onChange={setTab} items={[{ v: 'scenes', label: t('المشاهد', 'Scenes') }, { v: 'sound', label: t('الأصوات', 'Sound') }, { v: 'look', label: t('الشكل', 'Look') }, { v: 'post', label: t('النشر', 'Publish') }]} />
     {tab === 'scenes' ? <>
+      <Button kind={empty ? undefined : 'soft'} icon="images" busy={busy === 'files'} disabled={!!busy || running} title={t('اختار صورك وفيديوهاتك (كذا ملف مرة واحدة)', 'Choose your pictures and videos (several at once)')} onPress={files} />
+      <Chips value={f.only ? 1 : 0} onChange={v => change(o => ({ ...o, only: !!v }))} items={[{ v: 0, label: t('ملفاتي واللي يختاره الوكيل', 'My files and what the agent finds') }, { v: 1, label: t('استخدم ملفاتي بس', 'Use only my files') }]} />
+      {empty ? <Note text={t(`فاضل ${count(empty)} من غير ملف منك.`, `${empty} scenes have no file of yours.`)} /> : null}
+      {lame.length ? <Note bad text={t(`ملفك ما اشتغلش في مشهد ${lame.join('، ')}. سبته زي ما هو، اختار غيره من المشهد نفسه.`, `Your file did not open in scene ${lame.join(', ')}. It was left as it is. Choose another in that scene.`)} /> : null}
       <Timeline film={f} seen={seen} at={at} onPick={n => { setAt(n); setOpened(n === at ? !opened : opened) }} onMove={by => place((l, n) => { const [x] = l.splice(n, 1); l.splice(n + by, 0, x); return l }, at + by)}
         onSplit={parts && !q.data?.own.includes(cur.id) ? () => place((l, n) => [...l.slice(0, n), { ...l[n], say: parts[0] }, { ...l[n], id: uuidv7(), say: parts[1], title: '', cut: 'cut' }, ...l.slice(n + 1)]) : null}
         onCopy={() => place((l, n) => [...l.slice(0, n + 1), { ...l[n], id: uuidv7() }, ...l.slice(n + 1)], at + 1)} onAdd={() => place((l, n) => [...l.slice(0, n + 1), { ...l[n], id: uuidv7(), say: '', title: '', clip: null, file: null }, ...l.slice(n + 1)], at + 1)} onRemove={() => place((l, n) => l.filter((_, i) => i !== n), Math.max(0, at - 1))} />

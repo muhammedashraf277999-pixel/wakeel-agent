@@ -24,6 +24,20 @@ export const hairs = (): List<Film['cast'][number]['hair']> => list({ short: t('
 export const paces = (): List<Scene['pace']> => list({ normal: t('عادي', 'Normal'), slow: t('على مهله', 'Slow'), fast: t('سريع', 'Fast') })
 export const subtitles = (): List<Film['subs']> => list({ words: t('كلمة كلمة', 'Word by word'), pill: t('شريط ملون', 'Coloured strip'), karaoke: t('كاريوكي', 'Karaoke'), lines: t('سطور', 'Lines'), off: t('من غير', 'Off') })
 export const spots = (): List<Film['spot']> => list({ low: t('تحت', 'Bottom'), middle: t('في النص', 'Middle'), high: t('فوق', 'Top') })
+/** What the person chose by hand for a scene, and nothing else may change. */
+export const chosen = (s: Scene) => (s.kind === 'mine' && !!s.file) || (s.kind === 'real' && !!s.clip)
+/** In the middle of the words, where a sentence ends if one does. */
+export const half = (s: Scene): [string, string] | null => { const w = s.say.trim().split(/\s+/); if (w.length < 4) return null; const mid = w.length / 2, ends = w.flatMap((x, i) => (/[.!?؟،]$/.test(x) && i < w.length - 1 ? [i + 1] : [])).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid)), k = ends.length && Math.abs(ends[0] - mid) < w.length / 3 ? ends[0] : Math.round(mid); return [w.slice(0, k).join(' '), w.slice(k).join(' ')] }
+/** The person's files over the scenes, in order. Scenes chosen before stay as they are. With more files than scenes the longest words are shared between two files, and what is left gets a scene without words. `spoken` are the scenes read in the person's own voice, which are not cut. */
+export function spread(f: Film, files: string[], spoken: string[], uid: () => string): Scene[] {
+  let l = f.scenes; const free = (s: Scene) => !(s.kind === 'mine' && s.file) && (f.only || !chosen(s)), open = () => l.filter(free).length
+  while (open() < files.length && l.length < 24) {
+    const cut = l.filter(s => free(s) && !spoken.includes(s.id) && half(s)).sort((a, b) => b.say.length - a.say.length)[0]
+    if (cut) { const [a, b] = half(cut)!; l = l.flatMap(s => (s === cut ? [{ ...s, say: a }, { ...s, id: uid(), say: b, title: '', cut: 'cut' as const }] : [s])) }
+    else l = [...l, { ...l[l.length - 1], id: uid(), say: '', title: '', long: 0, clip: null, file: null, kind: 'mine' }]
+  }
+  let n = 0; return l.map(s => { if (!free(s) || (n >= files.length && !f.only)) return s; const file = files[n++ % files.length]; return { ...s, kind: 'mine' as const, clip: null, file, from: 0 } })
+}
 export const lengthOf = (s: Scene) => Math.max(Math.max(s.long ? 0.5 : 2.6, s.say.split(/\s+/).filter(Boolean).length * 0.42) + 0.7, s.long)
 export const seconds = (f: Film) => Math.round(f.scenes.reduce((n, s) => n + lengthOf(s), 0))
 export const picture = (d: Uint8Array) => { let s = ''; for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000)); return `data:image/jpeg;base64,${btoa(s)}` }
