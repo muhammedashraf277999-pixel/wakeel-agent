@@ -30,7 +30,7 @@ export async function saveFile(q: Q, id: string, name: string, data: Uint8Array,
   const max = mime && isMedia(mime) ? mediaMax : MAX_FILE
   if (!data.length || data.length > max) throw new ApiError(400, `الحد الأقصى للملف ${max / 1e6} ميجا`)
   if (!mime) throw new ApiError(400, 'الأنواع المسموحة: ملفات نصية وأكواد، وcsv وjson وhtml وpdf وWord وExcel وPowerPoint وzip، وصور jpg وpng وwebp، وفيديو mp4 وmov وwebm وavi و3gp، وصوت mp3 وm4a وwav وogg')
-  const used = (await q.one<{ n: number }>('select coalesce(sum(size), 0) as n from file'))!.n
+  const used = (await q.one<{ n: number }>('select coalesce(sum(size), 0) as n from main.file'))!.n
   if (used + data.length > 500_000_000) throw new ApiError(400, 'مساحة الملفات امتلأت')
   await q.run('insert into file (id, run_id, name, mime, size, data, created_at) values (?,?,?,?,?,?,?)', id, runId, clean, mime, data.length, data, Date.now())
   return clean

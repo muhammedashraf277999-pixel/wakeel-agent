@@ -144,6 +144,14 @@ alter table task add column ultra integer not null default 0;
 alter table memory add column said text not null default '';
 create table edit (id text primary key, was text not null, now text not null, wish text not null default '', at integer not null);
 pragma user_version = 15;`
+// Long answers and whole files sit in the middle of these rows, so without an index every look walked past all of them, some once a second.
+const V16 = `
+create index if not exists run_unsent on run (status, send_at) where sent = 0;
+create index if not exists run_done on run (status, finished_at);
+create index if not exists task_digest on task (status) where digest is not null;
+create index if not exists file_new on file (created_at desc, id, name, mime, size);
+create index if not exists file_room on file (space_id, run_id, id);
+pragma user_version = 16;`
 
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
@@ -163,6 +171,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 13) await raw.exec(`begin; ${V13} commit;`)
   if (user_version < 14) await raw.exec(`begin; ${V14} commit;`)
   if (user_version < 15) await raw.exec(`begin; ${V15} commit;`)
+  if (user_version < 16) await raw.exec(`begin; ${V16} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

@@ -8,7 +8,8 @@ import { pickBytes } from './transfer'
 export async function listen(voice?: string, _handsFree?: boolean): Promise<string | null> {
   // With no internet, Egyptian speech is recorded and understood on the phone, if that was downloaded.
   if ((voice ?? 'ar-EG') === 'ar-EG' && (await Native.health()).includes('الاتصال: مفيش') && (await api<{ ready: boolean }>('GET', '/ear')).ready) {
-    const data = await Native.record(false).catch(() => null)
+    const data = await Native.record(false).catch(() => undefined)
+    if (data === null) return null // closed by the person
     if (data) return (await api<{ text: string }>('POST', '/transcribe', { name: 'voice.m4a', data })).text || null
   }
   return Native.listen(voice ?? (getLang() === 'ar' ? 'ar-EG' : 'en-US'))

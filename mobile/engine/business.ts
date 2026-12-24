@@ -3,6 +3,7 @@ import type { Q } from './db'
 import { parseLocal, saveEvent } from './planner'
 import { ApiError } from './platform'
 import type { RunCtx, Tool } from './tools'
+import { MASK, SHUT } from './veil'
 
 // Clients, what they were offered, what they owe, posts to publish, and the week in numbers. None of this asks a model.
 export type Item = { name: string; qty: number; price: number }
@@ -25,7 +26,7 @@ export async function saveBill(q: Q, b: NewBill) {
   const amount = round(b.items.length ? b.items.reduce((n, i) => n + i.qty * i.price, 0) : b.amount ?? 0); if (!(amount > 0)) throw new ApiError(400, 'اكتب المبلغ أو البنود بأسعارها')
   const old = await q.one('select kind, number, pays from bill where id = ?', b.id)
   if (old && JSON.parse(old.pays).reduce((n: number, p: Row) => n + p.amount, 0) > amount + 0.001) throw new ApiError(409, 'المدفوع أكبر من المبلغ الجديد')
-  const number = old?.number ?? ((await q.one<{ n: number | null }>('select max(number) as n from bill where kind = ?', b.kind))!.n ?? 0) + 1
+  const number = old?.number ?? ((await q.one<{ n: number | null }>('select max(number) as n from main.bill where kind = ?', b.kind))!.n ?? 0) + 1
   await q.run('insert into bill (id, space_id, kind, number, title, items, amount, currency, due, note, created_at, updated_at) values (?,(select id from space where id = ?),?,?,?,?,?,?,?,?,?,?) on conflict (id) do update set space_id = excluded.space_id, title = excluded.title, items = excluded.items, amount = excluded.amount, currency = excluded.currency, due = excluded.due, note = excluded.note, updated_at = excluded.updated_at',
     b.id, b.space, b.kind, number, b.title, JSON.stringify(b.items), amount, b.currency, b.due === null ? null : dayStart(b.due), b.note, Date.now(), Date.now())
   return billOf(q, b.id)
@@ -83,7 +84,7 @@ export async function week(q: Q, to = Date.now()) {
   return { from, to, done: await done(from, to), before: await done(prev, from), failed: await one("select count(*) as n from run where status = 'failed' and finished_at > ? and finished_at <= ?", from, to), files: await one('select count(*) as n from file where created_at > ? and created_at <= ?', from, to),
     top: (await q.all<{ title: string }>("select coalesce(c.title, t.title) as title from run r join task t on t.id = r.task_id left join chat c on c.id = t.chat_id where r.status = 'done' and r.finished_at > ? and r.finished_at <= ? and coalesce(c.space_id, t.space_id, '') not in (select id from space where locked = 1) group by coalesce(c.id, t.id) order by max(r.finished_at) desc limit 6", from, to)).map(r => r.title),
     used, spent: now, total: sum(now), last: sum(await spent(prev, from)), income: sum(got), late: late.map(b => ({ id: b.id, client: b.client, title: b.title, left: b.left, currency: b.currency })), owed: Object.fromEntries(Object.entries(totals(all)).filter(([, t]) => t.left).map(([k, t]) => [k, t.left])),
-    posts: await one('select count(*) as n from post where done = 1 and at > ? and at <= ?', from, to), next: (await q.all<{ title: string; at: number }>('select title, at from event where done = 0 and at > ? and at <= ? order by at limit 6', to, to + 7 * DAY)) }
+    posts: await one('select count(*) as n from post where done = 1 and at > ? and at <= ?', from, to), next: (await q.all<{ title: string; at: number }>(`select case when space_id in (select id from space where locked = 1) then '${MASK}' else title end as title, at from event where done = 0 and at > ? and at <= ? order by at limit 6`, to, to + 7 * DAY)) }
 }
 const money = (m: Record<string, number>) => Object.entries(m).map(([k, v]) => `${v} ${k}`).join(' و')
 export function weekText(w: Week) {
@@ -97,9 +98,9 @@ export const busyWeek = (w: Week) => !!(w.done || w.spent.length || w.posts || w
 // ---- for the agent
 const S = (description: string) => ({ type: 'string', description }), word = (a: Row, k: string, max: number) => (typeof a[k] === 'string' ? a[k].trim().slice(0, max) : '')
 async function clientOf(x: RunCtx, name: string, make: boolean) {
-  const all = await x.db.all<{ id: string; title: string; locked: number }>('select id, title, locked from space order by updated_at desc'), flat = (s: string) => s.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').toLowerCase().trim(), n = flat(name)
-  const hit = all.find(s => flat(s.title) === n) ?? (all.filter(s => flat(s.title).includes(n)).length === 1 ? all.find(s => flat(s.title).includes(n)) : undefined); if (hit) return hit.id
-  if (!make) throw new Error(`مفيش عميل بالاسم ده. العملاء: ${all.slice(0, 30).map(s => s.title).join('، ') || 'مفيش'}`)
+  const all = await x.db.all<{ id: string; title: string; seen: number }>('select id, title, id in (select id from space) as seen from main.space order by updated_at desc'), flat = (s: string) => s.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').toLowerCase().trim(), n = flat(name)
+  const hit = all.find(s => flat(s.title) === n) ?? (all.filter(s => flat(s.title).includes(n)).length === 1 ? all.find(s => flat(s.title).includes(n)) : undefined); if (hit && !hit.seen) throw new ApiError(423, SHUT); if (hit) return hit.id
+  if (!make) throw new Error(`مفيش عميل بالاسم ده. العملاء: ${all.filter(s => s.seen).slice(0, 30).map(s => s.title).join('، ') || 'مفيش'}`)
   const id = x.uid(); await x.db.run('insert into space (id, title, about, created_at, updated_at) values (?,?,?,?,?)', id, name.slice(0, 100), '', Date.now(), Date.now()); return id
 }
 const at = (v: unknown, what: string) => { const t = parseLocal(v); if (!t) throw new Error(`اكتب ${what} بالشكل YYYY-MM-DDTHH:mm`); return t }

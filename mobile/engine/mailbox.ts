@@ -5,7 +5,7 @@ import { hashOf } from './store'
 
 // Moving mail to the trash and sorting it under labels. Both are worked out first, shown with their counts and a sample,
 // and then done to exactly the messages that were shown.
-const CAP = 20_000, STEP = 400, KEEP = 5
+const CAP = 20_000, STEP = 400, /** Changes go in small parts: the phone gives up on an answer after 30 seconds. */ PART = 100, KEEP = 5
 export type Folder = { name: string; rule: string }
 type Item = [uid: number, msgid: string, inbox: 0 | 1]
 type Plan = { user: string; box: string; valid: string; at: number; items?: Item[]; folders?: { name: string; uids: number[] }[] }
@@ -51,7 +51,7 @@ async function planning(x: Ctx, key: string, make: () => Promise<Plan>) {
   await finish(x, key); await x.db.run("delete from setting where k like 'mail_plan:%' and json_extract(v, '$.at') < ?", Date.now() - 3 * 86_400_000)
   const p = await make(); await store(x.db, key, p); return p
 }
-const planned = async (x: Ctx, key: string, a: Account) => { const p = await load<Plan>(x.db, key); if (!p || p.user !== a.user) throw new Error('ماعرفتش أجهز القايمة من Gmail، فما اتعملش أي تغيير. نادي الأداة تاني علشان تتعرض على صاحبك ويوافق عليها.'); return p }
+const planned = async (x: Ctx, key: string, a: Account) => { const p = await load<Plan>(x.db, key); if (!p || p.user !== a.user) throw new Error('مفيش قايمة موافق عليها: يا إما اتنفذت قبل كده، يا إما Gmail ما ردش، وما اتعملش أي تغيير دلوقتي. نادي الأداة تاني علشان تتعرض على صاحبك ويوافق عليها.'); return p }
 const same = (now: string, then: string) => { if (now !== then) throw new Error('Gmail غيّر ترقيم الرسايل من وقت الموافقة، فما اتعملش أي تغيير. اطلبها تاني.') }
 const remember = async (x: Ctx, d: Done) => store(x.db, 'mail_undo', [d, ...(await load<Done[]>(x.db, 'mail_undo') ?? []).filter(z => z.id !== d.id)].slice(0, KEEP))
 const audit = (x: Ctx, action: string, detail: string) => x.db.run('insert into audit (id, action, detail, at) values (?,?,?,?)', x.uid(), action, detail, Date.now())
@@ -90,7 +90,7 @@ export async function trash(x: Ctx, a: Account, w: Which) {
     const bin = marked(await boxes(cmd), '\\trash'); if (!bin) throw new Error('سلة المهملات مخفية من IMAP. من إعدادات Gmail على الكمبيوتر: التصنيفات، وقدام "سلة المهملات" علّم "إظهار في IMAP"')
     same((await open(cmd, plan.box, true)).valid, plan.valid)
     await remember(x, { id: key, title: `نقل ${items.length} إيميل لسلة المهملات`, at: Date.now(), user: a.user, items })
-    for (const [i, part] of parts(items).entries()) { await cmd(`UID MOVE ${spans(part.map(z => z[0]))} ${bin}`); x.tick?.('بينقل لسلة المهملات', Math.min((i + 1) * STEP, items.length), items.length) }
+    for (const [i, part] of parts(items, PART).entries()) { await cmd(`UID MOVE ${spans(part.map(z => z[0]))} ${bin}`); x.tick?.('بينقل لسلة المهملات', Math.min((i + 1) * PART, items.length), items.length) }
   })
   await finish(x, key); await audit(x, 'mail_trashed', String(items.length))
   return `اتنقل ${items.length} إيميل لسلة المهملات. يرجعوا بزرار التراجع في صفحة Gmail في البرنامج، أو قول لي أرجعهم.`
@@ -147,7 +147,7 @@ export async function sort(x: Ctx, a: Account, folders: Folder[], names?: string
     let n = 0
     for (const j of jobs) {
       if (!have.some(b => b.name === j.name)) await cmd(`CREATE ${j.label}`)
-      for (const part of parts(j.uids)) { await cmd(`UID STORE ${spans(part)} +X-GM-LABELS (${j.label})`); x.tick?.(`بيرتب: ${j.name}`, n += part.length, total) }
+      for (const part of parts(j.uids, PART)) { await cmd(`UID STORE ${spans(part)} +X-GM-LABELS (${j.label})`); x.tick?.(`بيرتب: ${j.name}`, n += part.length, total) }
       said.push(`${j.name}: ${want.get(j.name)?.length ?? j.uids.length}`)
     }
   })
@@ -168,12 +168,12 @@ export async function undoMail(x: Ctx, a: Account, id?: string) {
       // A moved message gets a new number, so it is found by the id that Gmail never changes.
       const want = new Map(d.items.map(i => [i[1], i[2]])), back: [number[], number[]] = [[], []]
       for (const r of await cmd('UID FETCH 1:* (UID X-GM-MSGID)')) { const u = r.line.match(/\bUID (\d+)/)?.[1], w = want.get(r.line.match(/X-GM-MSGID (\d+)/)?.[1] ?? ''); if (u && w !== undefined) back[w].push(+u) }
-      for (const [to, uids] of [['INBOX', back[1]], [whole(l), back[0]]] as const) for (const part of parts(uids)) { await cmd(`UID MOVE ${spans(part)} ${to}`); n += part.length }
+      for (const [to, uids] of [['INBOX', back[1]], [whole(l), back[0]]] as const) for (const part of parts(uids, PART)) { await cmd(`UID MOVE ${spans(part)} ${to}`); n += part.length }
     } else {
       same((await open(cmd, d.box!, true)).valid, d.valid!)
       for (const f of d.folders!) {
         const label = quote(packName(f.name)); if (!l.some(b => b.name === f.name)) continue
-        for (const part of parts(f.uids)) { await cmd(`UID STORE ${spans(part)} -X-GM-LABELS (${label})`); n += part.length }
+        for (const part of parts(f.uids, PART)) { await cmd(`UID STORE ${spans(part)} -X-GM-LABELS (${label})`); n += part.length }
         // A folder made for this goes too, unless something else was put in it since.
         if (f.made && /MESSAGES 0\b/i.test((await cmd(`STATUS ${label} (MESSAGES)`)).map(r => r.line).join())) await cmd(`DELETE ${label}`)
       }

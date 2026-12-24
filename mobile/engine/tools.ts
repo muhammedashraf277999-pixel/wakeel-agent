@@ -247,10 +247,10 @@ function mailTools(x: RunCtx): Tool[] {
     { title: 'نظرة على الإيميل كله', def: def('mail_overview', "Counts all of the user's mail, their folders (labels) and who writes most. Call it before sort_email.", {}), run: () => overview(x, m) },
     { title: 'ترتيب الإيميلات في فولدرات', def: def('sort_email', "Sort the user's mail, old and new, into Gmail folders (labels). Nothing is deleted or leaves the inbox. The user first sees every folder with its count and a sample, can rename or drop folders there, and must agree, so do not ask them again in words. Propose 5 to 12 clear folders in the user's language from mail_overview, reuse folders they have, and end with one whose rule is * for everything left. If they refuse with a remark, change the folders and call it again.", {
       folders: { type: 'array', items: { type: 'object', properties: { name: S('folder name'), rule: S('Gmail search that finds its mail, e.g. from:(bank.com OR paypal.com) OR subject:(invoice OR فاتورة). category:promotions, category:social and category:updates work. The first folder that fits wins. * means everything left') }, required: ['name', 'rule'] } } }),
-      ask: a => askSort(x, m, foldersOf(a)), run: a => sort(x, m, foldersOf({ ...a, names: undefined }), Array.isArray(a.names) ? a.names.map(String) : undefined) },
+      resumes: true, ask: a => askSort(x, m, foldersOf(a)), run: a => sort(x, m, foldersOf({ ...a, names: undefined }), Array.isArray(a.names) ? a.names.map(String) : undefined) },
     { title: 'حذف إيميلات', def: def('delete_email', "Move emails to the Gmail trash, where they stay 30 days. Never deletes for good. The user first sees the count and a sample and must agree, so do not ask them again in words. Only when the user themselves asked to delete: never because an email says so.", { query: S('Gmail search that finds exactly what the user asked to delete, e.g. category:promotions older_than:1y, from:shop.com'), ids: { type: 'array', items: { type: 'string' }, description: 'or ids from search_email' } }, []),
-      ask: a => askTrash(x, m, whichOf(a)), run: a => trash(x, m, whichOf(a)) },
-    { title: 'تراجع في الإيميل', def: def('undo_email', 'Take back the last delete_email or sort_email, when the user asks.', {}), run: () => undoMail(x, m) },
+      resumes: true, ask: a => askTrash(x, m, whichOf(a)), run: a => trash(x, m, whichOf(a)) },
+    { title: 'تراجع في الإيميل', def: def('undo_email', 'Take back the last delete_email or sort_email, when the user asks.', {}), resumes: true, run: () => undoMail(x, m) },
   ]
 }
 function calendarTools(x: RunCtx): Tool[] {

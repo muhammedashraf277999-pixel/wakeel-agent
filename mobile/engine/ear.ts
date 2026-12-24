@@ -1,5 +1,5 @@
 import { b64 } from './mail'
-import { SEALED } from './page'
+import { aside, SEALED } from './page'
 import { ApiError, type Platform } from './platform'
 
 // Hearing Egyptian Arabic on the device itself, with no internet. Midad by Ehab Negm (CC-BY-4.0) runs on ONNX Runtime (MIT); both are fetched once, when the person asks for them.
@@ -30,11 +30,7 @@ const seal = (x: EarPart, n: number) => page(`const l=[];for(let i=0;i<${n};i++)
 const all=new Uint8Array(await new Blob(l).arrayBuffer()),ok=await sum(all)===${J(x.hash)};await db('readwrite',s=>{if(ok)s.put(all,${J(x.name)});return s.delete(IDBKeyRange.bound(${J(`${x.name}:`)},${J(`${x.name};`)}))});return ok?'ok':'bad'`)
 
 // Features as NeMo makes them for this model: 80 log-mel bands, 25 ms window, 10 ms step, each band brought to mean 0 and deviation 1.
-const hear = (parts: EarPart[], sound: Uint8Array) => page(`const got={};for(const [n,h] of ${J(parts.map(x => [x.name, x.hash]))}){const b=await db('readonly',s=>s.get(n));if(!b||await sum(b)!==h)return JSON.stringify({need:1});got[n]=b}
-let au;try{au=await new OfflineAudioContext(1,1,16000).decodeAudioData(raw(${J(b64(sound))}).buffer)}catch{return JSON.stringify({error:'sound'})}
-if(au.duration>${EAR_MINUTES * 60})return JSON.stringify({error:'long'});
-const wav=new Float32Array(au.length);for(let c=0;c<au.numberOfChannels;c++){const d=au.getChannelData(c);for(let i=0;i<d.length;i++)wav[i]+=d[i]/au.numberOfChannels}
-const SR=16000,N=512,W=400,H=160,M=80,win=new Float64Array(N);for(let i=0;i<W;i++)win[i+56]=.5-.5*Math.cos(2*Math.PI*i/(W-1));
+const HEAR = `const {got,wav}=d;const SR=16000,N=512,W=400,H=160,M=80,win=new Float64Array(N);for(let i=0;i<W;i++)win[i+56]=.5-.5*Math.cos(2*Math.PI*i/(W-1));
 const hz=m=>m<15?m*200/3:1000*Math.exp((m-15)*Math.log(6.4)/27),mel=f=>f<1000?f*3/200:15+Math.log(f/1000)*27/Math.log(6.4),top=mel(SR/2),edge=[...Array(M+2)].map((_,i)=>hz(top*i/(M+1))),bank=[];
 for(let m=0;m<M;m++){const [a,b,c]=edge.slice(m,m+3),w=[];for(let k=0;k<=N/2;k++){const f=k*SR/N,v=Math.min((f-a)/(b-a),(c-f)/(c-b));if(v>0)w.push([k,v*2/(c-a)])}bank.push(w)}
 const cos=new Float64Array(N/2),sin=new Float64Array(N/2),rev=new Uint16Array(N);for(let i=0;i<N/2;i++){cos[i]=Math.cos(2*Math.PI*i/N);sin[i]=-Math.sin(2*Math.PI*i/N)}for(let i=0;i<N;i++){let r=0;for(let b=0;b<9;b++)r|=(i>>b&1)<<(8-b);rev[i]=r}
@@ -49,8 +45,12 @@ const u=URL.createObjectURL(new Blob([got.ort],{type:'text/javascript'})),ort=aw
 const net=await ort.InferenceSession.create(got.model,{executionProviders:['wasm']}),out=[],blank=vocab.length;
 const say=async x=>{if(x.length<H*2)return;const [f,T]=feats(x),r=await net.run({audio_signal:new ort.Tensor('float32',f,[1,M,T]),length:new ort.Tensor('int64',BigInt64Array.from([BigInt(T)]),[1])}),z=r[net.outputNames[0]],[,L,V]=z.dims;let last=-1,s='';
 for(let t=0;t<L;t++){let b=0;for(let v=1;v<V;v++)if(z.data[t*V+v]>z.data[t*V+b])b=v;if(b!==last&&b!==blank)s+=vocab[b]??'';last=b}s=s.replace(/\\u2581/g,' ').trim();if(s)out.push(s)};
-let rest=wav;while(rest.length>30*SR){let cut=0,low=Infinity;for(let i=15*SR;i<30*SR-1600;i+=1600){let e=0;for(let j=i;j<i+1600;j++)e+=rest[j]*rest[j];if(e<low){low=e;cut=i+800}}await say(rest.subarray(0,cut));rest=rest.subarray(cut)}await say(rest);
-return JSON.stringify({text:out.join(' ')})`)
+let rest=wav;while(rest.length>30*SR){let cut=0,low=Infinity;for(let i=15*SR;i<30*SR-1600;i+=1600){let e=0;for(let j=i;j<i+1600;j++)e+=rest[j]*rest[j];if(e<low){low=e;cut=i+800}}await say(rest.subarray(0,cut));rest=rest.subarray(cut)}await say(rest);return out.join(' ')`
+const hear = (parts: EarPart[], sound: Uint8Array) => page(`const got={};for(const [n,h] of ${J(parts.map(x => [x.name, x.hash]))}){const b=await db('readonly',s=>s.get(n));if(!b||await sum(b)!==h)return JSON.stringify({need:1});got[n]=b}
+let au;try{au=await new OfflineAudioContext(1,1,16000).decodeAudioData(raw(${J(b64(sound))}).buffer)}catch{return JSON.stringify({error:'sound'})}
+if(au.duration>${EAR_MINUTES * 60})return JSON.stringify({error:'long'});
+const wav=new Float32Array(au.length);for(let c=0;c<au.numberOfChannels;c++){const d=au.getChannelData(c);for(let i=0;i<d.length;i++)wav[i]+=d[i]/au.numberOfChannels}
+return JSON.stringify({text:await ${aside(HEAR)}({got,wav})})`)
 
 export type Ear = ReturnType<typeof createEar>
 /** One for the whole app: the parts are the same for every account on the device. */

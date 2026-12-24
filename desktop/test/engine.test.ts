@@ -196,7 +196,7 @@ const inbox = `From: =?UTF-8?B?${Buffer.from('محمد').toString('base64')}?= <
 // The rest of the mailbox: numbers change when a message moves, its Gmail id does not.
 type Mail = { id: string; from: string; subject: string; labels: string[]; trash?: boolean; uid: number }
 const mails: Mail[] = ([['shop@ads.com', 'خصم 50%'], ['shop@ads.com', 'عرض "اليوم"\r\n موافق'], ['bank@bank.com', 'كشف حساب'], ['sam@x.com', 'سلام'], ['old@bank.com', 'قديم']] as const).map(([from, subject], i) => ({ id: `90071992547409930${i}`, from, subject, uid: i + 1, labels: i === 4 ? ['&BigGRg-'] : ['\\Inbox'] }))
-const folders = new Set(['&BigGRg-']); let uids = 100
+const folders = new Set(['&BigGRg-']); let uids = 100, cutAt = 0 // the line drops at this many changes
 const ALL = '"[Gmail]/All Mail"', BIN = '"[Gmail]/Trash"'
 function mailbox(l: string, box: string, query: string | null): string[] | null {
   const here = mails.filter(m => (box === BIN) === !!m.trash && (box !== 'INBOX' || m.labels.includes('\\Inbox'))), cmd = l.replace(/^\S+ /, '')
@@ -205,7 +205,7 @@ function mailbox(l: string, box: string, query: string | null): string[] | null 
   let m = cmd.match(/^UID SEARCH X-GM-LABELS "(.+)"/); if (m) return [`* SEARCH ${here.filter(z => z.labels.includes(m![1])).map(z => z.uid).join(' ')}`]
   m = cmd.match(/^UID FETCH (\S+) \(UID X-GM-MSGID/); if (m) return among(m[1]).map(z => `* 1 FETCH (UID ${z.uid} X-GM-MSGID ${z.id} X-GM-LABELS (${z.labels.map(q => `"${q.replace('\\', '\\\\')}"`).join(' ')}))`)
   m = cmd.match(/^UID FETCH (\S+) \(UID BODY/); if (m && box !== 'INBOX') return among(m[1]).map(z => { const h = `From: ${z.from}\r\nSubject: ${`=?UTF-8?B?${Buffer.from(z.subject).toString('base64')}?=`}\r\n\r\n`; return `* 1 FETCH (UID ${z.uid} BODY[HEADER] {${h.length}}\r\n${h})` })
-  m = cmd.match(/^UID MOVE (\S+) (.+)$/); if (m) { mailed.push(cmd); for (const z of among(m[1])) { z.uid = uids++; z.trash = m[2] === BIN; z.labels = z.labels.filter(q => q !== '\\Inbox'); if (m[2] === 'INBOX') z.labels.push('\\Inbox') } return [] }
+  m = cmd.match(/^UID MOVE (\S+) (.+)$/); if (m) { if (cutAt && !--cutAt) return null; mailed.push(cmd); for (const z of among(m[1])) { z.uid = uids++; z.trash = m[2] === BIN; z.labels = z.labels.filter(q => q !== '\\Inbox'); if (m[2] === 'INBOX') z.labels.push('\\Inbox') } return [] }
   m = cmd.match(/^UID STORE (\S+) ([+-])X-GM-LABELS \("(.+)"\)/); if (m) { assert.ok(folders.has(m[3])); mailed.push(cmd); for (const z of among(m[1])) z.labels = [...z.labels.filter(q => q !== m![3]), ...(m[2] === '+' ? [m[3]] : [])]; return [] }
   m = cmd.match(/^(CREATE|DELETE) "(.+)"/); if (m) { mailed.push(cmd); m[1] === 'CREATE' ? folders.add(m[2]) : folders.delete(m[2]); return [] }
   m = cmd.match(/^STATUS "(.+)"/); if (m) return [`* STATUS "${m[1]}" (MESSAGES ${mails.filter(z => z.labels.includes(m![1])).length})`]
@@ -213,6 +213,7 @@ function mailbox(l: string, box: string, query: string | null): string[] | null 
   return null
 }
 async function gmail(host: string) {
+  let gone = false
   const out: Buffer[] = []; let box = 'INBOX', last = ''; let got = '', data = false, want = 0, adding = 0, end = '', wake = () => {}
   const put = (s: string) => { out.push(Buffer.from(s)); wake() }
   put(host.startsWith('imap') ? '* OK hi\r\n' : '220 hi\r\n')
@@ -223,11 +224,11 @@ async function gmail(host: string) {
     if (lit) { if (l.includes('APPEND')) { mailed.push(`draft ${l}`); adding = +lit[1]; end = tag } else want = 1; return put('+ go\r\n') }
     if (l.includes('LIST ""')) return put(`* LIST (\\HasNoChildren) "/" "INBOX"\r\n* LIST (\\HasNoChildren \\Drafts) "/" "[Gmail]/&BmUGMwZIBi8GJwYq-"\r\n* LIST (\\All \\HasNoChildren) "/" ${ALL}\r\n* LIST (\\HasNoChildren \\Trash) "/" ${BIN}\r\n${[...folders].map(n => `* LIST (\\HasNoChildren) "/" "${n}"\r\n`).join('')}${tag} OK\r\n`)
     if (l.includes('LOGIN') && !l.includes('abcdefghijklmnop')) return put(`${tag} NO [AUTHENTICATIONFAILED] x\r\n`)
-    const st = mailbox(l, box, null), at = l.match(/ (?:SELECT|EXAMINE) (.+)$/); if (at) box = at[1]; if (st) return put(`${st.map(z => `${z}\r\n`).join('')}${tag} OK\r\n`)
+    const live = cutAt, st = mailbox(l, box, null); if (live === 1 && !cutAt) { gone = true; return wake() } const at = l.match(/ (?:SELECT|EXAMINE) (.+)$/); if (at) box = at[1]; if (st) return put(`${st.map(z => `${z}\r\n`).join('')}${tag} OK\r\n`)
     if (l.includes('HEADER.FIELDS')) { const h = inbox.split('\r\n\r\n')[0]; put(`* 1 FETCH (UID 9 FLAGS () BODY[HEADER.FIELDS (FROM)] {${Buffer.byteLength(h)}}\r\n${h})\r\n`) } else if (l.includes('BODY.PEEK[]')) put(`* 1 FETCH (UID 9 BODY[]<0> {${Buffer.byteLength(inbox)}}\r\n${inbox})\r\n`)
     put(`${tag} OK\r\n`)
   }
-  return { async write(b: Uint8Array) { if (adding) { adding -= b.length; if (adding <= 0) { adding = 0; put(`${end} OK\r\n`) } return } got += Buffer.from(b).toString(); for (let i; (i = got.indexOf('\r\n')) >= 0;) { const l = got.slice(0, i); got = got.slice(i + 2); line(l) } }, async read() { while (!out.length) await new Promise<void>(r => { wake = r }); const b = out.shift()!; if (b.length > 7) { out.unshift(b.subarray(7)); return new Uint8Array(b.subarray(0, 7)) } return new Uint8Array(b) }, async close() {} }
+  return { async write(b: Uint8Array) { if (adding) { adding -= b.length; if (adding <= 0) { adding = 0; put(`${end} OK\r\n`) } return } got += Buffer.from(b).toString(); for (let i; (i = got.indexOf('\r\n')) >= 0;) { const l = got.slice(0, i); got = got.slice(i + 2); line(l) } }, async read() { while (!out.length && !gone) await new Promise<void>(r => { wake = r }); const b = out.shift(); if (!b) return new Uint8Array(0); if (b.length > 7) { out.unshift(b.subarray(7)); return new Uint8Array(b.subarray(0, 7)) } return new Uint8Array(b) }, async close() {} }
 }
 const pad2 = (n: number) => String(n).padStart(2, '0'), ymd = (d: Date) => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`, back = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d }
 const ICS = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;TZID=Africa/Cairo:${ymd(back(7))}T235800\r\nDTEND;TZID=Africa/Cairo:${ymd(back(7))}T235900\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:اجتماع\\, أسبوعي\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\nDTSTART;VALUE=DATE:${ymd(new Date())}\r\nSUMMARY:Long \r\n title\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`
@@ -670,11 +671,27 @@ assert.equal(packName('شغل & عمل'), '&BjQGOgZE- &- &BjkGRQZE-'); assert.eq
   await api('POST', `/steps/${sorted.steps.at(-1).id}`, { approve: true, names: ['فلوس', 'إعلانات', ''] }); await wait(sorted.id, 'done')
   assert.deepEqual(labels(), ['\\Inbox+إعلانات', '\\Inbox+إعلانات', '\\Inbox+فلوس', '\\Inbox', `${was[4]}+فلوس`]); assert.ok(!folders.has(packName('الباقي')))
   const [last] = (await api('GET', '/google')).undo; assert.match(last.title, /ترتيب 4 إيميل في 2 فولدر/); await api('POST', '/google/mail/undo', { id: last.id }); assert.deepEqual(labels(), was); assert.equal(folders.size, 1)
-  await refused(api('POST', '/google/mail/undo', { id: last.id }), 404); ok('Gmail: trash and folders only after a yes, to exactly what was shown, names as the person changed them, and undone')
+  await refused(api('POST', '/google/mail/undo', { id: last.id }), 404)
+  // A big delete goes in parts. The line drops between them: the rest goes when it is back, nothing is asked again, and the undo brings all of it.
+  const few = mails.length; for (let i = 0; i < 250; i++) mails.push({ id: `80071992547409${1000 + i}`, from: 'bulk@ads2.com', subject: 'x', labels: i % 2 ? ['\\Inbox'] : [], uid: 1000 + i }); uids = 5000
+  const big = await doing([['delete_email', { query: 'from:ads2.com' }]], 'waiting_approval'), at0 = mailed.length; cutAt = 2; await yes(big); assert.equal(cutAt, 0); assert.equal(mails.filter(m => m.trash).length, 250); assert.ok(mailed.length - at0 >= 3)
+  const undos = (await api('GET', '/google')).undo; assert.equal(undos.filter((u: any) => u.title.includes('250')).length, 1); assert.match((await api('POST', '/google/mail/undo', { id: undos[0].id })).text, /رجع 250/); assert.equal(mails.filter(m => m.labels.includes('\\Inbox')).length, few - 1 + 125); mails.splice(few)
+  ok('Gmail: trash and folders only after a yes, to exactly what was shown, names as the person changed them, and undone')
 }
 await refused(api('POST', '/google/ical', { url: 'https://evil.test/a.ics' }), 400); await api('POST', '/google/ical', { url: 'https://calendar.google.com/calendar/ical/me/private-1/basic.ics' })
 const wk = (await api('POST', '/google/week')).map((x: any) => x.title); assert.ok(wk.includes('Long title'), wk.join()); const t0 = +back(0); assert.equal(readIcal(ICS, t0 - 86_400_000 * 30, t0 + 86_400_000 * 30).filter(x => x.title === 'اجتماع, أسبوعي').length, 6 - (new Date(t0 + 86_400_000 * 30) > back(-28) ? 0 : 1))
 await api('POST', '/brief', { time: `${pad2(new Date().getHours())}:00` }); await until('brief', () => sent.some(x => x.body.text?.includes('صباح الخير') && x.body.text.includes('Long title'))); ok('Google Calendar is read, repeats included, and joins the morning brief')
+{ // A locked room is closed to the agent too, except in that room's own work.
+  const room = id(), ev = id(), look: [string, object][] = [['list_files', {}], ['search_files', { query: 'zarqaa' }], ['read_file', { name: 'room.txt' }], ['clients', { action: 'list' }], ['clients', { action: 'invoice', client: 'Hidden Co', items: [{ name: 'x', price: 5 }] }], ['list_events', {}], ['projects', { action: 'list' }]]
+  await api('POST', '/spaces', { id: room, title: 'Hidden Co' }); await api('POST', '/files', { name: 'room.txt', data: bytes('zarqaa 99'), space: room })
+  await api('POST', '/bills', { id: id(), space: room, kind: 'invoice', title: 'roombill', amount: 77 }); await api('POST', `/spaces/${room}/follow`, { id: ev, at: Date.now() + 86_400_000, note: 'roomnote' })
+  const all = await said(look); for (const w of ['room.txt', 'zarqaa 99', 'roombill', 'roomnote']) assert.ok(all.includes(w), w)
+  await api('POST', `/spaces/${room}/lock`); const hid = await said(look); for (const w of ['zarqaa 99', 'roombill', 'roomnote', 'room.txt (']) assert.ok(!hid.includes(w), w); assert.match(hid, /مقفولة/); assert.equal((await api('GET', '/events')).find((z: any) => z.id === ev).title, 'موعد في مساحة مقفولة')
+  await refused(api('POST', '/events', { id: ev, title: 'x', at: Date.now() + 90_000_000 }), 423); assert.ok(!(await api('POST', '/do', { tool: 'search_files', args: { query: 'zarqaa' } }).then((r: any) => r.text, String)).includes('zarqaa 99'))
+  const inside_ = id(); await api('POST', '/tasks', { id: inside_, prompt: `do:${JSON.stringify([['read_file', { name: 'room.txt' }]])}`, space: room }).catch(() => null)
+  await api('POST', `/spaces/${room}/unlock`, { password: pw }); await api('POST', `/spaces/${room}/shut`); assert.match((await wait(inside_, 'done')).runs[0].result, /zarqaa 99/); assert.match(await said(look.slice(2, 3)), /zarqaa 99/)
+  for (const f of await api('GET', '/files')) if (f.name === 'room.txt') await api('DELETE', `/files/${f.id}`); await api('DELETE', `/spaces/${room}`); await api('DELETE', `/events/${ev}`); ok('the agent does not see a locked room, and keeps its time without its words')
+}
 const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2]), im = await api('POST', '/files', { name: 'a.png', data: png }), pt = id(); await api('POST', '/tasks', { id: pt, prompt: 'what', images: [im.id] }); assert.match((await wait(pt, 'done')).runs[0].result, /saw data:image\/png;base64/)
 await refused(api('POST', '/transcribe', { name: 'v.webm', data: Uint8Array.of(1) }), 409); const gid = id(); await api('POST', '/providers', { id: gid, name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'g', model: 'llama-3.1-8b-instant' }); assert.equal((await api('POST', '/transcribe', { name: 'v.webm', data: Uint8Array.of(1) })).text, 'voicetask')
 push({ message: { voice: { file_id: 'v.ogg', file_size: 3 }, chat } }); await until('voice', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'voicetask')); push({ message: { photo: [{ file_id: 'p.jpg', file_size: 5 }], caption: 'pic', chat } }); await until('photo', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'pic' && x.status === 'done')); ok('understands pictures and voice, from the app and from Telegram')

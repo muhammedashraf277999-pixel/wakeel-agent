@@ -1,7 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { Q } from './db'
 import { b64 } from './mail'
-import { SEALED } from './page'
+import { aside, SEALED } from './page'
 import { ApiError, hex, type Platform } from './platform'
 
 // Reading words out of a picture on the device itself. Tesseract (Apache-2.0) and its data (MIT) are fetched once, when the person asks for them.
@@ -24,10 +24,11 @@ export async function getPack(p: Platform, db: Q) {
     await db.run('insert into pack (name, data) values (?, ?) on conflict (name) do nothing', x.name, r.body)
   }
 }
+const READ = `const T=await (0,eval)('(()=>{'+d.core+';return TesseractCore})()')({print(){},printErr(){}});T.FS.writeFile('/ara.traineddata',d.ara);T.FS.writeFile('/eng.traineddata',d.eng);
+const api=new T.TessBaseAPI();if(api.Init('/','ara+eng',1))throw new Error('init');T.FS.writeFile('/input',d.picture);api.SetImageFile(1,0);api.Recognize(null);return JSON.stringify({text:d.boxes?api.GetTSVText(0):api.GetUTF8Text(),sure:api.MeanTextConf()})`
 const script = (pack: Record<string, string>, picture: string, boxes = false) => `(async()=>{const raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),un=async s=>new Uint8Array(await new Response(new Blob([raw(s)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 const im=await createImageBitmap(new Blob([raw(${JSON.stringify(picture)})])),k=Math.min(2600/Math.max(im.width,im.height),Math.max(1,Math.min(2,1200/im.width))),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);
-const make=(0,eval)('(()=>{'+${JSON.stringify(pack.core)}+';return TesseractCore})()'),T=await make({print(){},printErr(){}});T.FS.writeFile('/ara.traineddata',await un(${JSON.stringify(pack.ara)}));T.FS.writeFile('/eng.traineddata',await un(${JSON.stringify(pack.eng)}));
-const api=new T.TessBaseAPI();if(api.Init('/','ara+eng',1))throw new Error('init');T.FS.writeFile('/input',raw(c.toDataURL('image/png').split(',')[1]));api.SetImageFile(1,0);api.Recognize(null);return JSON.stringify({text:${boxes ? 'api.GetTSVText(0)' : 'api.GetUTF8Text()'},sure:api.MeanTextConf()})})()`
+return ${aside(READ)}({picture:raw(c.toDataURL('image/png').split(',')[1]),core:${JSON.stringify(pack.core)},ara:await un(${JSON.stringify(pack.ara)}),eng:await un(${JSON.stringify(pack.eng)}),boxes:${boxes}})})()`
 let turn: Promise<unknown> = Promise.resolve()
 /** The words in a picture. One at a time, since each reading takes a few hundred megabytes for a moment. */
 export function readPicture(p: Platform, db: Q, data: Uint8Array, boxes = false): Promise<string> {
