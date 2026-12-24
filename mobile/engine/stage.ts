@@ -247,18 +247,25 @@ async function stage(){
 async function still(at){const s=await stage();const out=[];for(const f of at){await s.frame(Math.max(0,Math.min(D.frames-1,f)));out.push(s.c.toDataURL('image/jpeg',.86).split(',')[1])}return JSON.stringify(out)}
 /** The frames from one on, encoded: lengths, which ones are key frames, and the bytes. It stops after a minute with what it has, so a slow phone takes more turns instead of running out of time. */
 async function shoot(from=0){
-  const begun=performance.now(),turn=new MessageChannel(),breathe=()=>new Promise(r=>{turn.port1.onmessage=r;turn.port2.postMessage(0)}); // not a timer, which slows down while the screen is off
+  const turn=new MessageChannel(),breathe=()=>new Promise(r=>{turn.port1.onmessage=r;turn.port2.postMessage(0)}); // not a timer, which slows down while the screen is off
   if(typeof VideoEncoder==='undefined')throw new Error('no encoder');
-  const s=await stage(),{W,H,fps,bitrate}=D;let cfg=null;
-  for(const codec of ['avc1.640028','avc1.4d0028','avc1.42e01f','avc1.42001f']){for(const more of [{hardwareAcceleration:'prefer-software'},{}]){const q={codec,width:W,height:H,bitrate,framerate:fps,avc:{format:'avc'},...more};try{if((await VideoEncoder.isConfigSupported(q)).supported){cfg=q;break}}catch{}}if(cfg)break}
-  if(!cfg)throw new Error('no encoder');
-  const parts=[],size=[],key=[];let desc='',bad=null;
-  const enc=new VideoEncoder({output:(x,m)=>{const u=new Uint8Array(x.byteLength);x.copyTo(u);parts.push(u);size.push(u.length);key.push(x.type==='key'?1:0);if(m&&m.decoderConfig&&m.decoderConfig.description)desc=text64(new Uint8Array(ArrayBuffer.isView(m.decoderConfig.description)?m.decoderConfig.description.buffer.slice(m.decoderConfig.description.byteOffset,m.decoderConfig.description.byteOffset+m.decoderConfig.description.byteLength):m.decoderConfig.description))},error:e=>{bad=e}});
-  enc.configure(cfg);
-  for(let f=from;f<D.frames&&(f===from||performance.now()-begun<60000);f++){if(bad)throw bad;await breathe();await s.frame(f);const v=new VideoFrame(s.c,{timestamp:Math.round(f*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(v,{keyFrame:f===from||f%(fps*2)===0});v.close();while(enc.encodeQueueSize>4)await new Promise(r=>enc.addEventListener('dequeue',r,{once:true}))}
-  await enc.flush();enc.close();if(bad)throw bad;
+  const s=await stage(),{W,H,fps,bitrate}=D,able=[];
+  for(const codec of ['avc1.640028','avc1.4d0028','avc1.42e01f','avc1.42001f']){for(const more of [{hardwareAcceleration:'prefer-software'},{}]){const q={codec,width:W,height:H,bitrate,framerate:fps,avc:{format:'avc'},...more};try{if((await VideoEncoder.isConfigSupported(q)).supported)able.push(q)}catch{}}}
+  if(!able.length)throw new Error('no encoder');
+  // Some phones list an encoder that then fails or never answers. The next one takes its place.
+  for(const cfg of able)try{return await run(cfg)}catch(e){if(!e.encoder||cfg===able[able.length-1])throw e}
+  async function run(cfg){
+  const parts=[],size=[],key=[],begun=performance.now(),fail=m=>Object.assign(new Error('encoder: '+m),{encoder:1});let desc='',bad=null,heard=begun;
+  // Waits for the encoder as long as it gives anything back.
+  const until=async p=>{let e;const late=new Promise((_,no)=>{const look=()=>{performance.now()-heard>25000?no(fail('no answer')):e=setTimeout(look,1000)};heard=performance.now();look()});try{return await Promise.race([p,late])}finally{clearTimeout(e)}};
+  const enc=new VideoEncoder({output:(x,m)=>{heard=performance.now();const u=new Uint8Array(x.byteLength);x.copyTo(u);parts.push(u);size.push(u.length);key.push(x.type==='key'?1:0);if(m&&m.decoderConfig&&m.decoderConfig.description)desc=text64(new Uint8Array(ArrayBuffer.isView(m.decoderConfig.description)?m.decoderConfig.description.buffer.slice(m.decoderConfig.description.byteOffset,m.decoderConfig.description.byteOffset+m.decoderConfig.description.byteLength):m.decoderConfig.description))},error:e=>{bad=fail(e.message)}});
+  try{enc.configure(cfg);
+  for(let f=from;f<D.frames&&(f===from||performance.now()-begun<60000);f++){if(bad)throw bad;await breathe();await s.frame(f);const v=new VideoFrame(s.c,{timestamp:Math.round(f*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(v,{keyFrame:f===from||f%(fps*2)===0});v.close();while(enc.encodeQueueSize>4&&!bad)await until(new Promise(r=>enc.addEventListener('dequeue',r,{once:true})))}
+  if(bad)throw bad;await until(enc.flush())}catch(e){throw bad||e}finally{if(enc.state!=='closed')enc.close()}
+  if(bad)throw bad;if(!parts.length)throw fail('nothing came out');
   const all=new Uint8Array(size.reduce((a,b)=>a+b,0));let at=0;for(const p of parts){all.set(p,at);at+=p.length}
   return JSON.stringify({size,key,desc,last:s.c.toDataURL('image/jpeg',.9).split(',')[1],data:text64(all)});
+  }
 }
 `
 /** A script for the sealed page: `still` gives pictures of the frames asked for, `shoot` the scene itself, as much of it as fits in one turn. */
