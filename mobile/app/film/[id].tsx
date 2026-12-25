@@ -14,7 +14,7 @@ import { Watch } from '../../components/watch'
 import { api, uuidv7, useApi } from '../../lib/api'
 import { dress, faces, feels, hairs, looks, half, musics, picture, seconds, shapes, spots, spread, subtitles, type Film, type Scene } from '../../lib/film'
 import { t } from '../../lib/i18n'
-import { openFile, pickBytes, pickMedia } from '../../lib/transfer'
+import { shareFile, pickBytes, pickMedia } from '../../lib/transfer'
 import { playBytes } from '../../lib/voice'
 import type { Films } from '../studio'
 
@@ -65,7 +65,7 @@ export default function FilmScreen() {
   return <Screen back title={f.title} footer={running ? <Button kind="bad" icon="stop" busy={busy === 'stop'} title={t('وقّف', 'Stop')} onPress={stop} /> : <Button icon="film" busy={busy === 'make'} disabled={!!busy} title={file && !preview ? t('اعمله تاني بالتعديلات', 'Make it again with the changes') : t('اعمل الفيديو', 'Make the video')} onPress={make(false)} />}>
     {running ? <Card style={{ gap: 8 }}><Progress work={task?.work ?? { label: t('بيبدأ', 'Starting'), steps: 0, share: null, left: null }} /><T size={13} dim>{t('تقدر تقفل الشاشة، وهيوصلك إشعار لما يخلص.', 'You may close the screen. A notification comes when it is done.')}</T></Card> : null}
     {failed ? <Note bad text={failed} /> : null}{error ? <Note bad text={error} /> : null}
-    {file && !running ? <Card style={{ gap: 12 }}>{preview ? <T w={700}>{t('معاينة سريعة بجودة قليلة', 'Quick preview in low quality')}</T> : null}<Watch key={file.id} id={file.id} name={file.name} />{preview ? null : <Button kind="soft" icon="share-social" title={t('احفظه أو شاركه', 'Save or share it')} onPress={act('share', () => openFile(file.id))} />}
+    {file && !running ? <Card style={{ gap: 12 }}>{preview ? <T w={700}>{t('معاينة سريعة بجودة قليلة', 'Quick preview in low quality')}</T> : null}<Watch key={file.id} id={file.id} name={file.name} />{preview ? null : <Button kind="soft" icon="share-social" title={t('احفظه أو شاركه', 'Save or share it')} onPress={act('share', () => shareFile(file.id))} />}
       <T size={13} dim>{t('كلمة اتنطقت غلط؟ اختار مشهدها من الخط الزمني، وبعدها "الصوت والنطق". لو هتنشره، المنصة ممكن تطلب تعلّم إن فيه محتوى متولد بالذكاء الاصطناعي.', 'A word said wrong? Pick its scene on the timeline, then "Voice and pronunciation". If you publish it, the platform may ask you to say it has AI content.')}</T></Card> : null}
     {real ? <Note text={t('المشاهد الحقيقية هتيجي من Wikimedia Commons. لاختيارات أكتر ضيف مفتاح Pixabay المجاني من شاشة الاستوديو.', 'Real scenes come from Wikimedia Commons. For more choice add a free Pixabay key on the studio screen.')} /> : null}
     {about && !about.egypt && f.voice.by === 'egypt' ? <Note text={t('الصوت المصري بيطلع من مفتاح Gemini المجاني. ضيفه من الإعدادات، أو اختار صوت الجهاز تحت.', 'The Egyptian voice comes from a free Gemini key. Add it in Settings, or choose the device voice below.')} /> : null}

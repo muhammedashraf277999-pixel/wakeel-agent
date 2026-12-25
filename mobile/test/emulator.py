@@ -255,7 +255,7 @@ shot('providers'); adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8
 tool('المشاريع والأهداف'); type_in('الهدف', 'open%sa%sshop'); shot('projects'); tap('ابدأ ونفّذ لحد الآخر'); comes('PLANREADY', 120); shot('project'); print('ok  a goal is planned and done to its end by itself')
 # A film made on the phone from a drawn scene and a video of the person's own.
 adb('push', 'test/clip.mp4', '/sdcard/Download/clip.mp4'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/clip.mp4')
-tool('ملفاتي'); tap('ارفع ملف'); tap('clip.mp4', wait=60); find('ملفاتي', wait=60); find('clip.mp4', scroll=True); print('ok  a file picked on the phone keeps its real name'); tabs()
+tool('ملفاتي'); tap('ارفع ملف'); tap('clip.mp4', wait=60); find('ملفاتك', wait=60); find('clip.mp4', scroll=True); print('ok  a file picked on the phone keeps its real name'); tabs()
 tool('استوديو الفيديو'); type_in('الفيديو عن إيه؟', 'saving'); tap('شخصيات مرسومة'); shot('studio'); tap('اكتب المشاهد'); find('Your salary ends early', wait=60); time.sleep(20); shot('storyboard')
 tap('مشهد 2 على الخط الزمني', scroll=True); tap('عدّل المشهد 2', scroll=True); tap_until('من عندي', 'اختار صورة أو فيديو', scroll=True); tap('اختار صورة أو فيديو', scroll=True); time.sleep(4); shot('picker'); tap('clip.mp4', wait=60)
 for _ in range(60): # the clip is kept before anything else is changed
@@ -263,7 +263,9 @@ for _ in range(60): # the clip is kept before anything else is changed
     time.sleep(1)
 find('غيّر الملف', scroll=True); shot('scene')
 top(); tap('الأصوات', scroll=True); tap('من غير راوي', scroll=True); top(); tap('اعمل الفيديو'); started = time.time(); comes('شغّل الفيديو', 700); print('film took', round(time.time() - started), 's'); shot('film')
-tap('احفظه أو شاركه'); time.sleep(5); movie = adb('exec-out', f'cat /data/data/{APP}/cache/shared/Saving.mp4', raw=True); open('shot-film.mp4', 'wb').write(movie)
+tap('احفظه أو شاركه'); time.sleep(5); 
+if not re.search('Chooser|Resolver', adb('shell', 'dumpsys', 'activity', 'activities').split('ResumedActivity')[1][:300]): fail('the share window did not open')
+movie = adb('exec-out', f'cat /data/data/{APP}/cache/shared/Saving.mp4', raw=True); open('shot-film.mp4', 'wb').write(movie)
 if movie[4:8] != b'ftyp' or len(movie) < 100_000: fail('the film did not come out')
 print('ok  a film is made on the phone', len(movie), 'aac' if b'mp4a' in movie else 'opus' if b'Opus' in movie else 'silent'); adb('shell', 'input', 'keyevent', '4'); time.sleep(2); tabs()
 # 4.1: the brand, ready work with its file kinds, a client's room, and one part of an answer.
