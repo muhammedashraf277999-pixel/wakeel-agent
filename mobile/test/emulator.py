@@ -336,7 +336,7 @@ assert found and len(raw) > 1000 and not raw.startswith(b'SQLite format 3') and 
 launch(); tap('المهام'); find('boottask', wait=60); shot('end')
 adb('shell', 'am', 'force-stop', APP); time.sleep(2); adb(*SEND); find('أعمل إيه بده؟', wait=90); print('ok  sharing also opens the app when it is closed')
 # The speech files come down whole, even with the connection cut on the way, and understand a recording.
-adb('push', 'test/speech.m4a', '/sdcard/Download/speech.m4a'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/speech.m4a')
+adb('push', 'test/speech.mp4', '/sdcard/Download/speech.mp4'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/speech.mp4')
 adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8); tabs(); tap('الأقسام'); type_in('دوّر على أداة', 'offline'); tap('فهم الصوت من غير نت', scroll=True); tap('حمّل ('); time.sleep(15)
 for way in ('disable', 'enable'): adb('shell', 'svc', 'wifi', way); adb('shell', 'svc', 'data', way); time.sleep(8)
-find('جرّبه', wait=480); tap('افتح تسجيل من الجهاز'); tap('speech.m4a', wait=60); time.sleep(60); print([t for t, *_ in nodes() if t]); shot('heard'); print('ok  the speech files come down in one go')
+find('جرّبه', wait=480); tap('افتح تسجيل من الجهاز'); tap('speech.mp4', wait=60); time.sleep(60); print([t for t, *_ in nodes() if t]); shot('heard'); print('ok  the speech files come down in one go')
