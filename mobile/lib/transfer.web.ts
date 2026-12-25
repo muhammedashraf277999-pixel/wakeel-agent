@@ -6,6 +6,7 @@ export async function saveBytes({ name, mime, data }: { name: string; mime: stri
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
 }
 export const openFile = async (id: string) => saveBytes(await api('GET', `/files/${id}`))
+export const shareFile = openFile
 export const pickBytes = (accept: string | number = '') => new Promise<{ name: string; data: Uint8Array } | null>((ok, no) => {
   const i = document.createElement('input')
   i.type = 'file'; i.accept = typeof accept === 'string' ? accept : ''

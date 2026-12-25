@@ -7,14 +7,18 @@ const shared = new Directory(Paths.cache, 'shared')
 let timer: ReturnType<typeof setTimeout> | undefined
 /** No plain copy stays on the phone: also called when the app starts. */
 export const clearShared = () => { if (shared.exists) shared.delete() }
-export async function saveBytes({ name, data }: { name: string; mime: string; data: Uint8Array }) {
+function laid({ name, data }: { name: string; data: Uint8Array }) {
   clearShared(); shared.create()
   const f = new File(shared, name)
   f.create(); f.write(data)
   clearTimeout(timer); timer = setTimeout(clearShared, 10 * 60_000) // the other app may still be reading it after the share screen closes
-  await Sharing.shareAsync(f.uri)
+  return f
 }
-export const openFile = async (id: string) => saveBytes(await api('GET', `/files/${id}`))
+type Kept = { name: string; mime: string; data: Uint8Array }
+export const saveBytes = async (k: Kept) => { await Sharing.shareAsync(laid(k).uri) }
+/** In the app that reads it, or the share window when there is none. */
+export const openFile = async (id: string) => { const k = await api<Kept>('GET', `/files/${id}`), f = laid(k); if (!Native.view(k.name, k.mime)) await Sharing.shareAsync(f.uri) }
+export const shareFile = async (id: string) => saveBytes(await api('GET', `/files/${id}`))
 /** Null when the person closed the picker. */
 export async function pickBytes(max = 60): Promise<{ name: string; data: Uint8Array } | null> {
   const r = await File.pickFileAsync()

@@ -1,3 +1,4 @@
+import { FileCard } from '../../components/filecard'
 import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -16,7 +17,7 @@ import { Wrong } from '../../components/wrong'
 import { Call, Mic, Speak, type Heed } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, t } from '../../lib/i18n'
-import { copyText, openFile, pickAndUpload, pickPhoto } from '../../lib/transfer'
+import { copyText, pickAndUpload, pickPhoto } from '../../lib/transfer'
 
 type Mode = 'auto' | 'assistant' | 'teacher'
 type Message = { mode: 'assistant' | 'teacher' | null; id: string; prompt: string; status: string; images: number; quiz: string | null; result: string | null; error: string | null; notes: Notes; files: { id: string; name: string }[]; steps: { id: string; name: string; title: string; status: string; args: string | null }[] }
@@ -97,7 +98,7 @@ export default function Chat() {
         {done.length ? <Row style={{ gap: 6 }}><Icon name="checkmark-circle-outline" size={15} color={c.dim} /><T size={12} dim lines={2} style={{ flex: 1 }}>{done.join('، ')}</T></Row> : null}
         {m.result && m.status !== 'cancelled' ? <Rich text={m.result} /> : m === newest ? <Trouble task={m.id} error={m.error} stopped={m.status === 'cancelled'} /> : m.status === 'cancelled' ? <T dim>{t('وقّفت الرد ده.', 'You stopped this answer.')}</T> : <Note bad text={m.error ?? t('الرد ما اكتملش', 'No answer came')} />}
         {m.files.filter(f => /\.(png|jpe?g|webp)$/i.test(f.name)).map(f => <Picture key={`p${f.id}`} id={f.id} name={f.name} />)}
-        {m.files.map(f => <Card key={f.id} label={f.name} onPress={() => act(() => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
+        {m.files.map(f => <FileCard key={f.id} id={f.id} name={f.name} />)}
         {m.quiz ? <Button icon="checkbox" title={m.steps.some(s => s.name === 'make_quiz' && /مستوى|level/i.test(m.prompt)) && !q.data?.course ? t('ابدأ اختبار المستوى', 'Start the level test') : t('اختبر نفسك في الدرس', 'Take the lesson quiz')} onPress={() => router.push(`/quiz/${m.quiz}`)} /> : m.steps.some(s => s.name === 'make_cards' && s.status === 'done') ? <Button icon="albums" title={t('افتح الكروت', 'Open the cards')} onPress={() => router.push('/cards')} /> : m.steps.some(s => s.name === 'set_lessons' && s.status === 'done') ? <Button icon="school" title={t('افتح الكورس', 'Open the course')} onPress={() => router.push(`/course/${id}`)} /> : null}
         {m.result ? <NotesLine notes={m.notes} /> : null}
         {m === newest && m.result ? <Acts><Act icon={copied === m.id ? 'checkmark' : 'copy-outline'} title={copied === m.id ? t('اتنسخ', 'Copied') : t('انسخ', 'Copy')} onPress={() => { copyText(m.result!).then(() => setCopied(m.id), () => {}) }} /><Speak text={m.result} /><Act icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => { Share.share({ message: m.result! }).catch(() => {}) }} />

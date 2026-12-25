@@ -58,6 +58,8 @@ export default requireNativeModule<{
   copy(text: string): void
   stayAwake?(on: boolean): Promise<void>
   notify(title: string, text: string): void
+  /** Opens a file of the shared folder in another app. False when no app reads it. */
+  view(name: string, mime: string): boolean
   wakeAt(at: number | null): void
   /** Whether Android lets reminders come at their very minute. */
   canBeExact(): boolean

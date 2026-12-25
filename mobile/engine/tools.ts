@@ -69,6 +69,8 @@ export type RunCtx = {
   film?: (wish: Args) => Promise<string>
   /** Saves tasks that start one after another, each with the result of the one before. */
   flow?: (f: { title: string; steps: string[]; cron?: string; runAt?: number }) => Promise<void>
+  /** Sends a kept file to the person's own Telegram. */
+  telegram?: (id: string) => Promise<void>
   /** Starts a daily news task. */
   follow?: (a: FollowAsk) => Promise<string>
   /** The person's own words in this task and chat. Tells whether a past year in a search is wanted. */
@@ -352,6 +354,9 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
   } })
   if (x.p.runPage) all.push({ title: 'تشغيل كود', def: def('run_code', 'Run JavaScript and get what it printed with console.log or returned. Use it to test code you wrote and for data work. No network, no files, no Node modules, 8 seconds.', { code: S('JavaScript; await is allowed') }), run: a => x.p.runPage!(SEALED, sealedRun(str(a, 'code', 200_000))) })
   // Answered by the person, never run here.
+  if (x.telegram) all.push({ title: 'إرسال ملف على تيليجرام', def: def('send_to_telegram', "Send one of the user's files to the user's own Telegram, when they ask for it there.", { name: S('exact file name') }), run: async a => {
+    const name = str(a, 'name', 300), f = await x.db.one<{ id: string }>('select id from file where name = ? order by created_at desc limit 1', name); if (!f) throw new Error('مفيش ملف بالاسم ده. شوف list_files'); await x.telegram!(f.id); return `اتبعت على تيليجرام: ${name}`
+  } })
   all.push({ title: 'سؤال', ask: true, def: def('ask_user', 'Ask the user one short question, only when a wrong guess would waste the work or cannot be undone. When they want to choose a day and time themselves (a form, buttons, "اختار الميعاد"), or a needed time is missing, set pick_time: they get buttons for the day and the hour, and the answer comes as YYYY-MM-DDTHH:mm.', { question: S('the question'), pick_time: { type: 'boolean', description: 'show a day and time form' } }, ['question']), run: async () => 'المستخدم لم يكتب إجابة. كمل بأقرب فهم.' })
   all.push({ title: 'عمل أداة', def: def('make_tool', 'Make a small reusable tool that stays in the app for the user, when they ask for a tool or calculator to keep. It is tried first, then the user agrees.', { title: S('short name'), description: S('one sentence'), inputs: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', required: ['k', 'label', 'type', 'sample'], properties: { k: S('english key'), label: S('label'), type: { type: 'string', enum: ['text', 'long', 'number', 'choice'] }, options: { type: 'array', items: { type: 'string' } }, sample: S('a realistic value') } } }, body: S('inside of a JavaScript function that gets `input` with these keys and returns a short Markdown string; no network, no DOM') }),
     ask: async a => `إضافة أداة "${str(a, 'title', 60)}" لأدواتك: ${str(a, 'description', 300)}`, run: async a => {

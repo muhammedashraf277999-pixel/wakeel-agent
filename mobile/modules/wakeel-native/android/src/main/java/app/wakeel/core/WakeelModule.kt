@@ -187,6 +187,11 @@ class WakeelModule : Module() {
     Function("askUnrestricted") {
       open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) || open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
+    // In the app that reads this kind of file. False when there is none.
+    Function("view") { name: String, mime: String ->
+      val f = java.io.File(context.cacheDir, "shared/" + java.io.File(name).name)
+      f.isFile && open(Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.shots", f), mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
     Function("wakeAt") { at: Double? -> Background.wakeAt(context.applicationContext, at?.toLong()) }
     Function("canBeExact") { Background.canBeExact(context) }
     Function("askExact") { if (Build.VERSION.SDK_INT >= 31) open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))) else false }

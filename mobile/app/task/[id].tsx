@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Alert, Platform, Pressable, Share } from 'react-native'
 import { Act, Acts, Badge, Button, Card, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
+import { FileCard } from '../../components/filecard'
 import { Asks, asksWords, pretty, question } from '../../components/asks'
 import { Picture } from '../../components/picture'
 import { Progress, type Work } from '../../components/progress'
@@ -17,7 +18,7 @@ import { Wrong } from '../../components/wrong'
 import { Speak } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { cronText, statusText, t, when } from '../../lib/i18n'
-import { copyText, openFile } from '../../lib/transfer'
+import { copyText } from '../../lib/transfer'
 
 type Run = { notes: Notes; used: Used | null; id: string; status: string; result: string | null; error: string | null; started_at: number; finished_at: number | null }
 type Step = { id: string; name: string | null; kind: 'model' | 'tool'; status: string; title: string | null; args: string | null; output: string | null }
@@ -59,7 +60,7 @@ export default function TaskScreen() {
     <Waiting status={d.status} />
     {d.status === 'running' && d.work ? <Card><Progress work={d.work} /></Card> : null}
     {d.files.filter(f => f.run_id === last?.id && /\.(png|jpe?g|webp)$/i.test(f.name)).map(f => <Picture key={`p${f.id}`} id={f.id} name={f.name} />)}
-    {d.files.filter(f => f.run_id === last?.id).map(f => <Card key={f.id} onPress={() => act(f.id, () => openFile(f.id))}><Row><Icon name="document-text-outline" color={c.accent} /><T w={500} style={{ flex: 1 }}>{f.name}</T><Icon name="download-outline" /></Row></Card>)}
+    {d.files.filter(f => f.run_id === last?.id).map(f => <FileCard key={f.id} id={f.id} name={f.name} />)}
 
     <Row>{active
       ? <Button style={{ flex: 1 }} kind="bad" icon="stop" title={t('إيقاف', 'Stop')} busy={busy === 'cancel'} onPress={() => act('cancel', () => api('PATCH', `/tasks/${id}`, { action: 'cancel' }))} />

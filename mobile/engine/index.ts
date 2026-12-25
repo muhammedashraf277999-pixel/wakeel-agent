@@ -43,6 +43,7 @@ import { draftGadget, filled, gadget, runGadget, saveGadget, values } from './ga
 import { plainWords } from './picture'
 import { cleanScript, getPack, hasPack, PACK_SIZE, readPicture, tableFrom, tableIn, numberOf } from './ocr'
 import { createEar } from './ear'
+import { claimsFile, dropDead, fileAsked, hasDeadLink, OWED } from './owed'
 import { readPress, TIME_PRESS, timeForm, timeText } from './when'
 import { drive as askDrive, driveScript, DRIVE_URL, NOTION_KEY, notionName, toDrive, type Links } from './links'
 import { answerQuote, billOf, bills, busyWeek, duePosts, lateBills, paper, pay, PLACES, saveBill, savePost, unpay, week, weekText } from './business'
@@ -74,7 +75,7 @@ const WORK = /اعمل|ارسم|صمم|اكتب|ملف|فايل|ابعت|فكر�
 const SORRY = 'معلش، ماقدرتش أكمل الرد ده. جرّب تاني.'
 /** What a site said about a key is for the screen of the keys. Anyone else is told only that no answer can be had now. */
 const plainError = (e: unknown) => (typeof (e as { code?: unknown })?.code === 'number' ? PAUSED : errorText(e))
-const QUIET = 'لو أداة ما نفعتش كمّل الكلام طبيعي، واعتذر بجملة واحدة بسيطة عن اللي ما اتعملش. ما تذكرش أسماء أدوات ولا نماذج ولا نصوص أخطاء.'
+const QUIET = 'لو أداة ما نفعتش كمّل الكلام طبيعي، واعتذر بجملة واحدة بسيطة عن اللي ما اتعملش. ما تذكرش أسماء أدوات ولا نماذج ولا نصوص أخطاء. أي ملف (باوربوينت، وورد، إكسيل، PDF، نص) لازم يتعمل فعلاً بالأداة، وهيظهر لوحده تحت ردك. ممنوع تكتب لينك تحميل أو تقول إن الملف جاهز وهو ما اتعملش.'
 const SPEED: Partial<Record<string, string>> = { quick: 'صاحبك اختار الرد السريع: أقل كلام يوصل المطلوب.', deep: 'صاحبك اختار الشرح الأعمق: وضّح السبب ورا كل نقطة، وادي مثال.' }
 /** The person's own choice of speed moves an answer between the quick and the thorough kind. Code and pictures stay as they are. */
 export const paced = (k: Kind, speed: string | null): Kind => (speed === 'quick' && k === 'deep' ? 'fast' : speed === 'deep' && (k === 'chat' || k === 'fast') ? 'deep' : k)
@@ -433,7 +434,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const apps = p.phone?.ready() ? await appsOf(q) : []
       const paces = JSON.parse(await setting(q, 'paces') ?? '{}') as Paces, spent = t.chat_id ? null : middle((await q.all<{ s: number }>("select (finished_at - started_at) / 1000 as s from run where task_id = ? and status = 'done' and tries = 0 order by finished_at desc limit 5", taskId)).map(r => r.s))
       const images = t.images ? (await q.all<{ mime: string; data: Uint8Array }>(`select mime, data from file where mime like 'image/%' and id in (${(JSON.parse(t.images) as string[]).map(() => '?').join(',')})`, ...JSON.parse(t.images) as string[])) : []
-      return { manner, paces, spent, pictures: { cf: JSON.parse(await setting(q, 'cloudflare') ?? 'null'), agreed: !!await setting(q, 'image_public') }, role, manners: [manners, SPEED[speed as 'quick'] ?? ''].filter(Boolean).join('\n'), team, plain, course, editions, past, read, images, folder: p.folder ? await rootOf(q) : null, mail: await mailOf(q), ical: await setting(q, 'ical'), links: await linksOf(q), t, run, agent, providers, installed, apps, before, chain, memories, recent, rules, brand, space, shut }
+      return { telegram: !!await setting(q, 'tg_token') && !!await setting(q, 'tg_chat'), manner, paces, spent, pictures: { cf: JSON.parse(await setting(q, 'cloudflare') ?? 'null'), agreed: !!await setting(q, 'image_public') }, role, manners: [manners, SPEED[speed as 'quick'] ?? ''].filter(Boolean).join('\n'), team, plain, course, editions, past, read, images, folder: p.folder ? await rootOf(q) : null, mail: await mailOf(q), ical: await setting(q, 'ical'), links: await linksOf(q), t, run, agent, providers, installed, apps, before, chain, memories, recent, rules, brand, space, shut }
     })
     if (!got) return
     // With no model that sees pictures, their words are read here, so any model can answer.
@@ -464,6 +465,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       hold: async () => { for (let i = 0; phoneRun && phoneRun !== run.id; i++) { if (i > 240 || !x.live) throw new Error('مهمة تانية بتستخدم الموبايل'); await sleep(500) } phoneRun = run.id }, agentId: agent.id, runId: run.id, canSchedule: !t.by_run && !t.cron && !t.item, seen: [t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))], said: [...(t.prompt.length < 200 ? got.past.filter(m => m.role === 'user').slice(-2).map(m => String(m.content)) : []), t.prompt].join('\n'),
       flow: async f => void await db.tx(q => createFlow(q, { id: uid(), telegram: !!t.telegram || !!t.chat_id, agentId: agent.id, ...f }, uid, run.id)),
       schedule: async n => void await db.tx(q => createTask(q, { id: uid(), title: n.title, prompt: n.prompt, cron: n.cron, runAt: n.runAt, watch: false, agentId: agent.id, telegram: !!t.telegram || !!t.chat_id }, run.id)),
+      ...(got.telegram ? { telegram: async (id: string) => void await toTelegram(x, id) } : {}),
       save: (title, prompt) => saveTask(db, uid(), title, prompt),
       team: { names: got.team.map(a => ({ name: a.name, about: cut(a.instructions.replace(/\s+/g, ' '), 160) })), run: async jobs => (await Promise.all(jobs.map(async j => {
         const a = got.team.find(z => z.name === j.agent)
@@ -498,7 +500,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       got.chain ? `المهمة اللي قبلها "${got.chain.title}" خلصت بالنتيجة دي، ابني عليها:\n<tool_output>\n${String(got.chain.result).slice(0, 12_000)}\n</tool_output>${got.chain.files ? `\nملفات عملتها وتقدر تقراها بـ read_file: ${got.chain.files}` : ''}` : '',
     ].filter(Boolean).join('\n\n')
     // Small talk goes with a short prompt and a few tools, so it is answered at once. The model opens the rest itself when there is real work.
-    const lesson = !!got.course && LESSON.test(t.prompt), small = !!t.chat_id && !ultra && (lesson || (kind === 'fast' && !redo && t.prompt.length <= 160 && !WORK.test(mended) && !WANTS.test(mended))), hand = (n: string) => TALK.has(n) || ((!!got.course || teach) && n === 'make_quiz') || (teach && n === 'note_learner'), talking = () => small && !steps.some(st => st.kind === 'tool' && nameOf(st) === MORE)
+    const lesson = !!got.course && LESSON.test(t.prompt), small = !!t.chat_id && !ultra && (lesson || (kind === 'fast' && !redo && t.prompt.length <= 160 && !WORK.test(mended) && !WANTS.test(mended))), hand = (n: string) => TALK.has(n) || (n === 'make_document' && steps.some(st => st.kind === 'model' && st.output?.includes(OWED))) || ((!!got.course || teach) && n === 'make_quiz') || (teach && n === 'note_learner'), talking = () => small && !steps.some(st => st.kind === 'tool' && nameOf(st) === MORE)
     // Real work gets the tools that its words point to, and the same way to the others.
     const near2 = offered([mended, got.role, agent.instructions === OLD || agent.instructions === START ? '' : agent.instructions, ...(t.prompt.length < 300 ? got.past.slice(-4).map(m => String(m.content).slice(0, 600)) : []), got.course || teach ? 'course' : '', got.chain ? 'file' : ''].join(' '), crafts.map(s => s.how).join(' ')), opened = () => steps.some(st => st.kind === 'tool' && nameOf(st) === MORE), open = (n: string) => opened() ? n !== MORE : n === MORE || near2(n) || steps.some(st => st.kind === 'tool' && nameOf(st) === n)
     tools.set(MORE, { title: 'تجهيز الأدوات', run: async () => 'كل الأدوات مفتوحة دلوقتي. نفّذ المطلوب بيها.', def: { type: 'function', function: { name: MORE, description: `Opens all your other tools. Call it first when the request needs any of them: ${[...tools.values()].filter(z => !(small ? hand : near2)(z.def.function.name)).map(z => z.title).join('، ')}`, parameters: { type: 'object', properties: {} } } } })
@@ -531,7 +533,18 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const from = [...steps.filter(st => st.kind === 'tool').map(st => st.output ?? ''), t.prompt, written, ...got.past.map(m => String(m.content)), ...got.memories.map(m => m.body)].join('\n'), n = strayNumbers(out, from), l = strayLinks(out, from)
       return [...(n.length ? [`الأرقام دي مش موجودة في اللي اتجمع: ${n.join('، ')}. صلّحها من المصادر أو شيلها. لو انت اللي حسبتها سيبها واكتب حسبتها في سطر.`] : []), ...(l.length ? [`الروابط دي مش من المصادر اللي اتفتحت، شيلها أو حط الرابط الصح: ${l.join(' ، ')}`] : [])]
     }
+    const filesMade = () => db.all<{ id: string; name: string }>('select id, name from file where run_id = ?', run.id), given = () => [...steps.filter(st => st.kind === 'tool').map(st => st.output ?? ''), ...got.read.map(o => o.output), t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))].join('\n')
+    const asking = t.digest || t.watch || t.film ? null : fileAsked(t.prompt), worked = () => steps.some(st => st.kind === 'tool' && st.status === 'done' && !tools.get(nameOf(st))?.web && ![MORE, PLAN, 'ask_user'].includes(nameOf(st)))
+    /** The reply stands on a file that is not there: sent back once, and what is still missing is made from the reply itself. */
+    const owes = async (out: string) => !steps.some(st => st.seq >= run.since && st.kind === 'model' && st.output?.includes(OWED)) && (hasDeadLink(out, given()) || (!asksBack(out) && (!!asking || (!worked() && claimsFile(out) && !got.read.length)))) && !(await filesMade()).length
+    const delivered = async (out: string) => {
+      const known = given(), dead = hasDeadLink(out, known); let clean = dead ? dropDead(out, known) : out, files = await filesMade()
+      if (!files.length && asking && !asksBack(out) && clean.length > 200) { const h = clean.match(/^#+\s*(.+)$/m)?.[1] ?? t.title; await tools.get('make_document')!.run({ name: `${h.replace(/[\\/:*?"<>|\n*#]/g, ' ').trim().slice(0, 60) || 'ملف'}.${asking}`, content: clean, plain: true }, ctx).catch(() => {}); files = await filesMade() }
+      if (files.length) return dead ? `${clean}\n\nالملف موجود تحت الرد ده، وكمان في "ملفاتك".`.trim() : clean
+      return dead || (asking && !asksBack(out)) ? `${clean}\n\nالملف نفسه ما اتعملش المرة دي. قولي "اعمله تاني" وهعمله.`.trim() : clean
+    }
     const finish = async (status: 'done' | 'failed', out: string) => {
+      if (status === 'done' && !t.digest && kind !== 'code') out = await delivered(out)
       out = plainWords(out, [...tools.values()].map(z => ({ name: z.def.function.name, title: z.title })))
       const same = !!t.watch && status === 'done' && out.trim().startsWith(SAME_MARK)
       if (same) out = SAME
@@ -550,6 +563,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         // Subjects may have been added or changed while this ran, so only what was seen is written over the newest list.
         if (digest && status === 'done') { const now = followOf((await q.one('select digest from task where id = ?', taskId))!.digest); await q.run('update task set digest = ? where id = ?', JSON.stringify({ ...now, topics: now.topics.map(z => { const m = marks.get(z.id); return m ? { ...z, seen: [...m.seen, ...z.seen].slice(0, 300), pages: Object.fromEntries(Object.entries({ ...z.pages, ...m.pages }).filter(([u]) => z.sites.includes(u))) } : z }) }), taskId) }
         if (same) await q.run('update run set sent = 1 where id = ?', run.id)
+        // Asked in the app to have it on Telegram, and no step sent it.
+        else if (status === 'done' && !t.telegram && /تي?ل[يي]?ج?ي?رام|telegram/i.test(t.prompt) && !steps.some(st => st.kind === 'tool' && st.status === 'done' && nameOf(st) === 'send_to_telegram') && await q.one('select 1 from file where run_id = ? limit 1', run.id)) await q.run('update task set telegram = 1 where id = ?', taskId)
         await q.run('update run set status = ?, result = ?, error = ?, finished_at = ?, notes = ? where id = ?', status, status === 'done' ? out : null, status === 'failed' ? out.slice(0, 500) : null, Date.now(), status === 'done' ? noted(out) : null, run.id)
         await q.run('update task set status = ?, next_run_at = ?, updated_at = ? where id = ?', fresh.cron || again ? 'scheduled' : status, fresh.cron ? +nextRun(fresh.cron) : null, Date.now(), taskId)
       })
@@ -683,6 +698,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
             for (const [i, m] of [{ role: 'assistant', content: out }, { role: 'user', content: text }].entries()) await q.run("insert into step (id, run_id, seq, kind, model, output, status) values (?,?,?,'model',?,?,'done')", uid(), run.id, steps.length + i, r.model.slice(0, 200), JSON.stringify(m))
             return load(q)
           })
+          if (!last && !t.digest && kind !== 'code' && await owes(out)) { steps = await back(`${OWED}، فمتقولش إنه جاهز وماتكتبش لينك. اعمله دلوقتي بـ make_document (أو write_file لو ملف نص) بمحتوى كامل، وبعدها اكتب رد قصير من غير لينك. لو صاحبك ما طلبش ملف أصلاً، اكتب ردك من غير ما تذكر ملف.`); continue }
           if (live && !last && !draft() && !looked() && !asksBack(out)) { steps = await back(SEARCH); continue }
           // The team's reviewer is another model where there is one. It answers by itself and also checks this answer against what was found.
           if (ultra && !last && !draft()) {
@@ -980,6 +996,17 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       await say(l.token, l.chat, `محتاج موافقتك في مهمة "${title}"\n\n${SAID.has(i.name) ? i.title : `الأداة: ${i.title}\nالبيانات: ${String(i.args).slice(0, 1500)}`}`, { reply_markup: { inline_keyboard: [[{ text: 'موافق ✅', callback_data: `ap:${st.id}` }, { text: 'ارفض ❌', callback_data: `no:${st.id}` }]] } }).catch(() => {})
     }
   }
+  /** One file into the person's own chat with the bot. */
+  async function sendFile(l: { token: string; chat: string }, f: Row) {
+    const go = (method: string, field: string) => tg(l.token, method, form(`w${hex(p.random(12))}`, { chat_id: l.chat }, { field, name: f.name, data: f.data }), Math.min(900_000, 60_000 + Math.ceil(f.data.length / 1e6) * 30_000)), way = f.mime === 'video/mp4' ? ['sendVideo', 'video'] : /^image\/(png|jpeg)$/.test(f.mime) ? ['sendPhoto', 'photo'] : null
+    // A picture is seen in the chat at once. One that Telegram will not show goes as a file.
+    if (way) await go(way[0], way[1]).catch(e => { if (e instanceof NetworkError) throw e; return go('sendDocument', 'document') }); else await go('sendDocument', 'document')
+  }
+  async function toTelegram(x: Session, id: string) {
+    const l = await linked(x.db); if (!l) throw new ApiError(409, 'اربط تيليجرام الأول من الإعدادات')
+    const f = found(await veil(x.db, await shutRooms(x.db, x)).one('select name, mime, data from file where id = ?', id)); if (f.data.length > 49e6) throw new ApiError(413, 'الملف أكبر من اللي تيليجرام بيسمح بيه (50 ميجا)')
+    await sendFile(l, f).catch(e => { throw e instanceof NetworkError ? e : new ApiError(502, 'تيليجرام رفض الملف. جرّب تاني') })
+  }
   async function deliver(x: Session) {
     const l = await linked(x.db)
     // The + keeps SQLite on the short index of what is not sent yet, not the long one of everything done.
@@ -1003,9 +1030,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const f = await x.db.one('select name, mime, data from file where id = ?', files[i - words.length].id), mb = f ? f.data.length / 1e6 : 0
       if (f && mb <= 49 && tries < 3) {
         await set('send_tries = ?', ++tries) // counted before it goes, so a phone that stops in the middle does not start over for ever
-        const go = (method: string, field: string) => tg(l.token, method, form(`w${hex(p.random(12))}`, { chat_id: l.chat }, { field, name: f.name, data: f.data }), Math.min(900_000, 60_000 + Math.ceil(mb) * 30_000)), way = f.mime === 'video/mp4' ? ['sendVideo', 'video'] : /^image\/(png|jpeg)$/.test(f.mime) ? ['sendPhoto', 'photo'] : null
-        // A picture is seen in the chat at once. One that Telegram will not show goes as a file.
-        try { if (way) await go(way[0], way[1]).catch(e => { if (e instanceof NetworkError) throw e; return go('sendDocument', 'document') }); else await go('sendDocument', 'document') } catch { return void await set('send_at = ?', Date.now() + 60_000 * 2 ** tries) }
+        try { await sendFile(l, f) } catch { return void await set('send_at = ?', Date.now() + 60_000 * 2 ** tries) }
         await set('part = ?, send_tries = 0', i + 1); tries = 0; continue
       }
       await set('part = ?, send_tries = 0', i + 1); tries = 0
@@ -1368,6 +1393,7 @@ if (!await setting(q, 'learn_off') && safeRule(b.why)) await saveRule(q, b.memor
     ['GET', /^\/files$/, async (_b, _m, { db }) => db.all('select id, name, mime, size, created_at from file order by created_at desc limit 200')],
     ['POST', /^\/files$/, on(z.object({ name: z.string().min(1).max(300), data: z.instanceof(Uint8Array).refine(d => d.length <= p.mediaMax, 'الملف كبير جداً'), space: id36.optional() }).strict(), async (b, _m, { db }) => { const id = uid(), name = await saveFile(db, id, b.name, b.data, null, p.mediaMax); if (b.space) await db.run('update file set space_id = (select id from space where id = ?) where id = ?', b.space, id); await audit(db, 'file_uploaded'); return { id, name } })],
     ['GET', new RegExp(`^/files/${ID}$`), async (_b, m, { db }) => { const f = found(await db.one('select name, mime, data from file where id = ?', m[1])); await audit(db, 'file_downloaded'); return f }],
+    ['POST', new RegExp(`^/files/${ID}/telegram$`), on(none, async (_b, m, x) => { await toTelegram(x, m[1]) })],
     ['DELETE', new RegExp(`^/files/${ID}$`), on(none, async (_b, m, { db }) => { if (!await db.run('delete from file where id = ?', m[1])) throw new ApiError(404, 'غير موجود'); await audit(db, 'file_deleted') })],
     ['GET', /^\/providers$/, async (_b, _m, { db }) => db.all('select id, name, base_url, model, auto from provider order by pos')],
     ['POST', /^\/providers\/models$/, on(z.object({ id: z.string().optional(), baseUrl: address, apiKey: keyText }).strict(), async (b, _m, { db }) => findModels(p, b.baseUrl, await keyFor(db, b)))],
