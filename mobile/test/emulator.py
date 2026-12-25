@@ -225,8 +225,8 @@ tool('المشاريع والأهداف'); type_in('الهدف', 'open%sa%sshop'
 # A film made on the phone from a drawn scene and a video of the person's own.
 adb('push', 'test/clip.mp4', '/sdcard/Download/clip.mp4'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/clip.mp4')
 tool('استوديو الفيديو'); type_in('الفيديو عن إيه؟', 'saving'); tap('شخصيات مرسومة'); shot('studio'); tap('اكتب المشاهد'); find('Your salary ends early', wait=60); time.sleep(20); shot('storyboard')
-tap('عدّل المشهد 2', scroll=True); tap('من عندي', scroll=True); tap('اختار صورة أو فيديو', scroll=True); time.sleep(4); shot('picker'); tap('clip.mp4', wait=60); time.sleep(3); shot('scene')
-tap('من غير راوي', scroll=True); top(); tap('اعمل الفيديو'); started = time.time(); comes('شغّل الفيديو', 700); print('film took', round(time.time() - started), 's'); shot('film')
+tap('مشهد 2 على الخط الزمني', scroll=True); tap('عدّل المشهد 2', scroll=True); tap('من عندي', scroll=True); tap('اختار صورة أو فيديو', scroll=True); time.sleep(4); shot('picker'); tap('clip.mp4', wait=60); time.sleep(3); shot('scene')
+top(); tap('الأصوات', scroll=True); tap('من غير راوي', scroll=True); top(); tap('اعمل الفيديو'); started = time.time(); comes('شغّل الفيديو', 700); print('film took', round(time.time() - started), 's'); shot('film')
 tap('احفظه أو شاركه'); time.sleep(5); movie = adb('exec-out', f'cat /data/data/{APP}/cache/shared/Saving.mp4', raw=True); open('shot-film.mp4', 'wb').write(movie)
 if movie[4:8] != b'ftyp' or len(movie) < 100_000: fail('the film did not come out')
 print('ok  a film is made on the phone', len(movie), 'aac' if b'mp4a' in movie else 'opus' if b'Opus' in movie else 'silent'); adb('shell', 'input', 'keyevent', '4'); time.sleep(2); tabs()
@@ -235,6 +235,7 @@ tool('هوية البراند'); type_in('اسم النشاط', 'Nour'); tap('ا
 tool('شغل جاهز بضغطة'); shot('jobs'); tap('عرض سعر لعميل'); type_in('العميل ونشاطه', 'East'); type_in('هتعمله إيه؟', 'pages'); shot('ready'); tap('اعمله'); time.sleep(8); tabs()
 tool('مساحات العملاء والمشاريع'); type_in('اسم العميل أو المشروع', 'East'); tap('اعمل المساحة', scroll=True); type_in('عايز إيه للمساحة دي؟', 'roomtask'); tap('ابدأ الشغل', scroll=True); find('ANSWER roomtask', wait=60)
 tap('عدّل جزء', scroll=True); tap('عدّل: ANSWER roomtask', scroll=True); shot('part'); tap('أقصر', scroll=True); find('PARTNEW', scroll=True, wait=60); print('ok  the brand, ready work, a room and one changed part'); tabs()
+tool('مراجعة المساء'); find('خلصت النهارده'); shot('evening'); print('ok  the evening screen opens'); tabs()
 # No connection at all, and no model asked.
 adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable'); time.sleep(3); before = len(asked)
 tool('من غير إنترنت'); find('مفيش إنترنت دلوقتي', wait=40); shot('offline')
