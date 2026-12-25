@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /** A hidden page with no network and no files. It runs code the agent wrote, and prints PDF pages. */
@@ -35,7 +36,7 @@ object Page {
   private fun drop(w: WebView) { main.post { if (held.remove(w)) w.destroy() } }
   @SuppressLint("SetJavaScriptEnabled")
   private fun <T> page(c: Context, html: String, width: Int, use: (WebView, () -> Unit) -> T): T {
-    @Volatile var gone = false
+    val gone = AtomicBoolean()
     fun open(): WebView { val made = AtomicReference<WebView>(); try { return ui<WebView>(30) { ok ->
       WebView.enableSlowWholeDocumentDraw()
       WebView(c.applicationContext).apply {
@@ -45,15 +46,15 @@ object Page {
         webViewClient = object : WebViewClient() {
           override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = true
           override fun onPageFinished(v: WebView, url: String) { ok(Result.success(v)) }
-          override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean { gone = true; ok(Result.failure(ControlError("ERR_PAGE", "استهلك ذاكرة كبيرة واتوقف"))); return true }
+          override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean { gone.set(true); ok(Result.failure(ControlError("ERR_PAGE", "استهلك ذاكرة كبيرة واتوقف"))); return true }
         }
         if (width > 0) { measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY)); layout(0, 0, width, 100) }
         loadDataWithBaseURL("https://page.invalid/", html, "text/html", "utf-8", null)
       }
     } } catch (e: Throwable) { made.get()?.let { drop(it) }; throw e } }
     // Nothing has run in it yet, so a page that did not open is safely opened again.
-    val w = try { open() } catch (e: ControlError) { gone = false; open() }
-    try { return use(w) { if (gone) throw ControlError("ERR_PAGE", "استهلك ذاكرة كبيرة واتوقف") } } finally { drop(w) }
+    val w = try { open() } catch (e: ControlError) { gone.set(false); open() }
+    try { return use(w) { if (gone.get()) throw ControlError("ERR_PAGE", "استهلك ذاكرة كبيرة واتوقف") } } finally { drop(w) }
   }
   private fun eval(w: WebView, js: String, seconds: Long = 20, alive: () -> Unit = {}): Any? = ui<Any?>(seconds, alive) { ok -> w.evaluateJavascript(js) { ok(Result.success(JSONTokener(it ?: "null").nextValue())) } }
 
