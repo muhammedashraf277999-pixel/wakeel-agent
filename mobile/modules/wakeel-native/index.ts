@@ -1,6 +1,8 @@
 import { requireNativeModule } from 'expo-modules-core'
 
 export default requireNativeModule<{
+  /** The real name of a picked file, or null when its app gives none. */
+  nameOf(uri: string): Promise<string | null>
   argon2(password: string, salt: Uint8Array): Promise<Uint8Array>
   fetch(url: string, method: string, headers: Record<string, string>, body: Uint8Array | null, timeout: number, max: number, loopback: boolean): Promise<{ status: number; headers: Record<string, string>; body: Uint8Array }>
   /** POST that also sends the answer as `said` events, line by line, while it arrives. */

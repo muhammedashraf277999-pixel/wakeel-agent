@@ -19,20 +19,25 @@ export const saveBytes = async (k: Kept) => { await Sharing.shareAsync(laid(k).u
 /** In the app that reads it, or the share window when there is none. */
 export const openFile = async (id: string) => { const k = await api<Kept>('GET', `/files/${id}`), f = laid(k); if (!Native.view(k.name, k.mime)) await Sharing.shareAsync(f.uri) }
 export const shareFile = async (id: string) => saveBytes(await api('GET', `/files/${id}`))
+/** Android's picker often gives a number like "video:1000000019" for a name. */
+const nameOf = async (f: File) => await Native.nameOf(f.uri).catch(() => null) ?? f.name
 /** Null when the person closed the picker. */
 export async function pickBytes(max = 60): Promise<{ name: string; data: Uint8Array } | null> {
   const r = await File.pickFileAsync()
   if (!r.canceled && (r.result.size ?? 0) > max * 1e6) throw new Error('الملف كبير على التطبيق. لو فيديو، قصّره أو قلل جودته، أو ابعت رابطه على يوتيوب.')
-  return r.canceled ? null : { name: r.result.name, data: await r.result.bytes() }
+  return r.canceled ? null : { name: await nameOf(r.result), data: await r.result.bytes() }
 }
 /** Pictures and videos from the phone, several at once. They are read one after another, so a small phone has room. Pictures are made lighter, and what cannot be used is named and left out. */
 export async function pickMedia(many: boolean, take: (f: { name: string; data: Uint8Array }) => Promise<unknown>): Promise<string[]> {
   const mimeTypes = ['image/*', 'video/*'], r = many ? await File.pickFileAsync({ mimeTypes, multipleFiles: true }) : await File.pickFileAsync({ mimeTypes }), bad: string[] = []
   if (r.canceled) return bad
-  for (const f of ([] as File[]).concat(r.result).slice(0, 24)) try {
-    const video = f.type?.startsWith('video/') || /\.(mp4|m4v|webm|mov|3gp|mkv)$/i.test(f.name); if (video && (f.size ?? 0) > 30e6) { bad.push(`${f.name}: أكبر من 30 ميجا`); continue }
-    const d = await f.bytes(); await take(video ? { name: f.name, data: d } : { name: `${f.name.replace(/\.\w+$/, '') || 'photo'}.jpg`, data: await Native.shrinkPhoto(d) })
-  } catch (e) { bad.push(`${f.name}: ${(e as Error).message}`) }
+  for (const f of ([] as File[]).concat(r.result).slice(0, 24)) {
+    const name = await nameOf(f)
+    try {
+      const video = f.type?.startsWith('video/') || /\.(mp4|m4v|webm|mov|3gp|mkv)$/i.test(name); if (video && (f.size ?? 0) > 30e6) { bad.push(`${name}: أكبر من 30 ميجا`); continue }
+      const d = await f.bytes(); await take(video ? { name, data: d } : { name: `${name.replace(/\.\w+$/, '') || 'photo'}.jpg`, data: await Native.shrinkPhoto(d) })
+    } catch (e) { bad.push(`${name}: ${(e as Error).message}`) }
+  }
   return bad
 }
 export async function pickAndUpload(space?: string): Promise<string | null> { const f = await pickBytes(); return f && (await api('POST', '/files', { ...f, space })).name }

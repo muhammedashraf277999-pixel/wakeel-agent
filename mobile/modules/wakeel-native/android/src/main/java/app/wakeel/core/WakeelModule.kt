@@ -68,6 +68,7 @@ class WakeelModule : Module() {
       val i = gift ?: first; gift = null; first?.putExtra(TAKEN, true)
       i?.let { Gift.read(context, it) }
     } }
+    AsyncFunction("nameOf") { uri: String, promise: Promise -> job(promise) { Gift.nameOf(context, Uri.parse(uri)) } }
     AsyncFunction("argon2") { password: String, salt: ByteArray, promise: Promise -> job(promise) {
       val out = ByteArray(32)
       Argon2BytesGenerator().apply { init(Argon2Parameters.Builder(Argon2Parameters.ARGON2_id).withVersion(Argon2Parameters.ARGON2_VERSION_13).withMemoryAsKB(65536).withIterations(3).withParallelism(1).withSalt(salt).build()) }

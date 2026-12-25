@@ -67,18 +67,30 @@ def nodes():
 def fail(why):
     shot('fail'); print(adb('logcat', '-d', '-t', '400', 'ReactNativeJS:V', 'wakeel:V', 'AndroidRuntime:E', '*:E')[-9000:]); print([n[:3] for n in nodes()]); sys.exit(why)
 def find(label, edit=False, wait=40, scroll=False):
-    end = time.time() + wait
+    end = time.time() + wait; low = 0
     while time.time() < end:
         for t, _, _, *b in nodes():
             if t == 'Wait': x1, y1, x2, y2 = map(int, b); adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
+        at = None
         for exact in (True, False):
             for t, cls, desc, *b in nodes():
-                if (label in (t, desc) if exact else not edit and label in t) and (not edit or 'EditText' in cls):
-                    x1, y1, x2, y2 = map(int, b); return (x1 + x2) // 2, (y1 + y2) // 2
+                if not at and (label in (t, desc) if exact else not edit and label in t) and (not edit or 'EditText' in cls):
+                    x1, y1, x2, y2 = map(int, b); at = (x1 + x2) // 2, (y1 + y2) // 2
+        # The bar at the bottom may lie over it: a tap there would miss. At the end of the page it stays where it is.
+        if at and (not scroll or at[1] < 1950 or low == 3): return at
+        low += bool(at)
         if scroll or time.time() > end - wait * 2 / 3: adb('shell', 'input', 'swipe', '540', '1500', '540', '900', '300')
         time.sleep(1)
     fail(f'not found: {label}')
 def tap(label, **k): x, y = find(label, **k); adb('shell', 'input', 'tap', str(x), str(y)); time.sleep(1.5)
+def tap_until(label, shows, wait=30, **k):
+    """Taps again when the page was still moving under the first tap."""
+    for _ in range(3):
+        tap(label, **k); end = time.time() + wait
+        while time.time() < end:
+            if any(shows in t for t, *_ in nodes()): return
+            time.sleep(1)
+    fail(f'{label} never showed {shows}')
 def hide_keyboard():
     time.sleep(1)
     if 'mInputShown=true' in adb('shell', 'dumpsys', 'input_method'): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
@@ -243,8 +255,13 @@ shot('providers'); adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8
 tool('المشاريع والأهداف'); type_in('الهدف', 'open%sa%sshop'); shot('projects'); tap('ابدأ ونفّذ لحد الآخر'); comes('PLANREADY', 120); shot('project'); print('ok  a goal is planned and done to its end by itself')
 # A film made on the phone from a drawn scene and a video of the person's own.
 adb('push', 'test/clip.mp4', '/sdcard/Download/clip.mp4'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/clip.mp4')
+tool('ملفاتي'); tap('ارفع ملف'); tap('clip.mp4', wait=60); find('ملفاتي', wait=60); find('clip.mp4', scroll=True); print('ok  a file picked on the phone keeps its real name'); tabs()
 tool('استوديو الفيديو'); type_in('الفيديو عن إيه؟', 'saving'); tap('شخصيات مرسومة'); shot('studio'); tap('اكتب المشاهد'); find('Your salary ends early', wait=60); time.sleep(20); shot('storyboard')
-tap('مشهد 2 على الخط الزمني', scroll=True); tap('عدّل المشهد 2', scroll=True); tap('من عندي', scroll=True); tap('اختار صورة أو فيديو', scroll=True); time.sleep(4); shot('picker'); tap('clip.mp4', wait=60); time.sleep(3); shot('scene')
+tap('مشهد 2 على الخط الزمني', scroll=True); tap('عدّل المشهد 2', scroll=True); tap_until('من عندي', 'اختار صورة أو فيديو', scroll=True); tap('اختار صورة أو فيديو', scroll=True); time.sleep(4); shot('picker'); tap('clip.mp4', wait=60)
+for _ in range(60): # the clip is kept before anything else is changed
+    if any('غيّر الملف' in t for t, *_ in nodes()): break
+    time.sleep(1)
+find('غيّر الملف', scroll=True); shot('scene')
 top(); tap('الأصوات', scroll=True); tap('من غير راوي', scroll=True); top(); tap('اعمل الفيديو'); started = time.time(); comes('شغّل الفيديو', 700); print('film took', round(time.time() - started), 's'); shot('film')
 tap('احفظه أو شاركه'); time.sleep(5); movie = adb('exec-out', f'cat /data/data/{APP}/cache/shared/Saving.mp4', raw=True); open('shot-film.mp4', 'wb').write(movie)
 if movie[4:8] != b'ftyp' or len(movie) < 100_000: fail('the film did not come out')
