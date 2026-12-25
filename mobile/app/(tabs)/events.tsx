@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { router } from 'expo-router'
-import { useState } from 'react'
+import { router, useFocusEffect } from 'expo-router'
+import { useCallback, useState } from 'react'
 import { Button, Card, Chips, Empty, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { View } from 'react-native'
@@ -18,6 +18,7 @@ const blank = () => ({ id: uuidv7(), title: '', note: '', time: '10:00', day: 0,
 export default function Events() {
   const c = useColors(), client = useQueryClient(), q = useApi<Event[]>('/events', 30_000), brief = useApi<{ time: string | null; text: string | null }>('/brief', 60_000), dusk = useApi<{ time: string | null; late: unknown[] }>('/evening', 60_000)
   const [f, set] = useState<ReturnType<typeof blank> | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [morning, setMorning] = useState('08:00'), [night, setNight] = useState('21:00'), [todo, setTodo] = useState(''), [ahead, setAhead] = useState(0), [sure, setSure] = useState('')
+  const { refetch } = q; useFocusEffect(useCallback(() => { refetch() }, [refetch])) // one made in a chat or on another device shows at once
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const save = () => {
     const hm = clock(f!.time), d = new Date(), date = f!.date.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
