@@ -111,7 +111,7 @@ def model_gets(text, wait):
         if n: time.sleep(4); return n
         time.sleep(1)
     fail(f'the model never got: {text}')
-IN = {'شغل جاهز بضغطة': 'التسويق والبيزنس', 'هوية البراند': 'التسويق والبيزنس', 'مساحات العملاء والمشاريع': 'المساعد الشخصي', 'استوديو الفيديو': 'الاستوديو', 'المشاريع والأهداف': 'المساعد الشخصي', 'ملفاتي': 'المساعد الشخصي', 'من غير إنترنت': 'المساعد الشخصي', 'مهام متسلسلة': 'المساعد الشخصي', 'أدواتي الخاصة': 'المساعد الشخصي', 'وكيل الشغل': 'التسويق والبيزنس', 'وكيل المحتوى': 'التسويق والبيزنس', 'اعمل ملف أو صورة': 'الاستوديو', 'المتابعة اليومية': 'البحث العميق', 'ابحث في النت': 'البحث العميق', 'كلّمه بصوتك': 'المساعد الشخصي'}
+IN = {'شغل جاهز بضغطة': 'التسويق والبيزنس', 'هوية البراند': 'التسويق والبيزنس', 'العملاء والمشاريع': 'المساعد الشخصي', 'استوديو الفيديو': 'الاستوديو', 'المشاريع والأهداف': 'المساعد الشخصي', 'ملفاتي': 'المساعد الشخصي', 'من غير إنترنت': 'المساعد الشخصي', 'مهام متسلسلة': 'المساعد الشخصي', 'أدواتي الخاصة': 'المساعد الشخصي', 'وكيل الشغل': 'التسويق والبيزنس', 'وكيل المحتوى': 'التسويق والبيزنس', 'اعمل ملف أو صورة': 'الاستوديو', 'المتابعة اليومية': 'البحث العميق', 'ابحث في النت': 'البحث العميق', 'كلّمه بصوتك': 'المساعد الشخصي'}
 def tabs():
     """Back until the tabs show."""
     for _ in range(6):
@@ -271,7 +271,7 @@ print('ok  a film is made on the phone', len(movie), 'aac' if b'mp4a' in movie e
 # 4.1: the brand, ready work with its file kinds, a client's room, and one part of an answer.
 tool('هوية البراند'); type_in('اسم النشاط', 'Nour'); tap('احفظ البراند'); find('شوفها على ملف', scroll=True, wait=40); shot('brand')
 tool('شغل جاهز بضغطة'); shot('jobs'); tap('عرض سعر لعميل'); type_in('العميل ونشاطه', 'East'); type_in('هتعمله إيه؟', 'pages'); shot('ready'); tap('اعمله'); time.sleep(8); tabs()
-tool('مساحات العملاء والمشاريع'); type_in('اسم العميل أو المشروع', 'East'); tap('اعمل المساحة', scroll=True); type_in('عايز إيه للمساحة دي؟', 'roomtask'); tap('ابدأ الشغل', scroll=True); find('ANSWER roomtask', wait=60)
+tool('العملاء والمشاريع'); type_in('اسم العميل أو المشروع', 'East'); tap('اعمل المساحة', scroll=True); type_in('عايز إيه للمساحة دي؟', 'roomtask'); tap('ابدأ الشغل', scroll=True); find('ANSWER roomtask', wait=60)
 tap('عدّل جزء', scroll=True); tap('عدّل: ANSWER roomtask', scroll=True); shot('part'); tap('أقصر', scroll=True); find('PARTNEW', scroll=True, wait=60); print('ok  the brand, ready work, a room and one changed part'); tabs()
 tool('مراجعة المساء'); find('خلصت النهارده'); shot('evening'); print('ok  the evening screen opens'); tabs()
 # No connection at all, and no model asked.
