@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react'
 import { AppState, Keyboard, useWindowDimensions, Platform, StyleSheet, TextInput, View } from 'react-native'
 import { Badge, Button, Card, Chips, Glyph, Icon, Note, Press, Rise, Row, Screen, Skeleton, T, useColors, type IconName } from '../../components/ui'
 import { Progress, type Work } from '../../components/progress'
+import { ClearTasks } from '../../components/cleartasks'
 import { Mic } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { askForPermissions, backgroundOn, hasBackground, unrestricted } from '../../lib/background'
@@ -100,7 +101,7 @@ function Composer({ onSent }: { onSent: () => void }) {
 }
 
 export default function Tasks() {
-  const c = useColors(), client = useQueryClient()
+  const c = useColors(), client = useQueryClient(), /** The tasks chosen to be deleted. Null when nothing is being deleted. */ [picked, setPicked] = useState<string[] | null>(null)
   const [filter, setFilter] = useState(kept), [more, setMore] = useState(false), wide = useWindowDimensions().width >= 900
   const q = useApi<Task[]>('/tasks', d => (d?.some(x => open.includes(x.status)) ? 3000 : 20_000))
   const me = useApi<{ ready: boolean }>('/me')
@@ -117,10 +118,12 @@ export default function Tasks() {
     {!q.isLoading && !all.length ? <><T w={700}>{t('ابدأ بفكرة', 'Start with an idea')}</T>
       {ideas().slice(0, more ? undefined : 4).map((x, i) => <Rise key={x.label} i={i}><Card label={x.label} onPress={() => router.push({ pathname: '/new', params: { prompt: x.prompt, mode: x.mode } })}><Row><Glyph icon={x.icon} /><View style={{ flex: 1 }}><T w={500}>{x.label}</T><T size={13} dim lines={1}>{x.prompt}</T></View></Row></Card></Rise>)}{more ? null : <Button kind="soft" title={t('أفكار أكتر', 'More ideas')} onPress={() => setMore(true)} />}</>
       : <Chips value={filter} onChange={v => { kept = v; setFilter(v) }} items={[{ v: 'all', label: t('الكل', 'All') }, { v: 'open', label: `${t('شغالة', 'Active')} ${groups.open.length || ''}`.trim() }, { v: 'scheduled', label: `${t('مجدولة', 'Scheduled')} ${groups.scheduled.length || ''}`.trim() }, { v: 'done', label: t('منتهية', 'Finished') }]} />}
+    {picked ? <ClearTasks picked={picked} timed={all.filter(x => picked.includes(x.id) && x.status === 'scheduled').length} onAll={() => setPicked(list.map(x => x.id))} onClose={() => setPicked(null)} onGone={async () => { setPicked(null); await client.invalidateQueries() }} />
+      : all.length ? <Press accessibilityRole="button" accessibilityLabel={t('امسح مهام', 'Delete tasks')} onPress={() => setPicked([])} style={{ minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name="trash-outline" size={17} color={c.dim} /><T size={14} dim>{t('امسح مهام', 'Delete tasks')}</T></Press> : null}
     {q.isLoading ? <Skeleton /> : q.error ? <Note bad text={q.error.message} />
-      : <View style={wide ? { flexDirection: 'row', flexWrap: 'wrap', gap: 12 } : { gap: 12 }}>{list.map((x, i) => { const bad = x.status === 'failed', warn = x.status === 'waiting_approval'; return <View key={x.id} style={wide ? { flexGrow: 1, flexBasis: '45%', maxWidth: '49.4%' } : undefined}><Rise i={i}><Card label={x.title} onPress={() => router.push(`/task/${x.id}`)}>
+      : <View style={wide ? { flexDirection: 'row', flexWrap: 'wrap', gap: 12 } : { gap: 12 }}>{list.map((x, i) => { const bad = x.status === 'failed', warn = x.status === 'waiting_approval'; return <View key={x.id} style={wide ? { flexGrow: 1, flexBasis: '45%', maxWidth: '49.4%' } : undefined}><Rise i={i}><Card label={x.title} onPress={() => (picked ? setPicked(picked.includes(x.id) ? picked.filter(z => z !== x.id) : [...picked, x.id]) : router.push(`/task/${x.id}`))} style={picked?.includes(x.id) ? { borderColor: c.bad, borderWidth: 1.5 } : undefined}>
         <Row style={{ alignItems: 'flex-start', gap: 12 }}>
-          <Glyph icon={icons[x.status] ?? 'flash'} tone={bad ? 'bad' : warn ? 'warn' : 'soft'} />
+          {picked ? <Icon name={picked.includes(x.id) ? 'checkbox' : 'square-outline'} color={picked.includes(x.id) ? c.bad : c.dim} /> : null}<Glyph icon={icons[x.status] ?? 'flash'} tone={bad ? 'bad' : warn ? 'warn' : 'soft'} />
           <View style={{ flex: 1, gap: 4 }}><T w={500} lines={2}>{x.title}</T>
             <Row style={{ flexWrap: 'wrap', gap: 8 }}><Badge status={x.status} /><T size={13} dim>{x.status === 'scheduled' ? x.cron ? `${x.watch ? t('متابعة · ', 'Watching · ') : ''}${cronText(x.cron)}` : x.after ? t('بعد مهمة تانية', 'After another task') : when(x.next_run_at) : x.last_run_at ? when(x.last_run_at) : x.agent}</T></Row>{x.status === 'running' && x.work ? <Progress small work={x.work} /> : null}</View>
         </Row></Card></Rise></View> })}</View>}

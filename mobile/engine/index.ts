@@ -1134,12 +1134,14 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     ['POST', /^\/restore$/, async () => { if (s) return { id: s.me.id, name: s.me.name }; const me = await acc.restore(); return me ? open(me, 'restore') : null }],
   ]
   const far = (x: Session, id: string) => { const w = x.work.get(id); return w && (w.stage || Date.now() - w.from > 2500) ? estimate(w) : null }
+  /** Tasks that wait for this one alone go with it: nothing would ever start them. */
+  const loosen = (q: Q, id: string) => q.run("delete from task where status = 'scheduled' and cron is null and next_run_at is null and id in (with recursive l(id) as (select id from task where after = ? union select t.id from task t join l on t.after = l.id) select id from l)", id)
   const routes: [string, RegExp, H][] = [
     ['POST', /^\/logout$/, async (_b, _m, x) => { await audit(x.db, 'logout'); await acc.logout(); await close() }],
     ['POST', /^\/password$/, on(z.object({ old: password, next: password }).strict(), async (b, _m, x) => { await acc.changePassword(x.me.id, b.old, b.next); await audit(x.db, 'password_changed') })],
     ['POST', /^\/remove-account$/, on(z.object({ password }).strict(), async (b, _m, x) => { await acc.verify(x.me.id, b.password); await close(); await acc.remove(x.me.id) })],
     ['GET', /^\/me$/, async (_b, _m, { db, me }) => ({ id: me.id, name: me.name, ready: !!await db.one('select 1 from provider limit 1'), telegram: { token: !!await setting(db, 'tg_token'), linked: !!await setting(db, 'tg_chat') }, search: !!await setting(db, 'tavily'), images: { cloudflare: !!await setting(db, 'cloudflare'), public: !!await setting(db, 'image_public') } })],
-    ['GET', /^\/tasks$/, async (_b, _m, x) => (await x.db.all("select t.id, t.title, t.status, t.cron, t.watch, t.after, t.next_run_at, t.digest is not null as digest, t.home is not null as away, a.name as agent, (select max(finished_at) from run r where r.task_id = t.id) as last_run_at from task t join agent a on a.id = t.agent_id where t.chat_id is null order by t.status = 'waiting_approval' desc, t.updated_at desc limit 300")).map(t => ({ ...t, work: far(x, t.id) }))],
+    ['GET', /^\/tasks$/, async (_b, _m, x) => (await x.db.all("select t.id, t.title, t.status, t.cron, t.watch, t.after, t.next_run_at, t.created_at, t.digest is not null as digest, t.home is not null as away, a.name as agent, (select max(finished_at) from run r where r.task_id = t.id) as last_run_at from task t join agent a on a.id = t.agent_id where t.chat_id is null order by t.status = 'waiting_approval' desc, t.updated_at desc limit 300")).map(t => ({ ...t, work: far(x, t.id) }))],
     ['GET', /^\/chats$/, async (_b, _m, { db }) => db.all("select c.id, c.title, c.updated_at, (select prompt from task where chat_id = c.id order by created_at desc, id desc limit 1) as last, exists (select 1 from task where chat_id = c.id and status not in ('done','failed','cancelled')) as live from chat c order by c.updated_at desc limit 200")],
     ['GET', new RegExp(`^/chats/${ID}$`), async (_b, m, x) => {
       const { db } = x, c = await db.one('select id, title, mode, space_id as space, (select a.name from task t join agent a on a.id = t.agent_id where t.chat_id = chat.id order by t.created_at desc, t.id desc limit 1) as agent, exists (select 1 from course where course.id = chat.id) as course from chat where id = ?', m[1]) ?? { id: m[1], title: '' } // not started yet
@@ -1299,8 +1301,11 @@ if (!await setting(q, 'learn_off') && safeRule(b.why)) await saveRule(q, b.memor
     ['DELETE', new RegExp('^/local/(wakeel-[A-Za-z0-9._-]{1,110})$'), on(none, (_b, m) => local.remove(m[1]))],
     ['DELETE', new RegExp(`^/tasks/${ID}$`), on(none, (_b, m, { db }) => db.tx(async q => {
       // What waits for this one could never start again, so it goes too.
-      await q.run("delete from task where status = 'scheduled' and cron is null and next_run_at is null and id in (with recursive l(id) as (select id from task where after = ? union select t.id from task t join l on t.after = l.id) select id from l)", m[1])
+      await loosen(q, m[1])
       if (!await q.run('delete from task where id = ?', m[1])) throw new ApiError(404, 'غير موجود'); await audit(q, 'task_deleted') }))],
+    // What will go is counted first, and then only those very tasks go. The files they made stay.
+    ['POST', /^\/tasks\/find$/, on(z.object({ from: z.number().int().min(0), to: z.number().int().min(0) }).strict(), async (b, _m, { db }) => { const l = await db.all('select id, status from task where chat_id is null and created_at >= ? and created_at < ? order by created_at limit 5000', b.from, b.to); return { ids: l.map(r => r.id), timed: l.filter(r => r.status === 'scheduled').length } })],
+    ['POST', /^\/tasks\/remove$/, on(z.object({ ids: z.array(id36).min(1).max(5000) }).strict(), (b, _m, { db }) => db.tx(async q => { let n = 0; for (const i of new Set(b.ids)) { await loosen(q, i); n += await q.run('delete from task where id = ? and chat_id is null', i) ? 1 : 0 } if (n) await audit(q, 'tasks_deleted'); return { removed: n } }))],
     ['POST', new RegExp(`^/steps/${ID}$`), on(z.object({ approve: z.boolean(), names: z.array(z.string().trim().max(40)).max(15).optional() }).strict(), (b, m, { db }) => db.tx(q => decide(q, m[1], b.approve, b.names)))],
     ['POST', new RegExp(`^/steps/${ID}/answer$`), on(z.object({ text: z.string().trim().min(1).max(4000) }).strict(), (b, m, { db }) => db.tx(q => answer(q, m[1], b.text)))],
     ['GET', /^\/events$/, async (_b, _m, x) => veil(x.db, await shutRooms(x.db, x)).all('select id, title, note, at, before, repeat, done from event where done = 0 or at > ? order by done, at limit 500', Date.now() - 7 * 86_400_000)],
