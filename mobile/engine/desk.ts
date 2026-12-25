@@ -17,6 +17,7 @@ import { hasPack, readPicture } from './ocr'
 import { meant } from './meaning'
 import { hashOf } from './store'
 import { flat, near } from './find'
+import { library } from './study'
 import type { RunCtx, Tool } from './tools'
 
 // Desk work on the person's own files and day: find, read, count, translate, plan. What can be computed is computed here, not by the model.
@@ -231,7 +232,11 @@ const plan = tool('ترتيب اليوم', 'plan_day', "Arrange the user's day. 
     for (const b of list) { const early = b.at - 5 * MIN > Date.now(); await q.run("insert into event (id, title, note, at, before, repeat, alert_at, stage, done, start) values (?,?,?,?,5,'none',?,?,0,?)", x.uid(), b.title, `${PLAN}: ${b.m} دقيقة${b.note ? `. ${b.note}` : ''}`, b.at, early ? b.at - 5 * MIN : b.at, early ? 0 : 1, b.at) }
   })
   return `اتحفظت خطة ${day}، وهيجيلك تنبيه قبل كل جزء بـ 5 دقايق:\n${md([['من', 'إلى', 'هتعمل إيه'], ...list.map(b => [clock(b.at), clock(b.end), b.title])])}${left.length ? `\n\nمالهمش مكان في اليوم: ${left.join('، ')}` : ''}`
-})
+}, { ask: async (a, x) => { // an earlier plan of that day would be deleted
+  const from = parseLocal(`${word(a.date, 10)}T00:00`); if (!from || !Array.isArray(a.blocks) || !a.blocks.length) return false
+  const next = new Date(from); next.setDate(next.getDate() + 1); const old = await x.db.all<{ title: string }>('select title from event where done = 0 and at >= ? and at < ? and note like ?', from, +next, `${PLAN}%`)
+  return old.length ? `استبدال خطة ${word(a.date, 10)}. هيتحذف منها: ${old.map(e => e.title).join('، ').slice(0, 300)}` : false
+} })
 
 // ---- what it remembers
 export async function remember(q: Q, uid: () => string, agent: string, fact: string) {
@@ -243,6 +248,10 @@ const forget = tool('نسيان معلومة', 'forget', 'Remove something you r
   const want = flat(need(a, 'fact', 500)), all = await x.db.all<{ id: string; body: string }>('select id, body from memory'), same = all.filter(m => flat(m.body) === want), near = same.length ? same : all.filter(m => flat(m.body).includes(want) || want.includes(flat(m.body)))
   if (near.length !== 1 && !same.length) throw new Error(near.length ? `تقصد أنهي واحدة؟ ${near.map(m => m.body).join('؛ ')}` : 'مش فاكر حاجة زي دي')
   for (const m of near) await x.db.run('delete from memory where id = ?', m.id); return `اتنست: ${near[0].body}`
+}, { ask: async a => `مسح من الذاكرة: ${need(a, 'fact', 500)}` })
+const recall = tool('بحث في محادثاتنا', 'search_chats', 'Search everything said and written before with this user: earlier chats and answers, what you remember about them, and their appointments. Use it when they point to something from before that is not in this conversation.', { query: S('a few words, in the language they were written in') }, ['query'], async (a, x) => {
+  const find = need(a, 'query', 200), l = await library(x.db, find, 'all'), n = await library(x.db, find, 'notes')
+  return [...n.slice(0, 8).map(r => `- ${r.note === 'memory' ? 'من الذاكرة' : `موعد ${localText(new Date(r.at!))}`}: ${r.title}${r.start ? ` | ${r.start.slice(0, 200)}` : ''}`), ...l.slice(0, 8).map(r => `- ${localText(new Date(r.at!)).slice(0, 10)} | ${r.title} | سأل: ${r.asked} | الرد: ${r.start.replace(/\s+/g, ' ')}`)].join('\n') || 'مفيش حاجة قديمة فيها الكلام ده'
 })
 /** A picture drawn by the device, saved as a file. */
 async function drawn(x: RunCtx, script: string, name: string) {
@@ -267,4 +276,4 @@ const designTool = tool('تصميم', 'make_design', 'Make a finished design wit
   const brand = await brandOn(x.db)
   return drawn(x, designScript({ shape, title, subtitle: word(a.subtitle, 240), points: (Array.isArray(a.points) ? a.points : []).filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 6).map(s => s.trim().slice(0, 160)), badge: word(a.badge, 40), footer: word(a.footer, 160) || (brand ? contact(brand).slice(0, 160) : ''), theme: lookOf(a.theme, brand, !!x.runId), photo, ...(brand?.logo ? { logo: brand.logo } : {}) }), title)
 })
-export const deskTools: Tool[] = [chartTool, shapeTool, designTool, search, analyze, translate, plan, forget]
+export const deskTools: Tool[] = [chartTool, shapeTool, designTool, search, analyze, translate, plan, forget, recall]

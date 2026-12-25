@@ -14,7 +14,9 @@ import { sealedRun, SEALED } from './page'
 import { gadget, runGadget, saveGadget, type Gadget } from './gadget'
 import { isMedia, saveFile } from './files'
 import { getJson, mcp, type McpTool, type Message, type Provider, type ToolDef } from './net'
-import { parseLocal, saveEvent, finishEvent, spending, type Repeat } from './planner'
+import { parseLocal, saveEvent, finishEvent, spending, type Event, type Repeat } from './planner'
+import { MASK, SHUT } from './veil'
+import { learnerTool } from './learner'
 import { bytes, text, type Phone, type Platform } from './platform'
 import { hashOf, searchRegistry } from './store'
 import type { FollowAsk } from './follow'
@@ -75,7 +77,7 @@ export type RunCtx = {
   seen: string[]
 }
 type Args = Record<string, unknown>
-export type Tool = { def: ToolDef; title: string; ask?: boolean | ((a: Args) => Promise<string | false>); web?: boolean; /** May be run again from the start after a lost connection or a spent quota: it keeps its finished parts. */ resumes?: boolean; run: (a: Args, x: RunCtx) => Promise<string> }
+export type Tool = { def: ToolDef; title: string; ask?: boolean | ((a: Args, x: RunCtx) => Promise<string | false>); web?: boolean; /** May be run again from the start after a lost connection or a spent quota: it keeps its finished parts. */ resumes?: boolean; run: (a: Args, x: RunCtx) => Promise<string> }
 export type Installed = { id: string; source: string; title: string; manifest: string; endpoint: string | null; headers: string | null; mode: string }
 
 const str = (a: Args, k: string, max = 20_000) => { const v = a[k]; if (typeof v !== 'string' || !v.trim()) throw new Error(`المعامل ${k} مطلوب`); return v.slice(0, max) }
@@ -289,6 +291,18 @@ function folderTools(x: RunCtx): Tool[] {
   ]
 }
 /** What a helper agent may use: nothing that needs a yes, or changes the person's plans, because nobody sees its steps. */
+/** Changing or deleting an appointment always waits for a yes, which shows what it was and what it becomes. */
+const changeTool = (x: RunCtx): Tool => {
+  const read = async (a: Args) => {
+    const e = await x.db.one<Event & { start: number }>('select * from event where id = ?', str(a, 'id', 60)); if (!e) throw new Error('الموعد غير موجود. هات رقمه من list_events'); if (e.title === MASK) throw new Error(SHUT)
+    const next = { title: typeof a.title === 'string' && a.title.trim() ? a.title.trim().slice(0, 200) : e.title, note: typeof a.note === 'string' ? a.note.slice(0, 2000) : e.note, at: a.at === undefined ? e.start : when(a.at, 'الموعد'), before: a.before === undefined ? e.before : Math.min(Math.max(Math.round(Number(a.before)) || 0, 0), 20160), repeat: (a.repeat ?? e.repeat) as Repeat }
+    if (a.delete !== true && Object.entries(next).every(([k, v]) => v === (k === 'at' ? e.start : e[k as keyof Event]))) throw new Error('قول إيه اللي يتغير في الموعد')
+    return { e, next }
+  }
+  return { title: 'تعديل موعد', def: def('change_event', 'Move, rename or delete a saved appointment. The user sees the change and must agree, so do not ask them again in words. Give only what changes.', { id: S('id from list_events'), delete: { type: 'boolean', description: 'true to delete it' }, title: S('new title'), at: S('new local time, YYYY-MM-DDTHH:mm'), note: S('new details'), before: { type: 'integer', description: 'minutes of early warning' }, repeat: { type: 'string', enum: ['none', 'daily', 'weekly', 'monthly'] } }, ['id']),
+    ask: async a => { const { e, next } = await read(a), t = (n: number) => localText(new Date(n)); return a.delete === true ? `حذف موعد "${e.title}" (${t(e.at)})` : `تعديل موعد "${e.title}" (${t(e.at)}) إلى: ${[next.title !== e.title && next.title, a.at !== undefined && t(next.at), next.repeat !== e.repeat && { none: 'مرة واحدة', daily: 'كل يوم', weekly: 'كل أسبوع', monthly: 'كل شهر' }[next.repeat], next.before !== e.before && `تنبيه قبلها بـ ${next.before} دقيقة`, next.note !== e.note && `ملاحظات: ${next.note.slice(0, 200) || 'من غير'}`].filter(Boolean).join('، ') || t(next.at)}` },
+    run: async a => { const { e, next } = await read(a); if (a.delete === true) { await x.db.run('delete from event where id = ?', e.id); return `اتحذف: ${e.title}` } return `اتعدل: ${next.title}، ${localText(new Date(await saveEvent(x.db, { id: e.id, ...next })))}` } }
+}
 export const helperTools = (installed: Installed[], x: RunCtx) => new Map([...toolset(installed.filter(i => i.source === 'skill'), { ...x, canSchedule: false, apps: [], team: undefined, chatId: null, follow: undefined })].filter(([name, z]) => !z.ask && !['add_event', 'finish_event', 'add_expense', 'remember', 'forget', 'plan_day', 'clients', 'post_calendar', 'undo_email'].includes(name)))
 export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
   const all = [...builtin, ...(x.canSchedule ? [scheduleTool, researchTool, ...(x.flow ? [flowTool] : [])] : []), ...(x.p.phone && x.apps.length ? appTools(x.p.phone, x) : [])]
@@ -325,7 +339,7 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
     const l = (k: string) => (Array.isArray(a[k]) ? (a[k] as unknown[]).map(String).slice(0, 20) : undefined), s = (k: string) => (typeof a[k] === 'string' && a[k] ? String(a[k]).slice(0, 200) : undefined)
     return x.follow!({ action: str(a, 'action', 10) as FollowAsk['action'], topic: s('topic'), new_topic: s('new_topic'), time: s('time'), links: l('links'), remove_links: l('remove_links'), only: typeof a.only === 'boolean' ? a.only : undefined })
   } })
-  all.push(...deskTools, pdfTool, cardTool, ...courseTools(x), ...businessTools, ...linkTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
+  all.push(changeTool(x), ...(x.chatId ? [learnerTool] : []), ...deskTools, pdfTool, cardTool, ...courseTools(x), ...businessTools, ...linkTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
   if (x.p.health) all.push({ title: 'صحة الجهاز', def: def('device_health', 'Battery, memory, storage and connection of this device, and how the agent itself is doing.', {}), run: async () => {
     const since = Date.now() - 86_400_000, r = await x.db.all("select status, count(*) as n from run where started_at > ? group by status", since), bad = await x.db.all("select t.title, r.error from run r join task t on t.id = r.task_id where r.status = 'failed' and r.started_at > ? order by r.started_at desc limit 5", since)
     return `${await x.p.health!()}\n\nمهام آخر 24 ساعة: ${r.map(z => `${z.status} ${z.n}`).join('، ') || 'لا يوجد'}${bad.length ? `\nاللي فشل:\n${bad.map(z => `- ${z.title}: ${z.error}`).join('\n')}` : ''}`

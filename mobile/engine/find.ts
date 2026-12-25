@@ -1,4 +1,13 @@
 export const flat = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+/** The same in SQL, also without vowel marks, for the text index. */
+export const flatSql = (c: string) => ['أ', 'إ', 'آ'].reduce((s, l) => `replace(${s}, '${l}', 'ا')`, `replace(replace(lower(${c}), 'ة', 'ه'), 'ى', 'ي')`)
+const MARKS = [...Array.from({ length: 8 }, (_, i) => 1611 + i), 1600]
+export const bareSql = (c: string) => MARKS.reduce((s, n) => `replace(${s}, char(${n}), '')`, flatSql(c))
+/** A search for the text index: every word, at the start of a word or after the small letters Arabic joins to it. Null when no word is left. */
+export function matchOf(typed: string) {
+  const l = flat(typed).replace(/[\u0640\u064b-\u0652]/g, '').match(/[\p{L}\p{N}]+/gu)?.slice(0, 8) ?? []
+  return l.map(w => { const b = bare(w); return `(${(/[\u0600-\u06ff]/.test(b) ? ['', 'ال', 'و', 'وال', 'ب', 'بال', 'ل', 'لل', 'ف'] : ['']).map(p => `"${p}${b}"*`).join(' OR ')})` }).join(' AND ') || null
+}
 const bare = (w: string) => w.replace(/^ال(?=.{2})/, '')
 /** One slip of the finger apart: a letter missing, added, wrong or in the wrong order. Two slips in a long word. Short words and numbers have no spare letters. */
 export function near(a: string, b: string) {

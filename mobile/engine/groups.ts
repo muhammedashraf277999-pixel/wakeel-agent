@@ -1,13 +1,14 @@
 /** Tools that go with a request only when its words call for them, so each step sends less. `more_tools` opens the rest. */
 const GROUPS: [RegExp, string[]][] = [
-  [/موعد|مواعيد|ميعاد|فكرني|ذكرني|تذكير|تنبيه|تقويم|جدول|كل يوم|يومي|[اأ]سبوع|شهري|بكرة|بكره|النهارده|الساعة|رتب|خطة|تابع|متابعة|remind|calendar|schedule|appointment|every|daily|weekly|tomorrow|today|plan|follow/i, ['add_event', 'list_events', 'finish_event', 'plan_day', 'schedule_task', 'read_calendar', 'add_to_calendar', 'daily_follow', 'make_flow']],
+  [/موعد|مواعيد|ميعاد|فكرني|ذكرني|تذكير|تنبيه|تقويم|جدول|كل يوم|يومي|[اأ]سبوع|شهري|بكرة|بكره|النهارده|الساعة|رتب|خطة|تابع|متابعة|remind|calendar|schedule|appointment|every|daily|weekly|tomorrow|today|plan|follow/i, ['add_event', 'list_events', 'finish_event', 'change_event', 'plan_day', 'schedule_task', 'read_calendar', 'add_to_calendar', 'daily_follow', 'make_flow']],
   [/[اأ]خبار|موضوع|مواضيع|[اأ]سعار|سعر|ملخص|راقب|مراقب|شيل|news|topic|price|watch|summary/i, ['daily_follow']],
   [/صرف|مصروف|مصاريف|دفعت|اشتريت|ميزانية|فلوس|spen[dt]|expense|budget|paid/i, ['add_expense', 'expense_report']],
   [/ملف|فايل|مستند|عقد|ترجم|pdf|word|excel|وورد|[اإ]كسيل|[اإ]كسل|csv|شيت|بيانات|رسم بياني|حلل|دمج|قسم|صفح|قايمة|قائمة|file|document|translate|sheet|table|chart|merge|split|data|convert/i, ['list_files', 'search_files', 'translate_file', 'analyze_table', 'pdf_tools', 'write_file']],
   [/كود|برمج|برنامج|تطبيق|موقع|سكريبت|دالة|خطأ|لعبة|html|css|code|program|app\b|script|function|bug|error|game|website|python|java|sql/i, ['write_project', 'run_code', 'write_file']],
   [/فولدر|مجلد|لوج|folder|\blogs?\b/i, ['folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_save', 'folder_delete', 'analyze_log', 'write_file']],
   [/[اإ]يميل|بريد|رسال|رساي|جيميل|رد على|ابعت|mail|inbox|reply|send/i, ['search_email', 'read_email', 'draft_email', 'send_email', 'mail_overview', 'sort_email', 'delete_email', 'undo_email']],
-  [/اتعلم|علمني|كورس|درس|دروس|[اإ]شرح|ذاكر|مذاكرة|امتحان|اختبار|كروت|مادة|learn|course|lesson|study|exam|quiz|cards|teach/i, ['make_cards', 'set_lessons', 'make_quiz']],
+  [/اتعلم|علمني|كورس|درس|دروس|[اإ]شرح|ذاكر|مذاكرة|امتحان|اختبار|كروت|مادة|learn|course|lesson|study|exam|quiz|cards|teach/i, ['make_cards', 'set_lessons', 'make_quiz', 'note_learner']],
+  [/قلت|قولت|قلنا|اتكلمنا|كلمتك|قبل كده|فاكر|محادث|ملاحظ|سبق|المرة اللي فاتت|last time|earlier|before|remember|we (said|talked)|notes?\b/i, ['search_chats']],
   [/صور|ارسم|رسم|رسمة|لوجو|شعار|بوستر|تصميم|صمم|غلاف|[اإ]علان|بوست|بانر|كارت|عرض|شرائح|picture|image|photo|draw|logo|poster|design|banner|cover|slide|presentation|powerpoint/i, ['make_image', 'make_design', 'make_chart', 'draw_shape']],
   [/مثلث|مربع|مستطيل|مخمس|سداسي|مسدس|مثمن|دايرة|دائرة|هندسي|هندسة|polygon|hexagon|triangle|circle|geometr/i, ['draw_shape', 'make_image']],
   [/فيديو|مونتاج|ريلز|ريل\b|انيميشن|[أا]نيميشن|كرتون|video|reel|animation|cartoon/i, ['make_video']],
@@ -19,7 +20,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/نوشن|notion/i, ['notion_search', 'notion_read', 'notion_add']],
   [/درايف|drive|جوجل دوك|google doc|google sheet/i, ['drive_search', 'drive_read', 'drive_save']],
   [/وكيل|وكلاء|فريق|agent|team/i, ['ask_team']],
-  [/احفظ|[اإ]نسى|انسي|قائمتي|مهمة ثابتة|save|forget/i, ['save_task', 'forget']],
+  [/احفظ|[اإ]نسى|انسي|امسح|قائمتي|مهمة ثابتة|save|forget/i, ['save_task', 'forget']],
   [/[اأ]داة|[اأ]دوات|مهارة|tool|skill/i, ['find_tool', 'make_tool']],
   [/الجهاز|البطارية|مساحة|الموبايل|device|battery|storage/i, ['device_health']],
 ]

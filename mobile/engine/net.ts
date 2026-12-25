@@ -1,3 +1,4 @@
+import { callsIn } from './args'
 import { isGemini, nativeChat, SKIP } from './gemini'
 import { onOllama } from './local'
 import { asChoice, request, said, wantsResponses } from './openai'
@@ -142,12 +143,12 @@ async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDe
   const raw = text(res.body), whole = /^\s*[{[]/.test(raw), b = modern ? asChoice(v, whole ? [JSON.parse(raw)] : events(raw)) : whole ? JSON.parse(raw) : joined(events(raw)), m = b.choices?.[0]?.message // some servers ignore `stream`
   if (m?.content) m.content = answer(words(m.content))
   if (b.error && !m) { const told = explain(v, Number(b.error.code) || 502, JSON.stringify(b)); throw Object.assign(new Error(told.message), { retry: told.code >= 500, code: told.code, why: told.message }) }
-  if (!m || (!m.content && !m.tool_calls?.length)) throw Object.assign(new Error(`${v.name} رجّع رداً فارغاً`), { retry: true })
-  const calls: ToolCall[] = m.tool_calls?.length ? m.tool_calls : calledInWords(m.content ?? '', tools)
+  if (!m || (!m.content && !callsIn(m.tool_calls).length)) throw Object.assign(new Error(`${v.name} رجّع رداً فارغاً`), { retry: true })
+  const own = callsIn(m.tool_calls), calls: ToolCall[] = own.length ? own : calledInWords(m.content ?? '', tools)
   // Groq and Cerebras say how much of the day is left with every answer.
   const daily = (k: string) => Number(res.headers[`x-ratelimit-${k}-requests-day`] ?? res.headers[`x-ratelimit-${k}-requests`]), limit = daily('limit'), left = daily('remaining')
   return { ...(limit > 0 && left >= 0 ? { quota: { limit, left } } : {}), tokens: Number(b.usage?.total_tokens) || (flow ? Math.ceil((body.length + (m.content?.length ?? 0)) / 4) : 0), // most leave the count out of a streamed answer
-    message: { ...m, role: 'assistant', content: m.tool_calls?.length || !calls.length ? m.content ?? null : null, ...(calls.length ? { tool_calls: calls } : {}) } as Message, model: `${v.name} · ${res.headers['x-routed-via'] ?? b.model ?? v.model}` }
+    message: { ...m, role: 'assistant', content: own.length || !calls.length ? m.content ?? null : null, tool_calls: calls.length ? calls : undefined } as Message, model: `${v.name} · ${res.headers['x-routed-via'] ?? b.model ?? v.model}` }
 }
 /** Tries each provider in turn, twice when it is down and nobody else is waiting to answer. */
 export async function chat(p: Platform, providers: Provider[], messages: Message[], tools: ToolDef[], pause = 1500, live?: Live) {

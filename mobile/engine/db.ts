@@ -1,3 +1,4 @@
+import { bareSql } from './find'
 import type { RawDb, Row, Val } from './platform'
 
 export type Q = { run(sql: string, ...p: Val[]): Promise<number>; all<T = Row>(sql: string, ...p: Val[]): Promise<T[]>; one<T = Row>(sql: string, ...p: Val[]): Promise<T | undefined> }
@@ -153,6 +154,30 @@ create index if not exists file_new on file (created_at desc, id, name, mime, si
 create index if not exists file_room on file (space_id, run_id, id);
 pragma user_version = 16;`
 
+// Which way each chat talks, what the person knows as a learner, and a full-text index of everything said and noted.
+// Triggers keep the index, so whoever writes a row (a run, a sync, a restored copy) needs to know nothing about it. It holds no text of its own.
+const indexed = (kind: string, table: string, on: string, when: string, body: string) => {
+  const out = (id: string) => `delete from seek where rowid = (select n from seek_ref where kind = '${kind}' and ref = ${id}); delete from seek_ref where kind = '${kind}' and ref = ${id};`
+  const put = `insert into seek_ref (kind, ref) select '${kind}', new.id where ${when}; insert into seek (rowid, body) select n, ${bareSql(body)} from seek_ref where kind = '${kind}' and ref = new.id;`
+  return `create trigger seek_${table}_new after insert on ${table} when ${when} begin ${put} end;
+create trigger seek_${table}_set after update of ${on} on ${table} begin ${out('new.id')} ${put} end;
+create trigger seek_${table}_del after delete on ${table} begin ${out('old.id')} end;
+insert into seek_ref (kind, ref) select '${kind}', id from ${table} new where ${when};
+insert into seek (rowid, body) select s.n, ${bareSql(body)} from seek_ref s join ${table} new on new.id = s.ref where s.kind = '${kind}';`
+}
+const V17 = `
+alter table chat add column mode text;
+alter table task add column mode text;
+create table learner (id text primary key, style text not null default '', level text not null default '', updated_at integer not null);
+create table concept (id text primary key, subject text not null, name text not null, step integer not null, due integer not null, right integer not null, wrong integer not null, weak text not null default '', updated_at integer not null);
+create index concept_due on concept (due);
+create table seek_ref (n integer primary key, kind text not null, ref text not null, unique (kind, ref));
+create virtual table seek using fts5(body, content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2');
+${indexed('run', 'run', 'status, result', "new.status = 'done' and new.result is not null", "(select coalesce(c.title, '') || ' ' || t.title || ' ' || t.prompt from task t left join chat c on c.id = t.chat_id where t.id = new.task_id) || ' ' || new.result")}
+${indexed('memory', 'memory', 'body', '1', 'new.body')}
+${indexed('event', 'event', 'title, note', '1', "new.title || ' ' || new.note")}
+pragma user_version = 17;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
@@ -172,6 +197,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 14) await raw.exec(`begin; ${V14} commit;`)
   if (user_version < 15) await raw.exec(`begin; ${V15} commit;`)
   if (user_version < 16) await raw.exec(`begin; ${V16} commit;`)
+  if (user_version < 17) await raw.exec(`begin; ${V17} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }

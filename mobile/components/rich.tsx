@@ -2,13 +2,15 @@ import { Fragment, type ReactNode } from 'react'
 import { Linking, Platform, ScrollView, Text, View } from 'react-native'
 import { T, useColors } from './ui'
 
-const inline = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()،؛]+)/g
+const inline = /(\*\*[^*\n]+\*\*|~~[^~\n]+~~|(?<![*\w])\*(?!\s)[^*\n]+(?<!\s)\*(?![*\w])|(?<![_\w])_(?!\s)[^_\n]+(?<!\s)_(?![_\w])|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()،؛]+)/g
 /** An answer with headings, lists, tables, code and links. Nothing in it can run or load by itself. */
 export function Rich({ text }: { text: string }) {
   const c = useColors(), mono = Platform.OS === 'web' ? 'Consolas, monospace' : 'monospace'
   const link = (label: string, url: string, k: number) => <Text key={k} accessibilityRole="link" onPress={() => { Linking.openURL(url) }} style={{ color: c.accent, textDecorationLine: 'underline' }}>{label}</Text>
   const say = (s: string): ReactNode => s.split(inline).map((p, i) => {
     if (p.startsWith('**') && p.length > 4) return <Text key={i} style={{ fontFamily: 'Plex_700' }}>{p.slice(2, -2)}</Text>
+    if (/^~~.+~~$/.test(p)) return <Text key={i} style={{ textDecorationLine: 'line-through' }}>{p.slice(2, -2)}</Text>
+    if (/^\*[^*]+\*$|^_[^_]+_$/.test(p)) return <Text key={i} style={{ fontStyle: 'italic' }}>{p.slice(1, -1)}</Text>
     if (p.startsWith('`') && p.length > 2) return <Text key={i} style={{ fontFamily: mono, backgroundColor: c.soft }}>{p.slice(1, -1)}</Text>
     const l = p.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/)
     if (l) return link(l[1], l[2], i)
@@ -29,7 +31,10 @@ export function Rich({ text }: { text: string }) {
       out.push(<ScrollView key={k} horizontal contentContainerStyle={{ flexGrow: 1 }} style={{ borderColor: c.line, borderWidth: 1, borderRadius: 14 }}><View style={{ flexGrow: 1 }}>{rows.map((r, n) => <View key={n} style={{ flexDirection: 'row', backgroundColor: n ? undefined : c.soft, borderTopWidth: n ? 1 : 0, borderColor: c.line }}>{rows[0].map((_, m) => <View key={m} style={{ flexGrow: 1, flexBasis: 130, width: 130, padding: 10 }}><T size={14} w={n ? 400 : 700} selectable style={/[\u0600-\u06ff]/.test(r[m] ?? '') ? undefined : { writingDirection: 'ltr' }}>{say(r[m] ?? '')}</T></View>)}</View>)}</View></ScrollView>)
     } else if (/^\s*([-*_])\1\1+\s*$/.test(l)) out.push(<View key={k} style={{ height: 1, backgroundColor: c.line, marginVertical: 4 }} />)
     else if (/^#{1,6}\s/.test(l)) out.push(<T key={k} selectable size={/^#{1,2}\s/.test(l) ? 19 : 17} w={700} style={{ marginTop: k ? 8 : 0 }}>{say(l.replace(/^#+\s+/, '').replace(/\*\*/g, ''))}</T>)
-    else {
+    else if (/^\s*>/.test(l)) {
+      const from = i; while (i + 1 < lines.length && /^\s*>/.test(lines[i + 1])) i++
+      out.push(<View key={k} style={{ flexDirection: 'row', overflow: 'hidden', backgroundColor: c.soft, borderRadius: 10 }}><View style={{ width: 3, backgroundColor: c.accent }} /><View style={{ flex: 1, paddingHorizontal: 14, paddingVertical: 10 }}><T size={15} selectable>{say(lines.slice(from, i + 1).map(x => x.replace(/^\s*>\s?/, '')).join('\n'))}</T></View></View>)
+    } else {
       const b = l.match(/^(\s*)([-*•]|\d+[.)]|[٠-٩]+[.)-])\s+(.*)$/)
       if (b) out.push(<View key={k} style={{ flexDirection: 'row', gap: 8, paddingStart: Math.min(b[1].length, 8) * 5 }}><T size={16} w={500} color={c.accent}>{/\d|[٠-٩]/.test(b[2]) ? b[2] : '•'}</T><T size={16} selectable style={{ flex: 1 }}>{say(b[3])}</T></View>)
       else if (l.trim()) out.push(<T key={k} size={16} selectable>{say(l)}</T>)

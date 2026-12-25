@@ -8,7 +8,7 @@ import { t } from '../lib/i18n'
 type Rule = { id: string; text: string; keys: string; said: string | null; times: number }
 /** What it worked out from the person's own replies and corrections. */
 function Learned() {
-  const q = useApi<{ on: boolean; edits: number; rules: Rule[] }>('/rules'), client = useQueryClient(), [told, setTold] = useState(''), [edit, setEdit] = useState<Rule | null>(null), [sure, setSure] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), d = q.data
+  const q = useApi<{ on: boolean; edits: number; rules: Rule[] }>('/rules'), client = useQueryClient(), [told, setTold] = useState(''), [edit, setEdit] = useState<Rule | null>(null), [sure, setSure] = useState(false), [one, setOne] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), d = q.data
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); await q.refetch() } catch (e) { setError((e as Error).message) } setBusy(false) }
   if (!d) return q.error ? <Note bad text={q.error.message} /> : <Skeleton rows={1} />
   return <>
@@ -22,14 +22,14 @@ function Learned() {
     {d.rules.map(r => edit?.id === r.id ? <Card key={r.id} style={{ gap: 12 }}><Field multiline autoFocus label={t('اللي اتعلمه', 'What it learned')} value={edit.text} maxLength={300} onChangeText={text => setEdit({ ...edit, text })} />
       <Row><Button style={{ flex: 1 }} busy={busy} disabled={busy || edit.text.trim().length < 4} title={t('احفظ التعديل', 'Save the change')} onPress={() => act(async () => { await api('POST', '/rules', { id: r.id, text: edit.text.trim(), keys: r.keys }); setEdit(null) })} /><Button kind="soft" title={t('إلغاء', 'Cancel')} onPress={() => setEdit(null)} /></Row></Card>
       : <Card key={r.id}><Row style={{ alignItems: 'flex-start' }}><Glyph icon="school" size={36} /><View style={{ flex: 1 }}><T>{r.text}</T>{r.said ? <T size={13} dim lines={2}>{t('من كلامك', 'You said')}: "{r.said}"</T> : null}{r.times ? <T size={12} dim>{t(`راعاها في ${r.times} رد`, `Kept in mind for ${r.times} replies`)}</T> : null}</View></Row>
-        <Acts><Act icon="create-outline" title={t('عدّل', 'Change')} disabled={busy} onPress={() => setEdit(r)} /><Act icon="trash-outline" title={t('امسحه', 'Erase')} disabled={busy} onPress={() => act(() => api('DELETE', `/rules/${r.id}`))} /></Acts></Card>)}
+        <Acts><Act icon="create-outline" title={t('عدّل', 'Change')} disabled={busy} onPress={() => setEdit(r)} /><Act icon="trash-outline" title={one === r.id ? t('متأكد؟ امسحه', 'Sure? Erase') : t('امسحه', 'Erase')} disabled={busy} onPress={() => (one === r.id ? act(() => api('DELETE', `/rules/${r.id}`)) : setOne(r.id))} /></Acts></Card>)}
     {d.rules.length > 1 ? <Button kind="bad" icon="trash" disabled={busy} title={sure ? t('متأكد؟ دوس تاني يمسح اللي اتعلمه', 'Sure? Tap again to erase what it learned') : t('امسح كل اللي اتعلمه', 'Erase all it learned')} onPress={() => (sure ? act(async () => { await api('DELETE', '/rules'); setSure(false) }) : setSure(true))} /> : null}
     {d.rules.length ? null : <T size={14} dim>{d.on ? t('لسه ما اتعلمش حاجة. صححه أو قوله بتحب الشغل إزاي وهيفتكر.', 'Nothing learned yet. Correct it or say how you like the work, and it will remember.') : t('مقفول: مش هيتعلم حاجة جديدة، ومش هيستخدم اللي فات.', 'Off: nothing new is learned and the old is not used.')}</T>}
   </>
 }
 /** Everything the agents know about the person, which they can add to, correct and erase. */
 export default function Memory() {
-  const q = useApi<{ id: string; text: string; said: string }[]>('/memories'), [edit, setEdit] = useState<{ id: string; text: string } | null>(null), [sure, setSure] = useState(false), [busy, setBusy] = useState(''), [error, setError] = useState('')
+  const q = useApi<{ id: string; text: string; said: string }[]>('/memories'), [edit, setEdit] = useState<{ id: string; text: string } | null>(null), [sure, setSure] = useState(false), [one, setOne] = useState(''), [busy, setBusy] = useState(''), [error, setError] = useState('')
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await q.refetch() } catch (e) { setError((e as Error).message) } setBusy('') }
   const save = () => act('save', async () => { await api('POST', '/memories', { id: edit!.id, text: edit!.text.trim() }); setEdit(null) })
   return <Screen back title={t('ذاكرتك', 'What it remembers')} onRefresh={() => q.refetch()} footer={edit ? <Row><Button style={{ flex: 1 }} busy={busy === 'save'} disabled={!!busy || edit.text.trim().length < 2} title={t('احفظ', 'Save')} onPress={save} /><Button kind="soft" title={t('إلغاء', 'Cancel')} onPress={() => setEdit(null)} /></Row> : <Button icon="add" title={t('ضيف معلومة', 'Add something')} onPress={() => setEdit({ id: uuidv7(), text: '' })} />}>
@@ -39,7 +39,7 @@ export default function Memory() {
     <Learned />
     <T w={700}>{t('معلومات عنك', 'About you')}</T>
     {q.isLoading ? <Skeleton /> : q.data?.length ? <>{q.data.map(m => <Card key={m.id}><Row style={{ alignItems: 'flex-start' }}><Glyph icon="person" size={36} /><View style={{ flex: 1 }}><T>{m.text}</T>{m.said ? <T size={13} dim lines={2}>{t('من كلامك', 'You said')}: "{m.said}"</T> : null}</View></Row>
-      <Acts><Act icon="create-outline" title={t('تعديل', 'Edit')} disabled={!!busy} onPress={() => setEdit(m)} /><Act icon="trash-outline" busy={busy === m.id} disabled={!!busy} title={t('انسى', 'Forget')} onPress={() => act(m.id, () => api('DELETE', `/memories/${m.id}`))} /></Acts></Card>)}
+      <Acts><Act icon="create-outline" title={t('تعديل', 'Edit')} disabled={!!busy} onPress={() => setEdit(m)} /><Act icon="trash-outline" busy={busy === m.id} disabled={!!busy} title={one === m.id ? t('متأكد؟ انسى', 'Sure? Forget') : t('انسى', 'Forget')} onPress={() => (one === m.id ? act(m.id, () => api('DELETE', `/memories/${m.id}`)) : setOne(m.id))} /></Acts></Card>)}
       <Button kind="bad" icon="trash" busy={busy === 'all'} disabled={!!busy} title={sure ? t('متأكد؟ دوس تاني يمسح الكل', 'Sure? Tap again to erase everything') : t('انسى كل حاجة', 'Forget everything')} onPress={() => (sure ? act('all', async () => { await api('DELETE', '/memories'); setSure(false) }) : setSure(true))} /></>
       : edit ? null : <Empty icon="bookmark-outline" title={t('لسه مش فاكر حاجة', 'Nothing yet')} text={t('قول للوكيل "افتكر إني..." أو ضيف من هنا.', 'Tell the agent "remember that I..." or add it here.')} />}
   </Screen>

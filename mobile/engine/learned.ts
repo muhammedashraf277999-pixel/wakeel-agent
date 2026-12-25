@@ -55,7 +55,7 @@ export async function saveFact(q: Q, id: string, agent: string, body: string, sa
   const all = await q.all<Fact>('select id, body, said from memory order by id'), same = all.find(f => alike(f.body, body)), before = all.find(f => f.said && old && flat(f.body) === flat(old))
   if (before) return void await q.run('update memory set body = ?, said = ? where id = ?', body, said, before.id)
   if (same) return false
-  if (all.length >= 100) { const first = all.find(f => f.said); if (!first) return false; await q.run('delete from memory where id = ?', first.id) }
+  if (all.length >= 100) return false // full: nothing older is erased without the person
   await q.run('insert into memory (id, agent_id, body, said) values (?,?,?,?)', id, agent, body, said)
 }
 /** What stands under a reply: the rules it followed (by id), what was learned from the message, and how new its sources are. */

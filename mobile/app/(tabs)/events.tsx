@@ -14,7 +14,7 @@ const blank = () => ({ id: uuidv7(), title: '', note: '', time: '10:00', day: 0,
 
 export default function Events() {
   const c = useColors(), client = useQueryClient(), q = useApi<Event[]>('/events', 30_000), brief = useApi<{ time: string | null; text: string | null }>('/brief', 60_000)
-  const [f, set] = useState<ReturnType<typeof blank> | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [morning, setMorning] = useState('08:00'), [todo, setTodo] = useState(''), [ahead, setAhead] = useState(0)
+  const [f, set] = useState<ReturnType<typeof blank> | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [morning, setMorning] = useState('08:00'), [todo, setTodo] = useState(''), [ahead, setAhead] = useState(0), [sure, setSure] = useState('')
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const save = () => {
     const hm = clock(f!.time), d = new Date(), date = f!.date.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
@@ -30,7 +30,7 @@ export default function Events() {
     <T size={13} dim>{when(e.at)}{e.repeat === 'none' ? '' : ` · ${repeats()[e.repeat]}`}</T>{e.note ? <T size={14} dim>{e.note}</T> : null}
     <Row><Button style={{ flex: 1 }} kind="soft" icon="checkmark" title={t('تم', 'Done')} disabled={!!busy} onPress={() => act(e.id, () => api('PATCH', `/events/${e.id}`, {}))} />
       {bad ? <Button style={{ flex: 1 }} kind="soft" title={t('أجّل ساعة', 'In an hour')} disabled={!!busy} onPress={() => act(e.id, () => api('PATCH', `/events/${e.id}`, { snooze: 60 }))} /> : <Button style={{ flex: 1 }} kind="soft" title={t('تعديل', 'Edit')} onPress={() => edit(e)} />}
-      <Button style={{ flex: 1 }} kind="bad" title={t('حذف', 'Delete')} disabled={!!busy} onPress={() => act(e.id, () => api('DELETE', `/events/${e.id}`))} /></Row></Card>
+      <Button style={{ flex: 1 }} kind="bad" title={sure === e.id ? t('متأكد؟', 'Sure?') : t('حذف', 'Delete')} disabled={!!busy} onPress={() => (sure !== e.id ? setSure(e.id) : act(e.id, () => api('DELETE', `/events/${e.id}`)))} /></Row></Card>
   return <Screen title={t('المواعيد', 'Calendar')} onRefresh={() => q.refetch()} footer={f ? <Row><Button style={{ flex: 1 }} busy={busy === 'save'} disabled={!!busy || !f.title.trim()} title={t('احفظ الموعد', 'Save')} onPress={save} /><Button kind="soft" title={t('إلغاء', 'Cancel')} onPress={() => { set(null); setError('') }} /></Row> : <Button icon="add" title={t('موعد جديد', 'New event')} onPress={() => set(blank())} />}>
     {error ? <Note bad text={error} /> : null}
     {f ? <Card style={{ gap: 12 }}>

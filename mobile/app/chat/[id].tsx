@@ -18,7 +18,8 @@ import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, t } from '../../lib/i18n'
 import { copyText, openFile, pickAndUpload, pickPhoto } from '../../lib/transfer'
 
-type Message = { id: string; prompt: string; status: string; images: number; quiz: string | null; result: string | null; error: string | null; notes: Notes; files: { id: string; name: string }[]; steps: { id: string; name: string; title: string; status: string; args: string | null }[] }
+type Mode = 'auto' | 'assistant' | 'teacher'
+type Message = { mode: 'assistant' | 'teacher' | null; id: string; prompt: string; status: string; images: number; quiz: string | null; result: string | null; error: string | null; notes: Notes; files: { id: string; name: string }[]; steps: { id: string; name: string; title: string; status: string; args: string | null }[] }
 const ended = ['done', 'failed', 'cancelled']
 const starts = (): [IconName, string][] => [['bulb-outline', t('اشرحلي ببساطة: ', 'Explain simply: ')], ['search-outline', t('ابحثلي عن آخر أخبار ', 'Find the latest news about ')], ['logo-youtube', t('لخصلي الفيديو ده بأهم نقاطه: ', 'Summarize this video with its key points: ')], ['document-text-outline', t('اعمل لي ملف Word عن ', 'Make me a Word file about ')], ['image-outline', t('ارسم لي صورة: ', 'Draw me a picture: ')]]
 
@@ -31,22 +32,22 @@ function Saying({ chat, id, onEnd, children }: { chat: string; id: string; onEnd
 
 export default function Chat() {
   const { id, call: calling, voice, camera } = useLocalSearchParams<{ id: string; camera?: string; call?: string; voice?: string }>(), c = useColors(), client = useQueryClient(), ar = getLang() === 'ar'
-  const q = useApi<{ title: string; agent?: string | null; space: string | null; course?: number; messages: Message[] }>(`/chats/${id}`, d => (d?.messages.some(m => !ended.includes(m.status)) ? 1000 : 3000)), list = q.data?.messages ?? [], live = list.find(m => !ended.includes(m.status)), newest = list.at(-1)
+  const q = useApi<{ title: string; agent?: string | null; space: string | null; mode?: 'assistant' | 'teacher' | null; course?: number; messages: Message[] }>(`/chats/${id}`, d => (d?.messages.some(m => !ended.includes(m.status)) ? 1000 : 3000)), list = q.data?.messages ?? [], live = list.find(m => !ended.includes(m.status)), newest = list.at(-1)
   const [text, setText] = useState(''), [next, setNext] = useState(uuidv7), [images, setImages] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(''), agents = useApi<{ id: string; name: string }[]>('/agents').data ?? [], [agent, setAgent] = useState(''), [copied, setCopied] = useState(''), [ultra, setUltra] = useState(false), narrow = useWindowDimensions().width < 520, [adds, setAdds] = useState(false)
-  const [call, setCall] = useState(calling === '1')
+  const [call, setCall] = useState(calling === '1'), [picked, setPicked] = useState<Mode | null>(null), mode: Mode = picked ?? q.data?.mode ?? 'auto', how = picked ? { mode: picked } : {}
   const act = async (fn: () => Promise<unknown>) => { if (busy) return; setBusy(true); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy(false) }
   const fresh = () => client.invalidateQueries()
   const can = !busy && !live && !!(text.trim() || images.length)
   const send = () => can && act(async () => {
-    await api('POST', `/chats/${id}`, { id: next, typed: true, ...(ultra ? { ultra } : {}), text: text.trim() || t('اشرح اللي في الصورة', 'Explain this picture'), ...(images.length ? { images } : {}), ...(agent && !list.length ? { agentId: agent } : {}) })
+    await api('POST', `/chats/${id}`, { id: next, typed: true, ...how, ...(ultra ? { ultra } : {}), text: text.trim() || t('اشرح اللي في الصورة', 'Explain this picture'), ...(images.length ? { images } : {}), ...(agent && !list.length ? { agentId: agent } : {}) })
     setText(''); setImages([]); setNext(uuidv7()); await fresh()
   })
   const stop = live?.steps.find(s => s.status === 'waiting_approval')
   const heed: Heed | null = !q.data ? null : stop ? { id: stop.id, kind: asksWords(stop.name) ? 'question' : 'allow', text: asksWords(stop.name) ? question(stop.args) : t(`محتاج موافقتك على: ${stop.title}.\n${pretty(stop.args).slice(0, 350)}\nأيوه ولا لأ؟`, `I need your yes for: ${stop.title}.\n${pretty(stop.args).slice(0, 350)}\nYes or no?`) } : live ? null : { id: newest?.id ?? 'new', kind: 'answer', text: newest?.result ?? newest?.error ?? null }
-  const say = async (s: string, to: Heed) => { setError(''); try { if (to.kind === 'question') await api('POST', `/steps/${to.id}/answer`, { text: s.slice(0, 4000) }); else await api('POST', `/chats/${id}`, { id: uuidv7(), spoken: true, text: s.slice(0, 20_000), ...(agent && !list.length ? { agentId: agent } : {}) }); await fresh() } catch (e) { setError((e as Error).message); setCall(false) } }
+  const say = async (s: string, to: Heed) => { setError(''); try { if (to.kind === 'question') await api('POST', `/steps/${to.id}/answer`, { text: s.slice(0, 4000) }); else await api('POST', `/chats/${id}`, { id: uuidv7(), spoken: true, ...how, text: s.slice(0, 20_000), ...(agent && !list.length ? { agentId: agent } : {}) }); await fresh() } catch (e) { setError((e as Error).message); setCall(false) } }
   const halt = () => act(async () => { if (live) { await api('PATCH', `/tasks/${live.id}`, { action: 'cancel' }); await fresh() } })
   // Said into an empty box, it goes at once; added to written words, it waits for them.
-  const dictated = (s: string) => { if (text.trim() || live) return setText(v => `${v}${v ? ' ' : ''}${s}`); void act(async () => { try { await api('POST', `/chats/${id}`, { id: uuidv7(), spoken: true, ...(ultra ? { ultra } : {}), text: s.slice(0, 20_000), ...(images.length ? { images } : {}), ...(agent && !list.length ? { agentId: agent } : {}) }); setImages([]) } catch (e) { setText(s); throw e } await fresh() }) }
+  const dictated = (s: string) => { if (text.trim() || live) return setText(v => `${v}${v ? ' ' : ''}${s}`); void act(async () => { try { await api('POST', `/chats/${id}`, { id: uuidv7(), spoken: true, ...how, ...(ultra ? { ultra } : {}), text: s.slice(0, 20_000), ...(images.length ? { images } : {}), ...(agent && !list.length ? { agentId: agent } : {}) }); setImages([]) } catch (e) { setText(s); throw e } await fresh() }) }
   const remove = () => {
     const go = () => act(async () => { await api('DELETE', `/chats/${id}`); router.back(); fresh() })
     if (Platform.OS === 'web') return void go()
@@ -70,6 +71,7 @@ export default function Chat() {
         <TextInput accessibilityLabel={t('اكتب رسالتك', 'Write your message')} multiline maxLength={20000} value={text} onChangeText={setText} placeholder={images.length ? t('اسأل عن الصورة، بالكتابة أو بالصوت...', 'Ask about the picture, typed or spoken...') : t('اكتب رسالتك...', 'Write your message...')} placeholderTextColor={c.dim}
           onKeyPress={e => { const k = e.nativeEvent as { key: string; shiftKey?: boolean; isComposing?: boolean }; if (Platform.OS === 'web' && k.key === 'Enter' && !k.shiftKey && !k.isComposing) { e.preventDefault(); send() } }}
           style={{ color: c.text, fontFamily: 'Plex_400', fontSize: 16, lineHeight: 26, minHeight: 44, maxHeight: 160, paddingHorizontal: 10, paddingVertical: 8, textAlignVertical: 'top', textAlign: ar ? 'right' : 'left', writingDirection: ar ? 'rtl' : 'ltr', ...(Platform.OS === 'web' ? { outlineWidth: 0 } : {}) }} />
+        <View accessibilityRole="radiogroup" accessibilityLabel={t('طريقة الرد', 'Way of answering')} style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 4, paddingBottom: 4 }}>{([['auto', 'sparkles-outline', t('تلقائي', 'Auto')], ['assistant', 'flash-outline', t('مساعد', 'Assistant')], ['teacher', 'school-outline', t('مدرس', 'Teacher')]] as [Mode, IconName, string][]).map(([v, icon, label]) => { const on = v === mode; return <Press key={v} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: on }} hitSlop={6} onPress={() => setPicked(v)} style={{ minHeight: 34, paddingHorizontal: 12, borderRadius: 17, flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: on ? c.soft : 'transparent' }}><Icon name={icon} size={14} color={on ? c.accent : c.dim} /><T size={13} w={500} color={on ? c.accent : c.dim}>{label}</T></Press> })}</View>
         {narrow && adds ? <Row style={{ gap: 2 }}>{attach}</Row> : null}
         <Row style={{ gap: 2 }}>
           {narrow ? tool(adds ? 'close' : 'add', t('أرفق', 'Attach'), () => setAdds(!adds)) : attach}
@@ -89,7 +91,7 @@ export default function Chat() {
       {starts().map(([icon, s]) => <Card key={s} label={s} onPress={() => setText(s)} style={{ paddingVertical: 12 }}><Row><Glyph icon={icon} size={36} /><T style={{ flex: 1 }}>{s.trim().replace(/:$/, '')}</T></Row></Card>)}</View> : null}
     {list.map(m => { const step = m.steps.at(-1), done = [...new Set(m.steps.filter(s => s.status === 'done').map(s => s.title))]; return <View key={m.id} style={{ gap: 12 }}>
       <View style={{ alignSelf: 'flex-end', maxWidth: '86%', backgroundColor: c.soft, borderRadius: 20, borderBottomEndRadius: 6, paddingHorizontal: 16, paddingVertical: 10, marginTop: 8 }}><T size={16} selectable>{m.prompt}</T>{m.images ? <T size={12} dim>{t(`مع ${m.images} صورة`, `With ${m.images} pictures`)}</T> : null}</View>
-      <Row style={{ gap: 8 }}><Glyph icon="sparkles" size={26} tone="main" /><T size={13} w={700}>{q.data?.agent || t('وكيلي', 'Wakeel')}</T></Row>
+      <Row style={{ gap: 8 }}><Glyph icon="sparkles" size={26} tone="main" /><T size={13} w={700}>{q.data?.agent || t('وكيلي', 'Wakeel')}</T>{m.mode ? <T size={12} dim>{m.mode === 'teacher' ? t('مدرس', 'Teacher') : t('مساعد', 'Assistant')}</T> : null}</Row>
       <Asks steps={m.steps} onDone={fresh} />
       {ended.includes(m.status) ? <>
         {done.length ? <Row style={{ gap: 6 }}><Icon name="checkmark-circle-outline" size={15} color={c.dim} /><T size={12} dim lines={2} style={{ flex: 1 }}>{done.join('، ')}</T></Row> : null}
