@@ -37,6 +37,7 @@ import { layDay, understand } from '../../mobile/engine/offline'
 import { pageList } from '../../mobile/engine/pdf'
 import { PDFDocument } from '../../mobile/node_modules/pdf-lib'
 import { nextTime } from '../../mobile/engine/planner'
+import { maySplit, partsFrom } from '../../mobile/engine/plan'
 import { z } from 'zod'
 
 let passed = 0, n = 0
@@ -86,6 +87,7 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   // A model that trusts its old memory: it searches only when it is sent back, or never.
   if (all.includes('latest stubborn')) return say('In 2023 it was 1000')
   if (all.includes('latest goldx') && prompt) { if (results.length) return say(`GOLD ${String(results[0].content).includes('النهارده 20')}`); return users0(m).includes('مراجعة قبل التسليم') && tools ? call('web_search', { query: 'goldx price 2023' }) : say('In 2023 it was 1000') }
+  if (all.includes('One person wrote a message')) return say(!prompt.includes('سيبلي') ? '{"tasks":[]}' : JSON.stringify({ tasks: [{ title: 'أسعار الدهب', text: 'هات سعر عيار 21' }, { title: 'بوست', text: 'اكتب بوست عن القهوة' }, { title: 'أخبار', text: 'ابعت أخبار التكنولوجيا', cron: '0 8 * * *' }, { title: 'قديم', text: 'x', run_at: prompt.includes('past') ? '2020-01-01T08:00' : null }] }))
   if (all.includes('You cut a goal into items')) return say('Plan: ' + JSON.stringify({ title: 'متجر هدوم', items: [{ title: 'دراسة السوق', who: 'agent' }, { title: 'اختيار الاسم', who: 'me', gate: true, days: 1 }, { title: 'ملف الخطة', who: 'agent', note: 'ملف واحد' }, { nothing: 1 }] }))
   if (all.includes('You check whether a goal')) { judged.push(prompt); return say(JSON.stringify(judged.length === 1 ? { reached: false, report: 'ناقص', items: [{ title: 'رقم الميزانية', who: 'agent' }] } : { reached: true, report: 'الخطة جاهزة' })) }
   if (all.includes('Split this into')) { planned++; return say('```json\n' + JSON.stringify({ questions: [{ q: 'كام السعر؟', search: ['price', 'سعر'] }, { q: 'إيه العيوب؟', search: ['faults'] }] }) + '\n```') }
@@ -563,6 +565,18 @@ watched = 'price 12'; await again2(); await until('change', () => notices.some(x
   assert.match(await said([['make_flow', { title: 'من الشات', steps: ['a', 'b'], cron: '0 8 * * *' }]]), /سلسلة من 2/); assert.equal((await api('GET', '/tasks')).filter((x: any) => x.title.startsWith('من الشات')).length, 2)
   assert.deepEqual(await api('GET', '/draft/job'), { value: null }); await api('POST', '/draft/job', { value: { role: 'محاسب' } }); assert.equal((await api('GET', '/draft/job')).value.role, 'محاسب'); await refused(api('POST', '/draft/job', { value: { role: {} } }), 400)
   ok('a chain runs in order, reports once, starts once, and goes as a whole')
+}
+{
+  // Several things in one message: each a task of its own, once, and one job with steps stays one.
+  for (const s of ['هاتلي سعر الدهب واكتبلي بوست عن القهوة', 'فكرني بكرة 9 أكلم أحمد وكمان لخص الملف', '1. اعمل جدول\n2. ترجم العقد', 'send the file and remind me tomorrow']) assert.ok(maySplit(s), s)
+  for (const s of ['إزيك عامل إيه', 'هات سعر الدهب النهارده', 'اكتب بوست عن القهوة']) assert.ok(!maySplit(s), s)
+  assert.equal(partsFrom('{"tasks":[{"title":"a","text":"b"},{"title":"c"}]}'), null); assert.equal(partsFrom('no'), null)
+  const all = async () => (await api('GET', '/tasks')) as any[], count = (await all()).length, t = id(); await api('POST', '/tasks', { id: t, prompt: 'سيبلي سعر الدهب واكتب بوست وابعت الأخبار كل يوم', telegram: false })
+  assert.match((await wait(t, 'done')).runs[0].result, /لـ 4 مهام[^]*1\. أسعار الدهب[^]*3\. أخبار \(بتتكرر/); await api('POST', '/tasks', { id: t, prompt: 'سيبلي سعر الدهب واكتب بوست وابعت الأخبار كل يوم', telegram: false })
+  const kids = await until('each on its own', async () => { const l = (await all()).filter(x => ['أسعار الدهب', 'بوست', 'أخبار', 'قديم'].includes(x.title)); return l.length === 4 && l.filter(x => x.status === 'done').length === 3 && l }); assert.equal(kids.find((x: any) => x.title === 'أخبار').status, 'scheduled'); assert.equal((await all()).length, count + 5)
+  const one = id(); await api('POST', '/tasks', { id: one, prompt: 'سيبلي past سعر الدهب واكتب بوست', telegram: false }); await wait(one, 'done'); const whole = id(); await api('POST', '/tasks', { id: whole, prompt: 'هات الأسعار واكتبها في جدول', telegram: false }); await wait(whole, 'done'); assert.equal((await all()).length, count + 7)
+  for (const k of kids) await api('DELETE', `/tasks/${k.id}`)
+  ok('several things asked for in one message become tasks of their own')
 }
 {
   assert.deepEqual(oddNumbers('سعره 1,250 و٣٤ [12] و7', 'price 1250'), ['34']); assert.equal(renumber('a [1] b [2، 3] c [9]', [4, 5, 5]), 'a [4] b [5] c ')

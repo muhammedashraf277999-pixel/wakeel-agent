@@ -191,7 +191,7 @@ builtin.push(
   } },
 )
 /** `run_at` or `cron` as models write them. */
-const timing = (a: Args) => {
+export const timing = (a: Args) => {
   const cron = typeof a.cron === 'string' && a.cron.trim() ? a.cron.trim() : undefined, m = !cron && typeof a.run_at === 'string' ? a.run_at.match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/) : null, at = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : undefined
   const bad = cron && cronError(cron); if (bad) throw new Error(bad)
   if (at && +at < Date.now()) throw new Error('الموعد فات، راجع الوقت الحالي')

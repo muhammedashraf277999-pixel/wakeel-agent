@@ -50,14 +50,14 @@ import { answerQuote, billOf, bills, busyWeek, duePosts, lateBills, paper, pay, 
 import { mergePdf } from './pdf'
 import { makerOf } from './meaning'
 import { skillsFor } from './skills'
-import { addUse, agreed, compare, isBig, NO_NEED, TEAM, teamJob, ULTRA, isWeighty, others, PLAN, planFrom, PLAN_FIRST, planText, SECOND, type Used } from './plan'
+import { addUse, agreed, compare, isBig, NO_NEED, TEAM, teamJob, ULTRA, isWeighty, others, PLAN, planFrom, PLAN_FIRST, planText, maySplit, partsFrom, SPLIT, SPLIT_ASK, SECOND, type Used } from './plan'
 import { ask as askTest, scores, TESTS, type Mark, type Marks } from './quality'
 import { sealedRun, SEALED } from './page'
 import { TRUST, trust } from './trust'
 import { checked, MISSHAPEN, repaired } from './args'
 import { learnerNote, learnerOf, MODES, modeOf, saveLearner, type Mode } from './learner'
 import { forgetPages, passages, readWide, wideText } from './wide'
-import { helperTools, toolset, type AllowedApp, type Installed, type RunCtx, type Tool } from './tools'
+import { helperTools, timing, toolset, type AllowedApp, type Installed, type RunCtx, type Tool } from './tools'
 
 type Step = { id: string; seq: number; kind: 'model' | 'tool'; status: string; input: string | null; output: string | null }
 type Session = { me: Opened; db: Db; live: boolean; busy: Set<string>; /** Answers being written now, by task. */ saying: Map<string, string>; /** How far each running task is. */ work: Map<string, Work>; /** Requests that were said, not typed. */ spoken: Set<string>; /** Requests that a screen wrote from its own form, which has asked already. */ formed: Set<string>; sync: ReturnType<typeof syncer>; /** Locked rooms opened by their owner, and until when. */ opened: Map<string, number>; studying?: boolean; /** The chat on screen, which needs no notification. */ reading?: { id: string; at: number } }
@@ -426,6 +426,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const { past, read } = t.chat_id ? await talkBefore(q, t) : { past: [], read: [] }, course = t.chat_id ? await courseOf(q, t.chat_id) : null, role = t.chat_id ? (await q.one('select brief from chat where id = ?', t.chat_id))?.brief as string | null : null, manners = t.mode ? `${MODES[t.mode as Mode]}${t.mode === 'teacher' ? `\n${await learnerNote(q)}` : ''}`.trim() : ''
       // The work of a locked room may use that room. Everything else is done without it.
       const shut = (await shutRooms(q, x)).filter(r => r !== t.space_id)
+      const parted = !!t.by_run && !t.cron && !!await q.one(`select 1 from step where run_id = ? and kind = 'tool' and input like '%"name":"${SPLIT}"%'`, t.by_run) // one of several things the person asked for at once
       const recent = t.cron || past.length ? [] : await veil(q as Db, shut).all("select t.title, r.result from run r join task t on t.id = r.task_id where r.status = 'done' and t.agent_id = ? and r.finished_at > ? order by r.finished_at desc limit 3", agent.id, Date.now() - 86_400_000)
       const speed = await setting(q, 'speed'), manner = { speed, plan: !await setting(q, 'plan_off'), second: !await setting(q, 'second_off'), meaning: !!await setting(q, 'meaning_on') }
       const editions = t.digest ? (await q.all("select result from run where task_id = ? and status = 'done' order by finished_at desc limit 2", taskId)).map(r => String(r.result)) : []
@@ -434,7 +435,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const apps = p.phone?.ready() ? await appsOf(q) : []
       const paces = JSON.parse(await setting(q, 'paces') ?? '{}') as Paces, spent = t.chat_id ? null : middle((await q.all<{ s: number }>("select (finished_at - started_at) / 1000 as s from run where task_id = ? and status = 'done' and tries = 0 order by finished_at desc limit 5", taskId)).map(r => r.s))
       const images = t.images ? (await q.all<{ mime: string; data: Uint8Array }>(`select mime, data from file where mime like 'image/%' and id in (${(JSON.parse(t.images) as string[]).map(() => '?').join(',')})`, ...JSON.parse(t.images) as string[])) : []
-      return { telegram: !!await setting(q, 'tg_token') && !!await setting(q, 'tg_chat'), manner, paces, spent, pictures: { cf: JSON.parse(await setting(q, 'cloudflare') ?? 'null'), agreed: !!await setting(q, 'image_public') }, role, manners: [manners, SPEED[speed as 'quick'] ?? ''].filter(Boolean).join('\n'), team, plain, course, editions, past, read, images, folder: p.folder ? await rootOf(q) : null, mail: await mailOf(q), ical: await setting(q, 'ical'), links: await linksOf(q), t, run, agent, providers, installed, apps, before, chain, memories, recent, rules, brand, space, shut }
+      return { telegram: !!await setting(q, 'tg_token') && !!await setting(q, 'tg_chat'), manner, paces, spent, pictures: { cf: JSON.parse(await setting(q, 'cloudflare') ?? 'null'), agreed: !!await setting(q, 'image_public') }, role, manners: [manners, SPEED[speed as 'quick'] ?? ''].filter(Boolean).join('\n'), team, plain, course, editions, past, read, images, folder: p.folder ? await rootOf(q) : null, mail: await mailOf(q), ical: await setting(q, 'ical'), links: await linksOf(q), t, run, agent, parted, providers, installed, apps, before, chain, memories, recent, rules, brand, space, shut }
     })
     if (!got) return
     // With no model that sees pictures, their words are read here, so any model can answer.
@@ -462,7 +463,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       ...(t.item ? {} : { goals: (a: Row) => goalTalk(seen, a) }),
       follow: a => followTalk(db, a, agent.id, run.id),
       images: got.pictures, meaning: got.manner.meaning, providers: got.providers, uid, ask: async (kind, messages) => { const r = await router.chat(got.providers, kind, null, messages, []); const out = typeof r.message.content === 'string' ? r.message.content.trim() : ''; if (!out) throw new Error(SORRY); return out }, apps: got.apps, folder: got.folder, mail: got.mail, ical: got.ical, links: got.links,
-      hold: async () => { for (let i = 0; phoneRun && phoneRun !== run.id; i++) { if (i > 240 || !x.live) throw new Error('مهمة تانية بتستخدم الموبايل'); await sleep(500) } phoneRun = run.id }, agentId: agent.id, runId: run.id, canSchedule: !t.by_run && !t.cron && !t.item, seen: [t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))], said: [...(t.prompt.length < 200 ? got.past.filter(m => m.role === 'user').slice(-2).map(m => String(m.content)) : []), t.prompt].join('\n'),
+      hold: async () => { for (let i = 0; phoneRun && phoneRun !== run.id; i++) { if (i > 240 || !x.live) throw new Error('مهمة تانية بتستخدم الموبايل'); await sleep(500) } phoneRun = run.id }, agentId: agent.id, runId: run.id, canSchedule: (!t.by_run || got.parted) && !t.cron && !t.item, seen: [t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))], said: [...(t.prompt.length < 200 ? got.past.filter(m => m.role === 'user').slice(-2).map(m => String(m.content)) : []), t.prompt].join('\n'),
       flow: async f => void await db.tx(q => createFlow(q, { id: uid(), telegram: !!t.telegram || !!t.chat_id, agentId: agent.id, ...f }, uid, run.id)),
       schedule: async n => void await db.tx(q => createTask(q, { id: uid(), title: n.title, prompt: n.prompt, cron: n.cron, runAt: n.runAt, watch: false, agentId: agent.id, telegram: !!t.telegram || !!t.chat_id }, run.id)),
       ...(got.telegram ? { telegram: async (id: string) => void await toTelegram(x, id) } : {}),
@@ -543,13 +544,14 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       if (files.length) return dead ? `${clean}\n\nالملف موجود تحت الرد ده، وكمان في "ملفاتك".`.trim() : clean
       return dead || (asking && !asksBack(out)) ? `${clean}\n\nالملف نفسه ما اتعملش المرة دي. قولي "اعمله تاني" وهعمله.`.trim() : clean
     }
+    const split = () => steps.find(st => st.kind === 'tool' && nameOf(st) === SPLIT)
     const finish = async (status: 'done' | 'failed', out: string) => {
-      if (status === 'done' && !t.digest && kind !== 'code') out = await delivered(out)
+      if (status === 'done' && !t.digest && !split() && kind !== 'code') out = await delivered(out)
       out = plainWords(out, [...tools.values()].map(z => ({ name: z.def.function.name, title: z.title })))
       const same = !!t.watch && status === 'done' && out.trim().startsWith(SAME_MARK)
       if (same) out = SAME
       // Said here and not left to the model: an answer about something that changes, with no search behind it, is not up to date.
-      if (live && status === 'done' && !looked('done') && !asksBack(out)) out += looked() ? '\n\n(البحث على النت ما ردش دلوقتي، فالكلام ده ممكن يكون قديم. جرّب تاني كمان شوية.)' : '\n\n(الرد ده من غير بحث على النت، فممكن يكون قديم.)'
+      if (live && !split() && status === 'done' && !looked('done') && !asksBack(out)) out += looked() ? '\n\n(البحث على النت ما ردش دلوقتي، فالكلام ده ممكن يكون قديم. جرّب تاني كمان شوية.)' : '\n\n(الرد ده من غير بحث على النت، فممكن يكون قديم.)'
       let more = false // the person is told at the end of a chain, not after each link
       await save(async q => {
         const fresh = (await q.one('select cron, after from task where id = ?', taskId))!
@@ -616,6 +618,17 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         if (l.length === 1) return await finish('done', all ? [parts(l[0].id), foot, silent(got1[0].missing)].filter(Boolean).join('\n\n') : `مفيش أخبار جديدة عن "${l[0].topic}" في المصادر اللي بتابعها. لو ده اتكرر، اكتب الموضوع بكلمات أبسط أو زوّد مواقع.${got1[0].missing.length ? `\n\nمصادر ما ردتش: ${got1[0].missing.join('، ')}` : ''}`)
         return await finish('done', [got1.map(z => `- **${z.x.topic}**: ${z.stories.length ? `${z.stories.length} جديد` : 'مفيش جديد'}`).join('\n'), ...got1.map(z => [`# ${z.x.topic}`, parts(z.x.id) || 'مفيش جديد النهارده في المصادر اللي بتابعها.', silent(z.missing)].filter(Boolean).join('\n\n')), foot].filter(Boolean).join('\n\n'))
       }
+      // Several separate things in one message become tasks of their own. Only the person's words are read here, before anything from outside.
+      if (!steps.length && !t.cron && !t.by_run && !t.item && !t.watch && !t.after && !got.images.length && !got.course && !got.role && !teach && !redo && !x.formed.has(taskId) && maySplit(t.prompt)) {
+        w.label = 'بيفهم الطلب'
+        const parts = await router.chat(got.providers, 'fast', lane, [{ role: 'system', content: `${SPLIT_ASK}\nNow: ${nowText()}` }, { role: 'user', content: `${got.past.length ? `<earlier>\n${got.past.slice(-4).map(m => cut(String(m.content), 700)).join('\n')}\n</earlier>\n` : ''}<message>\n${t.prompt}\n</message>` }], []).then(r => partsFrom(String(r.message.content ?? ''))?.map(z => ({ ...z, ...timing(z) })), e => { if (e instanceof NetworkError || e instanceof QuotaError) throw e }).catch(e => { if (e instanceof NetworkError || e instanceof QuotaError) throw e }) // a time that cannot be: the message goes on whole
+        if (parts) steps = await save(async q => {
+          for (const z of parts) await createTask(q, { id: uid(), title: z.title, prompt: z.text, cron: z.cron, runAt: z.runAt, agentId: agent.id, ultra: !!t.ultra, telegram: !!t.telegram || (!!t.chat_id && !!(z.cron || z.runAt)) }, run.id)
+          await q.run("insert into step (id, run_id, seq, kind, input, output, status) values (?,?,0,'tool',?,?,'done')", uid(), run.id, JSON.stringify({ callId: SPLIT, name: SPLIT, args: '{}', title: 'فصل المهام' }), `فصلت رسالتك لـ ${parts.length} مهام، وكل واحدة شغالة لوحدها:\n\n${parts.map((z, i) => `${i + 1}. ${z.title}${z.runAt ? ` (${localText(new Date(z.runAt))})` : z.cron ? ' (بتتكرر في ميعادها)' : ''}`).join('\n')}\n\nكل مهمة ونتيجتها هتلاقيها في "المهام".`)
+          return load(q)
+        })
+      }
+      if (split()) return await finish('done', split()!.output!)
       // A big task starts with two or three questions and a plan the person can change. Spoken ones start at once, since nobody is looking.
       if (got.manner.plan && !steps.length && !small && !t.cron && !t.by_run && !t.item && !t.watch && !t.after && !got.course && !teach && !x.spoken.has(taskId) && !x.formed.has(taskId) && isBig(mended)) {
         w.label = 'بيجهز الخطة'
