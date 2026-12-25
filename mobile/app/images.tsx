@@ -8,9 +8,9 @@ export default function Images() {
   const me = useApi<{ images: { cloudflare: boolean; public: boolean } }>('/me'), on = me.data?.images
   const [account, setAccount] = useState(''), [token, setToken] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const act = async (body: object) => { setBusy(true); setError(''); try { await api('POST', '/images', body); setAccount(''); setToken(''); await me.refetch() } catch (e) { setError((e as Error).message) } setBusy(false) }
-  return <Screen back title={t('إنشاء الصور', 'Making pictures')}>
+  return <Screen copy back title={t('إنشاء الصور', 'Making pictures')}>
     <Card style={{ gap: 12 }}><T w={700}>{t('Cloudflare بحسابك (الأفضل)', 'Your Cloudflare account (best)')}</T>
-      <T dim>{t('مجاني، من غير علامة مائية وأدق في فهم الوصف: حوالي 90 صورة في اليوم حسب حصتهم الحالية. على الخطة المجانية لما الحصة تخلص بيقف ومابيسحبش فلوس.', 'Free, no watermark, and follows the description better: about 90 pictures a day at their current allowance. On the free plan it stops at the limit and never charges.')}</T>
+      <T dim>{t('مجاني، من غير علامة مائية وأدق في فهم الوصف: حوالي 90 صورة في اليوم. ولما يخلصوا بيقف لتاني يوم ومابيسحبش فلوس.', 'Free, no watermark, and follows the description better: about 90 pictures a day. After that it stops until the next day and never charges.')}</T>
       {on?.cloudflare ? <><Note text={t('متوصل وجاهز.', 'Connected and ready.')} /><Button kind="bad" busy={busy} title={t('افصله', 'Disconnect')} onPress={() => act({ off: 'cloudflare' })} /></> : <>
         <T size={14}>{t('1. اعمل حساب مجاني وافتح Workers AI، واضغط Use REST API.\n2. اضغط Create a Workers AI API Token وانسخ المفتاح.\n3. انسخ Account ID من نفس الصفحة.', '1. Create a free account, open Workers AI and press Use REST API.\n2. Press Create a Workers AI API Token and copy it.\n3. Copy the Account ID from the same page.')}</T>
         <Field ltr autoCapitalize="none" label="Account ID" value={account} onChangeText={setAccount} maxLength={60} />

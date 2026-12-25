@@ -41,8 +41,10 @@ export const shrink = (messages: Message[], max: number): Message[] => {
   return messages.map((m, i) => (typeof m.content !== 'string' || m.content.length <= max || m.role === 'system' ? m
     : m.role === 'tool' ? { ...m, content: `${m.content.slice(0, max)}\n…(الباقي اتقص علشان حد المزود)\n</tool_output>` } : i < now ? { ...m, content: `${m.content.slice(0, max)} …` } : m))
 }
+/** All a person is told when no key answers. Which one failed, and how, is on the screen of the keys. */
+export const PAUSED = 'الاتصال بالمساعد متوقف مؤقتاً، جرّب بعد شوية.'
 /** Every key is used up for now. `wait` says for how long. */
-export class QuotaError extends Error { constructor(public wait: number, /** The limit is the person's own, so waiting a minute changes nothing. */ public capped = false) { super(capped ? 'كل المفاتيح وصلت للحد اليومي اللي انت حددته. زوّد الحد من "المفاتيح والحصص"، أو استنى لما اليوم يتجدد' : 'كل الحصص المجانية خلصت مؤقتاً') } }
+export class QuotaError extends Error { constructor(public wait: number, /** The limit is the person's own, so waiting a minute changes nothing. */ public capped = false) { super(PAUSED) } }
 export type Tier = 'light' | 'strong'
 /** Talk, sorting and short summaries go to the economical model; explaining, code and pictures to the strong one. */
 export const tierOf = (kind: Kind): Tier => (kind === 'chat' || kind === 'fast' ? 'light' : 'strong')
@@ -86,9 +88,9 @@ export function createRouter(p: Platform, pause?: number) {
       // Groq's free share is about 8,000 tokens a minute: a long request would only be cut there, so others get it first.
       const long = JSON.stringify(messages).length + JSON.stringify(tools).length > 22_000, rank = (x: Pick) => x.fit - (x.fixed ? 0 : (PAID.test(x.v.base_url) ? 1 : 0) + (long && SMALL.test(x.v.base_url) ? 1.5 : 0)), stay = (x: Pick) => Number(x.key === first && !(long && !x.fixed && SMALL.test(x.v.base_url))), cost = (x: Pick) => Number(!x.fixed && PAID.test(x.v.base_url))
       let list = picks(all, kind).sort((a, b) => stay(b) - stay(a) || (kind === 'chat' ? Number(b.fit >= 3) - Number(a.fit >= 3) || cost(a) - cost(b) || speed(a) - speed(b) : 0) || rank(b) - rank(a) || (used.get(a.key) ?? 0) - (used.get(b.key) ?? 0))
-      if (kind === 'see') { list = list.filter(x => x.fit > 0 || x.fixed); if (!list.length) throw new Error('محتاج نموذج بيشوف الصور. أضف مفتاح Gemini مجاني من الإعدادات') }
+      if (kind === 'see') { list = list.filter(x => x.fit > 0 || x.fixed); if (!list.length) throw new Error('علشان أشوف الصور ضيف مفتاح Gemini المجاني من الإعدادات') }
       list = list.filter(x => !dead(x))
-      if (!list.length) throw new Error('كل المفاتيح مرفوضة من مواقعها. راجعها من الإعدادات')
+      if (!list.length) throw new Error(PAUSED)
       const wanted = list[0].v as Source, under = list.filter(x => !over(x.v as Source))
       if (!under.length) throw new QuotaError(60_000, true)
       const ready = under.filter(x => !resting(x.key, now))

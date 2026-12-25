@@ -11,7 +11,7 @@ export default function FolderScreen() {
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [days, setDays] = useState(7), [pw, setPw] = useState('')
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const pick = () => act('pick', () => api('POST', '/folder/pick'))
-  return <Screen back title={t('فولدر على الجهاز', 'A folder on this device')}>
+  return <Screen copy back title={t('فولدر على الجهاز', 'A folder on this device')}>
     {error ? <Note bad text={error} /> : null}
     {!d ? <Skeleton rows={2} /> : <>
       <Card style={{ gap: 12 }}>{d.name ? <><Row><Icon name="folder-open" color={c.accent} /><T w={700} style={{ flex: 1 }}>{d.name}</T></Row><T dim>{t('الوكيل بيقرأ الملفات هنا، وأي تعديل أو حذف بيوريهولك الأول. الملفات السرية زي ‎.env والمفاتيح ممنوعة عليه.', 'The agent reads files here, and shows you every change or deletion first. Secret files such as .env and keys are off limits.')}</T>

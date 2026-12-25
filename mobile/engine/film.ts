@@ -167,7 +167,7 @@ const FEEL: Record<string, string> = {
   suspense: 'tense and mysterious, low and slow, with a pause before each reveal', surprised: 'surprised and lively, with a small gasp', serious: 'serious and confident, steady and clear', whisper: 'whispering, close to the ear, as if telling a secret',
 }
 const styleOf = (who: { mood: string; kid: boolean; pace?: string }) => `${FEEL[who.mood]}, ${who.kid ? 'like a child, ' : ''}acted and never read out, like an Egyptian from Cairo telling a story to a friend, ${who.pace === 'fast' ? 'speaking fast, with hardly a pause' : who.pace === 'slow' ? 'speaking slowly, with clear pauses' : 'at a natural pace with small pauses'}`
-const nextVoice = 'حصة الصوت المصري المجانية خلصت دلوقتي. المشاهد اللي اتعملت محفوظة: كمّل بعد شوية أو بكرة، أو اختار صوت الجهاز'
+const nextVoice = 'الصوت المصري المجاني خلص النهارده. المشاهد اللي اتعملت محفوظة: كمّل بعد شوية أو بكرة، أو اختار صوت الجهاز'
 /** Cuts one reading of several parts at the long pauses between them. Null unless there is exactly one long pause for each place. */
 export function split(pcm: Uint8Array, parts: number, pause = 0.8): Uint8Array[] | null {
   const x = new Int16Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + (pcm.length & ~1))), step = 240, loud: number[] = []

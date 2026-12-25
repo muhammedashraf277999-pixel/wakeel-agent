@@ -13,7 +13,7 @@ export default function Install() {
   const headers = Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
   const item = p.kind === 'own' ? { source: 'own', title: p.title, description: p.description, body: p.body } : p.kind === 'skill' ? { source: 'skill', repo: p.repo, sha: p.sha, path: p.path } : { source: 'mcp', ref: p.ref, title: p.title, version: p.version, url: p.url, headers }
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy(false) }
-  return <Screen back title={p.title ?? ''} footer={seen
+  return <Screen copy back title={p.title ?? ''} footer={seen
     ? <Button icon="download-outline" busy={busy} title={t('ثبّت', 'Install')} onPress={() => run(async () => { await api('POST', '/tools', { id, hash: seen.hash, item }); client.invalidateQueries({ queryKey: ['/tools'] }); router.back() })} />
     : <Button busy={busy} disabled={p.headers?.some((h: { name: string; required: boolean }) => h.required && !headers[h.name])} title={t('اعرض ما ستفعله', 'Show what it does')} onPress={() => run(async () => setSeen(await api('POST', '/tools/inspect', item)))} />}>
     {p.description ? <T>{p.description}</T> : null}

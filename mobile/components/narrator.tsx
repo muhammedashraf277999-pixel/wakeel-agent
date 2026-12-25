@@ -14,7 +14,7 @@ function Voices({ value, man, none, onChange }: { value: string; man: boolean; n
   const hear = async (v: Voice) => { setBusy(v.id); setError(''); try { let d = heard.get(v.id); if (!d) { d = (await api<{ data: Uint8Array }>('POST', '/films/hear', { text: 'إزيك يا صاحبي؟ أنا هحكيلك حكاية هتعجبك أوي.', by: 'egypt', man: v.man, voice: v.id })).data; heard.set(v.id, d) } await playBytes(d) } catch (e) { setError((e as Error).message) } setBusy('') }
   return <>
     <Chips value={who} onChange={setWho} items={[{ v: 1, label: t('رجالي', 'Men') }, { v: 0, label: t('ستاتي', 'Women') }]} />
-    <T size={12} dim>{t('كلها مجانية من حصة مفتاح Gemini. كل عينة جديدة بتاخد طلب واحد من الحصة. أصوات "مصري" لهجتها مصرية من الأصل، والباقي بيقرا العامية زي ما هي مكتوبة.', 'All are free within the share of your Gemini key. Each new sample uses one request. Those marked Egyptian have the accent themselves; the others read the dialect as it is written.')}</T>
+    <T size={12} dim>{t('كلها مجانية. أصوات "مصري" لهجتها مصرية من الأصل، والباقي بيقرا العامية زي ما هي مكتوبة.', 'All free. The voices marked Egyptian speak the dialect natively; the others read it as written.')}</T>
     {error ? <Note bad text={error} /> : null}
     {value ? <Button kind="soft" icon="refresh" title={none} onPress={() => onChange('', man)} /> : null}
     {q.data.filter(v => v.man === !!who).map(v => <Card key={v.id} style={{ gap: 8 }}><T w={700}>{[v.name, v.egypt ? t('مصري', 'Egyptian') : '', v.tone].filter(Boolean).join(' · ')}</T>

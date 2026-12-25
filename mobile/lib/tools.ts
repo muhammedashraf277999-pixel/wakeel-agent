@@ -12,7 +12,7 @@ const cite = 'كل رقم ومعلومة برابط مصدرها، واللي م
 /** The parts of the app. Every tool lives in one of them. */
 export const sections = (): Section[] => [
   { id: 'learn', icon: 'school', title: t('التعلم', 'Learning'), about: t('كورسات وشرح ومراجعة ولغات', 'Courses, lessons, review and languages'), starts: [
-    { label: t('اشرحلي', 'Explain'), hint: t('الفرق بين الـ API والـ database', 'The difference between an API and a database'), want: 'اشرح لي الموضوع ده من الصفر كأنك أستاذ شاطر: الفكرة بكلام بسيط، ومثال من الحياة، ومثال عملي، والأخطاء المشهورة، وفي الآخر 3 أسئلة تتأكد بيهم إني فهمت.' },
+    { label: t('اشرحلي', 'Explain'), hint: t('الفرق بين التضخم والركود', 'The difference between inflation and recession'), want: 'اشرح لي الموضوع ده من الصفر كأنك أستاذ شاطر: الفكرة بكلام بسيط، ومثال من الحياة، ومثال عملي، والأخطاء المشهورة، وفي الآخر 3 أسئلة تتأكد بيهم إني فهمت.' },
     { label: t('خطة مذاكرة', 'Study plan'), hint: t('ثانوية عامة فيزياء، فاضل 60 يوم، 3 ساعات في اليوم', 'Physics, 60 days left, 3 hours a day'), want: 'اعمل لي خطة مذاكرة في جدول أسبوع بأسبوع: هذاكر إيه، وأراجع إمتى، وأختبر نفسي إزاي. لو ناقص معلومة تفرق اسألني قبل ما تبدأ.' },
     { label: t('لخص فيديو', 'Summarize a video'), hint: t('الصق رابط الفيديو', 'Paste the video link'), want: 'اتفرج على الفيديو ده بـ watch_video، ولخصه شرح وافي: الفكرة، وأهم النقاط بتوقيتها، والخطوات العملية، واللي أعمله بعده.' },
   ], lists: [{ title: t('الأدوات', 'Tools'), list: [
@@ -59,6 +59,7 @@ export const sections = (): Section[] => [
       ['swap-horizontal', t('ترجمة فورية بين اتنين', 'Live translation for two'), '/translate', 'مترجم صوت لغة محادثة سياحة interpreter translate voice'],
       ['mic', t('كلّمه بصوتك', 'Talk to it'), '/talk', 'صوت مكالمة محادثة صوتية أوامر اتكلم voice call speak command'],
       ['calendar', t('المواعيد والتذكير', 'Calendar and reminders'), '/events', 'تذكير تنبيه جدول ترتيب اليوم reminder plan'],
+      ['chatbubbles', t('محادثاتك', 'Your chats'), '/chats', 'شات محادثة قديمة سجل كلام chat history'],
       ['moon', t('مراجعة المساء', 'Evening wrap-up'), '/evening', 'خلص متأخر آخر اليوم ملخص نقل تأجيل evening late done postpone day'],
       ['wallet', t('المصاريف', 'Spending'), '/expenses', 'فلوس حساب صرفت ميزانية money budget'],
       ['bookmark', t('قائمتي الثابتة', 'My list'), '/saved', 'مهام متكررة محفوظة repeat saved'],
@@ -86,9 +87,10 @@ export const sections = (): Section[] => [
 ]
 export const setup = (): Tool[] => [
   ['extension-puzzle', t('الإضافات والمهارات', 'Add-ons and skills'), '/store', 'أدوات متجر تنزيل تثبيت mcp github store install'],
-  ['key', t('مفتاح جديد', 'New key'), '/provider', 'إضافة ربط مفاتيح نموذج موديل جوجل راوتر api gemini groq openrouter model'],
-  ['analytics', t('طريقة الشغل والاستهلاك', 'Way of working and usage'), '/manner', 'خطة أسئلة موديلين مقارنة توكنز استهلاك عداد plan questions two models tokens usage counter'],
-  ['speedometer', t('اختبار الجودة', 'Quality test'), '/quality', 'قارن موديل موديلات أحسن أدق سرعة تقييم compare models accuracy benchmark'],
+  ['key', t('توصيل المساعد', 'Connect the assistant'), '/provider', 'إضافة ربط مفاتيح نموذج موديل جوجل راوتر api gemini groq openrouter model'],
+  ['analytics', t('طريقة الشغل', 'Way of working'), '/manner', 'خطة أسئلة يتأكد مرتين plan questions check'],
+  ['speedometer', t('الاستهلاك والحد اليومي', 'Use and daily limits'), '/manner?usage=1', 'موديلات توكنز استهلاك عداد حصة حد tokens usage limit counter'],
+  ['ribbon', t('اختبار الجودة', 'Quality test'), '/quality', 'قارن موديل موديلات أحسن أدق سرعة تقييم compare models accuracy benchmark'],
   ['image', t('إنشاء الصور', 'Making pictures'), '/images', 'صورة رسم cloudflare draw'],
   ['mail', t('Gmail وتقويم جوجل', 'Gmail and Calendar'), '/google', 'إيميل بريد جيميل email'],
   ['link', t('Notion وGoogle Drive', 'Notion and Google Drive'), '/services', 'نوشن درايف ربط ملفات notion drive connect'],

@@ -25,6 +25,6 @@ export default function Meeting() {
       <T w={500} size={14}>{t('المحضر', 'Minutes as')}</T><Chips value={out} onChange={setOut} items={[{ v: 'docx', label: 'Word' }, { v: 'pdf', label: 'PDF' }, { v: 'chat', label: t('في الشات بس', 'In the chat only') }]} />
     </More>
     {error ? <Note bad text={error} /> : null}
-    <Note text={t('قول للحاضرين إنك بتسجل. والتسجيل بيتبعت لجوجل أو جروك بمفتاحك علشان يتكتب.', 'Tell the people there that you record. The recording goes to Google or Groq with your key to be written down.')} />
+    <Note text={t('قول للحاضرين إنك بتسجل. والتسجيل بيتبعت لجوجل أو Groq على حسابك علشان يتكتب.', 'Tell everyone you are recording. The recording goes to Google or Groq, on your account, to be written down.')} />
   </Screen>
 }

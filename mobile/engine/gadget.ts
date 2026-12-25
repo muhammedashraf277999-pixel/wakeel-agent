@@ -44,6 +44,6 @@ export async function draftGadget(p: Platform, need: string, old: Gadget | undef
     if (g.kind === 'ask' || !p.runPage) return { gadget: g, sample: null }
     try { const v = Object.fromEntries(g.inputs.map(z => [z.k, z.sample ?? (z.type === 'number' ? 10 : z.type === 'choice' ? z.options![0] : 'test')])); return { gadget: g, sample: await runGadget(p, g, v) } } catch (e) { trouble = (e as Error).message }
   }
-  throw new ApiError(502, `النموذج ما عرفش يعمل الأداة دي صح (${trouble.slice(0, 160)}). وضّح المطلوب أكتر وجرّب تاني.`)
+  throw new ApiError(502, 'معلش، الأداة دي ما طلعتش صح. وضّح المطلوب أكتر وجرّب تاني.')
 }
 export const saveGadget = (db: Pick<Db, 'run'>, id: string, g: Gadget) => db.run("insert into tool (id, source, ref, title, version, hash, manifest, mode) values (?, 'skill', ?, ?, '1', ?, ?, 'auto') on conflict (id) do update set title = excluded.title, hash = excluded.hash, manifest = excluded.manifest", id, `gadget:${id}`, g.title, hashOf(g), JSON.stringify({ title: g.title, description: g.description, gadget: g }))

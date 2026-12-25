@@ -35,7 +35,7 @@ export default function Translate() {
   const pick = (i: 0 | 1) => (v: string) => setPair(p => (p[i ? 0 : 1] === v ? [p[1], p[0]] : i ? [p[0], v] : [v, p[1]]))
   return <Screen back title={t('ترجمة فورية بين اتنين', 'Live translation for two')} footer={<Row>{side(0)}{side(1)}</Row>}>
     {error ? <Note bad text={error} /> : null}
-    {lines.length ? null : <><T dim>{t('كل واحد يدوس على ناحيته ويتكلم بلغته، والتاني يسمعها بلغته هو. محتاج نت ومفتاح نموذج.', 'Each person presses their side and talks, and the other hears it in their own language. It needs the internet and a model key.')}</T>
+    {lines.length ? null : <><T dim>{t('كل واحد يدوس على ناحيته ويتكلم بلغته، والتاني يسمعها بلغته هو. محتاج نت.', 'Each person presses their side and speaks; the other hears it in their own language. It needs the internet.')}</T>
       <T w={500} size={14}>{t('أنا بتكلم', 'I speak')}</T><Chips value={pair[0]} onChange={pick(0)} items={all} /><T w={500} size={14}>{t('واللي قدامي بيتكلم', 'The other person speaks')}</T><Chips value={pair[1]} onChange={pick(1)} items={all} />
       <T w={500} size={14}>{t('الدور', 'Turns')}</T><Chips value={auto} onChange={setAuto} items={[{ v: 0, label: t('كل واحد يدوس', 'Each presses') }, { v: 1, label: t('يبدّل لوحده', 'Switches by itself') }]} /></>}
     {lines.map((l, i) => <Card key={lines.length - i} style={{ gap: 4, ...(l.side ? { backgroundColor: c.soft } : {}) }}><T size={13} dim>{l.said}</T><T w={700} size={i ? 16 : 22} selectable>{l.out}</T>

@@ -16,7 +16,7 @@ export default function Table() {
   }
   const group = columns.find(z => z.name === by), ops: [string, string][] = [['sum', t('المجموع', 'Sum')], ['avg', t('المتوسط', 'Average')], ['count', t('العدد', 'Count')], ['max', t('الأعلى', 'Highest')], ['min', t('الأقل', 'Lowest')]]
   return <Screen back title={t('تحليل جدول', 'Analyze a table')} footer={columns.length ? <Button icon="bar-chart" busy={free.busy} disabled={free.busy || !by || (op !== 'count' && !value)} title={t('احسب وارسم', 'Calculate and draw')} onPress={() => free.run('analyze_table', { file: file[0], group_by: by, op, chart, ...(op === 'count' ? {} : { value }), ...(group?.date ? { period } : {}) })} /> : undefined}>
-    <T dim>{t('حسابات دقيقة ورسم من ملف Excel أو CSV، من غير إنترنت ومن غير نموذج.', 'Exact numbers and a chart from an Excel or CSV file, with no internet and no model.')}</T>
+    <T dim>{t('حسابات دقيقة ورسم من ملف Excel أو CSV، ومن غير إنترنت.', 'Exact sums and a chart from an Excel or CSV file, with no internet.')}</T>
     <Choose ends={/\.(csv|xlsx)$/i} value={file} onChange={choose} />
     {columns.length ? <>
       <T w={500} size={14}>{t('قسّم حسب', 'Group by')}</T><Chips value={by} onChange={setBy} items={columns.map(z => ({ v: z.name, label: z.name }))} />

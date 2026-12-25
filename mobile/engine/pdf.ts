@@ -39,7 +39,7 @@ async function pick(d: PDFDocument, pages: number[]) { const out = await PDFDocu
 const table = (rows: unknown[][]) => rows.map((r, i) => `| ${r.map(c => String(c ?? '').replace(/\|/g, '/').replace(/\n/g, ' ')).join(' | ')} |${i ? '' : `\n|${r.map(() => '---').join('|')}|`}`).join('\n')
 /** The words of any readable file, as Markdown. */
 async function wordsOf(x: RunCtx, f: { name: string; mime: string; data: Uint8Array }) {
-  if (f.mime === 'application/pdf') { const pages = (await x.p.pdfText(f.data)).split('\f').map(s => s.trim()); if (!pages.some(Boolean)) throw new Error('الملف ده صور ممسوحة ومفيهوش نص. محتاج نموذج بيشوف الصور علشان يتقرا'); return pages.filter(Boolean).join('\n\n---\n\n') }
+  if (f.mime === 'application/pdf') { const pages = (await x.p.pdfText(f.data)).split('\f').map(s => s.trim()); if (!pages.some(Boolean)) throw new Error('الملف ده صور ممسوحة ومفيهوش نص. علشان يتقرا ضيف مفتاح Gemini المجاني من الإعدادات'); return pages.filter(Boolean).join('\n\n---\n\n') }
   if (f.mime.includes('spreadsheet')) return sheetsOf(f.data, 5000).filter(s => s.rows.length).map(s => `## ${s.name}\n\n${table(s.rows)}`).join('\n\n')
   if (f.mime === 'text/csv') return table(csv(text(f.data)).slice(0, 5000))
   const s = f.mime.startsWith('text/') && f.mime !== 'text/html' ? text(f.data) : officeText(f.data)

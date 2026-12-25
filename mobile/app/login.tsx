@@ -31,7 +31,7 @@ export default function Login() {
         : all.map(a => <Card key={a.id} label={a.name} onPress={() => { setPicked(a.id); reset() }} style={who === a.id ? { borderColor: c.accent, backgroundColor: c.soft } : undefined}><Row><Icon name={who === a.id ? 'radio-button-on' : 'radio-button-off'} color={c.accent} /><T w={500} lines={1} style={{ flex: 1 }}>{a.name}</T></Row></Card>)}
       <Field ltr label={t('كلمة المرور', 'Password')} secureTextEntry autoCapitalize="none" value={password} onChangeText={setPassword} onSubmitEditing={creating ? undefined : go} hint={creating ? t('10 خانات على الأقل، فيها حروف وأرقام', 'At least 10 characters, with letters and numbers') : undefined} />
       {creating ? <><Field ltr label={t('اكتبها تاني', 'Repeat it')} secureTextEntry autoCapitalize="none" value={again} onChangeText={setAgain} />
-        <Note text={t('احفظها كويس: مفيش سيرفر يرجّعها لك، ومن غيرها بياناتك مش بتتفتح.', 'Keep it safe: no server can restore it, and your data cannot be opened without it.')} /></> : null}
+        <Note text={t('احفظها كويس: محدش يقدر يرجّعها لك، ومن غيرها بياناتك مش بتتفتح.', 'Keep it safe: nobody can recover it for you, and your data cannot be opened without it.')} /></> : null}
       {error ? <Note bad text={error} /> : null}
       <Button title={creating ? t('اعمل الحساب', 'Create account') : t('دخول', 'Sign in')} busy={busy} disabled={busy || !password || (creating && (!name.trim() || !again))} onPress={go} />
       {all.length ? <Button kind="soft" icon={adding ? undefined : 'person-add-outline'} title={adding ? t('عندي حساب', 'I have an account') : t('حساب جديد لشخص تاني', 'New account for someone else')} onPress={() => { setAdding(!adding); reset() }} /> : null}

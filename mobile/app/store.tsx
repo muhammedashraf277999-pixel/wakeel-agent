@@ -20,7 +20,7 @@ const builtin = () => [
 ]
 export default function Tools() {
   const [tab, setTab] = useState<'mine' | 'need' | 'registry' | 'skills' | 'url'>('mine')
-  return <Screen back title={t('الإضافات والمهارات', 'Add-ons and skills')}>
+  return <Screen copy back title={t('الإضافات والمهارات', 'Add-ons and skills')}>
     <Chips value={tab} onChange={setTab} items={[{ v: 'mine', label: t('أدواتي', 'Mine') }, { v: 'need', label: t('مناسب لشغلي', 'For my work') }, { v: 'registry', label: t('متجر MCP', 'MCP store') }, { v: 'skills', label: t('مهارات GitHub', 'GitHub skills') }, { v: 'url', label: t('رابط مباشر', 'By link') }]} />
     {tab === 'mine' ? <Mine /> : tab === 'need' ? <Need /> : tab === 'registry' ? <Registry /> : tab === 'skills' ? <Skills /> : <ByUrl />}
   </Screen>
@@ -59,7 +59,7 @@ function Need() {
     {found && !busy ? <>
       {found.own.length ? <T w={700}>{t('مكتوبة لشغلك', 'Written for your work')}</T> : null}{found.own.map(s => item(`o${s.title}`, s.title, s.description, { kind: 'own', ...s }))}
       {found.skills.length ? <T w={700}>{t('مهارات من Anthropic', 'Skills by Anthropic')}</T> : null}{found.skills.map(s => item(s.path, s.name, `${s.repo}`, { kind: 'skill', repo: s.repo, sha: s.sha, path: s.path, title: s.name }))}
-      {found.tools.length ? <><T w={700}>{t('خدمات خارجية', 'Outside services')}</T><T size={13} dim>{t('بتشتغل على سيرفرات أصحابها، وممكن تطلب حساب أو تكون مدفوعة. ثبّت من جهات تعرفها.', 'They run on their owners\u2019 servers and may need an account or payment. Install from sources you know.')}</T></> : null}{found.tools.map(i => item(i.ref, i.title, i.description, { kind: 'mcp', ...i }))}
+      {found.tools.length ? <><T w={700}>{t('خدمات خارجية', 'Outside services')}</T><T size={13} dim>{t('بتشتغل على مواقع أصحابها، وممكن تطلب حساب أو تكون مدفوعة. ثبّت من جهات تعرفها.', 'They run on their owners’ sites, and may ask for an account or payment. Install from people you know.')}</T></> : null}{found.tools.map(i => item(i.ref, i.title, i.description, { kind: 'mcp', ...i }))}
       {!found.own.length && !found.skills.length && !found.tools.length ? <Empty icon="search-outline" title={t('مفيش اقتراحات', 'No suggestions')} text={t('وضّح شغلك أكتر وجرّب تاني.', 'Describe your work in more detail.')} /> : null}
     </> : null}
   </>
@@ -69,7 +69,7 @@ function Registry() {
   const q = useQuery({ queryKey: ['registry', term], queryFn: async () => { await new Promise(r => setTimeout(r, 350)); return api<StoreItem[]>('POST', '/store/registry', { q: term }) } })
   return <>
     <Field ltr label={t('ابحث في السجل الرسمي', 'Search the official registry')} placeholder="calendar, weather, notion" value={text} onChangeText={setText} autoCapitalize="none" />
-    <T size={13} dim>{t('أي حد يقدر ينشر في السجل، والأدوات دي بتشتغل على سيرفرات أصحابها. ثبّت من جهات تعرفها.', 'Anyone can publish here and these tools run on their owners\u2019 servers. Install from sources you know.')}</T>
+    <T size={13} dim>{t('أي حد يقدر ينشر هنا، والأدوات دي بتشتغل على مواقع أصحابها. ثبّت من جهات تعرفها.', 'Anyone can publish here, and these tools run on their owners’ sites. Install from people you know.')}</T>
     {q.isLoading ? <Skeleton /> : q.error ? <Note bad text={q.error.message} /> : q.data?.length ? q.data.map(i => <Card key={i.ref} label={i.title} onPress={() => open({ kind: 'mcp', ...i })}>
       <T w={700} lines={1}>{i.title}</T><T size={13} dim lines={3}>{i.description}</T><Row><T size={12} dim lines={1} style={{ flex: 1 }}>{i.ref}</T>{i.headers.length ? <T size={12} dim>{t('محتاجة مفتاح', 'Needs a key')}</T> : null}</Row>
     </Card>) : <Empty icon="search-outline" title={t('مفيش نتائج', 'No results')} text={t('جرّب كلمة إنجليزية تانية.', 'Try another word.')} />}

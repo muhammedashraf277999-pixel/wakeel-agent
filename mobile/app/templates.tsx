@@ -12,7 +12,7 @@ const mine = (id: string, name: string): Values => (id === 'invoice' || id === '
 export default function Templates() {
   const c = useColors(), brand = useBrand(), [id, setId] = useState(''), [v, setV] = useState<Values>({}), free = useFree(), list = templates(), now = list.find(z => z.id === id), kind = now && (now.kinds.find(k => k === v.kind) ?? now.kinds[0])
   if (!now) return <Screen back title={t('قوالب ملفات', 'File templates')}>
-    <T dim>{t('املا الخانات وخد الملف جاهز، من غير إنترنت ومن غير نموذج.', 'Fill in the blanks and get the file, with no internet and no model.')}</T>
+    <T dim>{t('املا الخانات وخد الملف جاهز، ومن غير إنترنت.', 'Fill in the fields and take the finished file, with no internet.')}</T>
     {list.map(z => <Card key={z.id} label={z.title} onPress={() => { setId(z.id); setV(brand ? mine(z.id, brand.name) : {}); free.clear() }}><Row><Icon name={z.icon} color={c.accent} /><T w={500} style={{ flex: 1 }}>{z.title}</T><T size={13} dim>{z.kinds.map(k => ({ pdf: 'PDF', docx: 'Word', xlsx: 'Excel', png: t('صورة', 'Picture') })[k]).join(' · ')}</T></Row></Card>)}
   </Screen>
   const name = `${now.title}${v.to || v.name ? ` ${(v.to || v.name).split('\n')[0].slice(0, 40).trim()}` : ''}`

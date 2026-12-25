@@ -177,6 +177,9 @@ class WakeelModule : Module() {
       }
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("hideScreen") { on: Boolean -> appContext.currentActivity?.window?.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_SECURE) else clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }; Unit }.runOnQueue(Queues.MAIN)
+    // Only the picture in the list of recent apps. Android 13 or newer.
+    AsyncFunction("hideRecents") { on: Boolean -> if (Build.VERSION.SDK_INT >= 33) appContext.currentActivity?.setRecentsScreenshotEnabled(!on); Unit }.runOnQueue(Queues.MAIN)
+    Function("copy") { text: String -> context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("", text)) }
     AsyncFunction("stayAwake") { on: Boolean -> appContext.currentActivity?.window?.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }; Unit }.runOnQueue(Queues.MAIN)
     Function("notify") { title: String, text: String -> Background.notify(context, title, text) }
     Function("setBackground") { on: Boolean -> Background.set(context.applicationContext, on) }

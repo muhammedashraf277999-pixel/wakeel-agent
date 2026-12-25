@@ -58,7 +58,7 @@ export async function suggest(p: Platform, need: string, ask: (prompt: string) =
  "skills": names from this list that truly fit, or []: ${store?.skills.map(s => s.name).join(', ') ?? ''},
  "search": up to 2 short English keywords for outside services this work needs, or []}`)
   const from = out.indexOf('{'), to = out.lastIndexOf('}')
-  const v = (() => { try { return picked.parse(JSON.parse(out.slice(from, to + 1))) } catch { throw new ApiError(502, 'النموذج مردش بشكل مفهوم. جرّب تاني أو وضّح شغلك أكتر.') } })()
+  const v = (() => { try { return picked.parse(JSON.parse(out.slice(from, to + 1))) } catch { throw new ApiError(502, 'معلش، ماقدرتش أقترح دلوقتي. جرّب تاني أو وضّح شغلك أكتر.') } })()
   const found = (await Promise.all(v.search.slice(0, 2).map(q => searchRegistry(p, q).catch(() => [])))).flatMap(l => l.slice(0, 3))
   return { own: v.own, skills: store?.skills.filter(s => v.skills.includes(s.name)).map(s => ({ repo, sha: store.sha, ...s })) ?? [], tools: found.filter((f, i) => found.findIndex(z => z.ref === f.ref) === i) }
 }

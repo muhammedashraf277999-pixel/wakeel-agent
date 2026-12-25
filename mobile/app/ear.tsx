@@ -14,8 +14,8 @@ export default function Ear() {
   const state = (method: 'POST' | 'DELETE') => act('state', async () => { await api(method, '/ear', method === 'POST' ? {} : undefined); setText(null); await q.refetch() })
   const hear = async (f: { name: string; data: Uint8Array } | null) => { if (!f) return; setBusy('hear'); setText(null); setText((await api<{ text: string }>('POST', '/ear/hear', { data: f.data })).text) }
   const part = d?.going ? Math.min(1, d.going.done / d.going.total) : 0
-  return <Screen back title={t('فهم الصوت من غير نت', 'Speech without internet')}>
-    <T dim>{t('موديل صغير متدرب على كلام المصريين، بيحول صوتك لكلام مكتوب على جهازك. الصوت ما بيطلعش بره الجهاز، ومن غير مفتاح ولا حصة.', 'A small model trained on Egyptian speech that writes what you say on your device. The sound never leaves it, and no key or quota is used.')}</T>
+  return <Screen copy back title={t('فهم الصوت من غير نت', 'Speech without internet')}>
+    <T dim>{t('بيحول كلامك المصري لكتابة على جهازك نفسه، والصوت ما بيطلعش بره الجهاز.', 'Writes down spoken Egyptian Arabic on your own device. The sound never leaves it.')}</T>
     {error || q.error || d?.error ? <Note bad text={error || q.error?.message || d!.error} /> : null}
     {!d ? q.error ? null : <Skeleton rows={2} /> : !d.can ? <Note bad text={t('مش متاح على الجهاز ده', 'Not available on this device')} />
       : d.going ? <Card style={{ gap: 12 }}><T w={700}>{t(`بيتحمل: ${Math.round(d.going.done / 1e6)} من ${Math.round(d.going.total / 1e6)} ميجا`, `Downloading: ${Math.round(d.going.done / 1e6)} of ${Math.round(d.going.total / 1e6)} MB`)}</T>
@@ -29,10 +29,10 @@ export default function Ear() {
             <Button kind="soft" icon="document-attach-outline" busy={busy === 'hear'} disabled={!!busy} title={t('افتح تسجيل من الجهاز', 'Open a recording')} onPress={act('file', async () => hear(await pickBytes()))} />
             {text === null ? null : <T selectable>{text || t('ما سمعتش كلام في التسجيل ده', 'No words heard in this recording')}</T>}</Card>
             <T w={700}>{t('يشتغل إمتى؟', 'When is it used?')}</T>
-            <Chips value={d.first ? 1 : 0} onChange={v => act('first', async () => { await api('POST', '/ear/first', { first: !!v }); await q.refetch() })()} items={[{ v: 0, label: t('لما النت أو الحصة تقف', 'When the internet or quota is out') }, { v: 1, label: t('دايماً', 'Always') }]} />
-            <T size={14} dim>{d.first ? t('كل التسجيلات والاجتماعات بتتفهم على الجهاز.', 'All recordings and meetings are understood on the device.') : t('الموديلات الكبيرة أدق، فبيستخدمها الأول ولو وقفت يكمل على الجهاز.', 'The large models are more exact, so they come first and the device takes over when they stop.')}</T>
+            <Chips value={d.first ? 1 : 0} onChange={v => act('first', async () => { await api('POST', '/ear/first', { first: !!v }); await q.refetch() })()} items={[{ v: 0, label: t('لما النت يقطع', 'When the internet is out') }, { v: 1, label: t('دايماً', 'Always') }]} />
+            <T size={14} dim>{d.first ? t('كل التسجيلات والاجتماعات بتتفهم على الجهاز.', 'All recordings and meetings are understood on the device.') : t('الفهم وانت متصل أدق، ولو النت قطع بيكمل على الجهاز.', 'Understanding online is more exact. Without internet it goes on here.')}</T>
             <Button kind="soft" icon="trash-outline" disabled={!!busy} title={t(`امسحه (${mb} ميجا)`, `Remove it (${mb} MB)`)} onPress={state('DELETE')} /></>}
     <T size={13} dim>{t('بيكتب من غير علامات ترقيم، وممكن يغلط في الأسماء والكلام الإنجليزي، فراجع الأرقام المهمة. التسجيل لحد 20 دقيقة.', 'It writes without punctuation and may miss names and English words, so check important numbers. Recordings up to 20 minutes.')}</T>
-    <T size={13} dim>{t('الموديل: Midad من Ehab Negm، برخصة CC BY 4.0.', 'Model: Midad by Ehab Negm, CC BY 4.0.')}</T>
+    <T size={13} dim>{t('فهم الصوت: Midad من Ehab Negm، برخصة CC BY 4.0.', 'Speech by Midad, Ehab Negm, CC BY 4.0.')}</T>
   </Screen>
 }

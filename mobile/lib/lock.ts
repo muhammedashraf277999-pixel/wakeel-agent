@@ -1,7 +1,7 @@
 import * as Local from 'expo-local-authentication'
 import { useSyncExternalStore } from 'react'
 import { Platform } from 'react-native'
-import { hideScreen } from './background'
+import { hideRecents } from './background'
 import { getSecret, setSecret } from './secure'
 import { t } from './i18n'
 
@@ -12,7 +12,7 @@ export const useLockSetting = () => useSyncExternalStore(f => { subs.add(f); ret
 
 export async function loadLock() {
   const v = (await getSecret('lock')) === '1'
-  await hideScreen(v)
+  await hideRecents(v)
   set(v)
 }
 export async function unlock() {
@@ -24,6 +24,6 @@ export async function changeLock(v: boolean) {
     throw new Error(t('فعّل بصمة أو رقم سري في إعدادات الموبايل الأول', 'Set a fingerprint or PIN on your phone first'))
   if (!(await unlock())) return
   await setSecret('lock', v ? '1' : '0')
-  await hideScreen(v)
+  await hideRecents(v)
   set(v)
 }

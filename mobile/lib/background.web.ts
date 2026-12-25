@@ -2,7 +2,8 @@
 export const hasBackground = false
 export const backgroundOn = async () => true
 export const hasControl = false
-export const hideScreen = async (_: boolean) => {}
+export const hideRecents = async (_: boolean) => {}
+export const holdSecret = () => () => {}
 export const pickTime = async (_h: number, _m: number): Promise<string | null> => null
 export const unrestricted = () => true
 export const openControlSettings = () => {}

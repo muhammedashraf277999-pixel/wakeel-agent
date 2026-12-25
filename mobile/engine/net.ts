@@ -46,7 +46,7 @@ export async function post(p: Platform, url: string, r: Req, live: Live | undefi
     if (more) live.show(/^\s*(```(json)?\s*)?\{/.test(all) ? '' : answer(all)) // a tool call written as text is not for reading
   }
   const going = p.fetch(url, { ...r, headers: { ...r.headers, 'accept-encoding': 'identity' }, onText }, loopback)
-  try { return await (live.patience ? Promise.race([going, new Promise<never>((_, no) => { timer = setTimeout(() => { gone = true; no(Object.assign(new Error('النموذج اتأخر في الرد'), { code: 504 })) }, live.patience) })]) : going) } finally { clearTimeout(timer) }
+  try { return await (live.patience ? Promise.race([going, new Promise<never>((_, no) => { timer = setTimeout(() => { gone = true; no(Object.assign(new Error('الرد اتأخر'), { code: 504 })) }, live.patience) })]) : going) } finally { clearTimeout(timer) }
 }
 const words = (c: unknown): string => typeof c === 'string' ? c : Array.isArray(c) ? (c as { type: string; text?: string }[]).map(x => (x.type === 'text' ? x.text ?? '' : '')).join('') : '' // some reasoning models answer in parts
 /** Puts a streamed answer back in the form of a whole one. */

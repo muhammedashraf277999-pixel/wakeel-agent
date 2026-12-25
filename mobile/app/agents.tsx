@@ -17,12 +17,12 @@ const ready = (): { icon: IconName; name: string; about: string; instructions: s
 export default function Agents() {
   const c = useColors(), q = useApi<{ id: string; name: string; instructions: string }[]>('/agents'), list = q.data ?? [], more = ready().filter(r => !list.some(a => a.name === r.name))
   const item = (key: string, icon: IconName, name: string, sub: string, mark: IconName, onPress: () => void) => <Card key={key} label={name} onPress={onPress}><Row><View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} color={c.accent} /></View><View style={{ flex: 1 }}><T w={700}>{name}</T><T size={13} dim lines={1}>{sub}</T></View><Icon name={mark} color={c.dim} /></Row></Card>
-  if (q.isLoading) return <Screen back title={t('فريق الوكلاء', 'Agent team')}><Skeleton /></Screen>
-  return <Screen back title={t('فريق الوكلاء', 'Agent team')}>
-    <T dim>{t('كل وكيل له تخصصه وتعليماته ونموذجه. كلّم أي واحد فيهم، أو ادّي المهمة الكبيرة للوكيل الأساسي وهو يوزعها عليهم ويجمع شغلهم.', 'Each agent has its own specialty, instructions and model. Talk to any of them, or give a big task to one and it shares the work out and brings it together.')}</T>
+  if (q.isLoading) return <Screen copy back title={t('فريق الوكلاء', 'Agent team')}><Skeleton /></Screen>
+  return <Screen copy back title={t('فريق الوكلاء', 'Agent team')}>
+    <T dim>{t('كل وكيل له تخصصه وتعليماته. كلّم أي واحد فيهم، أو ادّي المهمة الكبيرة للوكيل الأساسي وهو يوزعها عليهم ويجمع شغلهم.', 'Each agent has its own speciality and instructions. Talk to any of them, or give the big task to the main one: it shares it out and gathers the work.')}</T>
     {q.error ? <Note bad text={q.error.message} /> : null}
     {list.map((a, i) => item(a.id, ready().find(r => r.name === a.name)?.icon ?? (i ? 'person' : 'sparkles'), a.name, a.instructions, 'create-outline', () => router.push({ pathname: '/agent', params: { id: a.id } })))}
-    {list.length ? <Button icon="add" title={t('وكيل جديد', 'New agent')} onPress={() => router.push('/agent')} /> : <Note text={t('اربط نموذج الأول من الإعدادات، وبعدها ضيف وكلاءك.', 'Connect a model in Settings first, then add your agents.')} />}
+    {list.length ? <Button icon="add" title={t('وكيل جديد', 'New agent')} onPress={() => router.push('/agent')} /> : <Note text={t('وصّل المساعد الأول، وبعدها ضيف وكلاءك.', 'Connect the assistant first, then add your agents.')} />}
     {list.length && more.length ? <><T w={700}>{t('وكلاء جاهزين', 'Ready agents')}</T>{more.map(r => item(r.name, r.icon, r.name, r.about, 'add', () => router.push({ pathname: '/agent', params: { name: r.name, instructions: r.instructions } })))}</> : null}
   </Screen>
 }

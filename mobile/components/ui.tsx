@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Haptics from 'expo-haptics'
 import { LinearGradient } from 'expo-linear-gradient'
-import { router } from 'expo-router'
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
+import { router, useFocusEffect } from 'expo-router'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useColorScheme, useWindowDimensions, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { holdSecret } from '../lib/background'
 import { getLang, statusText, t, useTheme } from '../lib/i18n'
 import { setMenu } from '../lib/menu'
 
@@ -15,11 +16,15 @@ export const useColors = () => (useDark() ? dark : light)
 export type IconName = keyof typeof Ionicons.glyphMap
 const font = { 400: 'Plex_400', 500: 'Plex_500', 700: 'Plex_700' } as const
 
+/** Text that can be marked and copied: on in the settings, off inside anything that is pressed. */
+const Marked = createContext(false)
+/** No screenshots while `on` and this screen is the one in front. */
+export const useSecret = (on: boolean) => useFocusEffect(useCallback(() => (on ? holdSecret() : undefined), [on]))
 export function T({ children, size = 15, w = 400, dim, color, style, lines, selectable }: { children: ReactNode; size?: number; w?: 400 | 500 | 700; dim?: boolean; color?: string; style?: StyleProp<TextStyle>; lines?: number; selectable?: boolean }) {
   const c = useColors()
-  const ar = getLang() === 'ar'
+  const ar = getLang() === 'ar', marked = useContext(Marked)
   // On phones 'left' means the start of the line, so Arabic is already on the right.
-  return <Text numberOfLines={lines} selectable={selectable} style={[{ fontFamily: font[w], fontSize: size, lineHeight: size * 1.6, color: color ?? (dim ? c.dim : c.text), textAlign: ar && Platform.OS === 'web' ? 'right' : 'left', writingDirection: ar ? 'rtl' : 'ltr' }, style]}>{children}</Text>
+  return <Text numberOfLines={lines} selectable={selectable ?? marked} style={[{ fontFamily: font[w], fontSize: size, lineHeight: size * 1.6, color: color ?? (dim ? c.dim : c.text), textAlign: ar && Platform.OS === 'web' ? 'right' : 'left', writingDirection: ar ? 'rtl' : 'ltr' }, style]}>{children}</Text>
 }
 export const Icon = ({ name, size = 20, color }: { name: IconName; size?: number; color?: string }) => <Ionicons name={name} size={size} color={color ?? useColors().text} />
 export const Row = ({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) => <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 10 }, style]}>{children}</View>
@@ -34,7 +39,7 @@ export function Press({ onPress, style, children, ...p }: Omit<React.ComponentPr
   const s = useRef(new Animated.Value(1)).current
   const to = (v: number) => { if (!still) Animated.spring(s, { toValue: v, useNativeDriver: true, speed: 40, bounciness: 3 }).start() }
   const flat = StyleSheet.flatten(style) ?? {}
-  return <Animated.View style={{ transform: [{ scale: s }], flex: flat.flex }}><Pressable {...p} onPressIn={() => to(0.97)} onPressOut={() => to(1)} onPress={e => { tick(); onPress?.(e) }} style={[style, flat.flex ? { flex: undefined } : null]}>{children}</Pressable></Animated.View>
+  return <Animated.View style={{ transform: [{ scale: s }], flex: flat.flex }}><Pressable {...p} onPressIn={() => to(0.97)} onPressOut={() => to(1)} onPress={e => { tick(); onPress?.(e) }} style={[style, flat.flex ? { flex: undefined } : null]}><Marked.Provider value={false}>{children}</Marked.Provider></Pressable></Animated.View>
 }
 /** Content rises in once, in order. */
 export function Rise({ i = 0, children }: { i?: number; children: ReactNode }) {
@@ -43,10 +48,10 @@ export function Rise({ i = 0, children }: { i?: number; children: ReactNode }) {
   return <Animated.View style={{ opacity: a, transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }}>{children}</Animated.View>
 }
 
-export function Card({ children, onPress, style, label }: { children: ReactNode; onPress?: () => void; style?: StyleProp<ViewStyle>; label?: string }) {
+export function Card({ children, onPress, onLongPress, style, label }: { children: ReactNode; onPress?: () => void; onLongPress?: () => void; style?: StyleProp<ViewStyle>; label?: string }) {
   const c = useColors()
   const s = [{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: 20, padding: 16, gap: 8, boxShadow: '0 1px 2px rgba(6, 30, 22, 0.05), 0 10px 28px rgba(6, 30, 22, 0.05)' }, style]
-  return onPress ? <Press accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={s}>{children}</Press> : <View style={s}>{children}</View>
+  return onPress ? <Press accessibilityRole="button" accessibilityLabel={label} onPress={onPress} onLongPress={onLongPress} style={s}>{children}</Press> : <View style={s}>{children}</View>
 }
 /** An icon on its own soft square, the same everywhere. */
 export function Glyph({ icon, size = 42, tone = 'soft' }: { icon: IconName; size?: number; tone?: 'soft' | 'bad' | 'warn' | 'main' }) {
@@ -80,6 +85,7 @@ export function Button({ title, onPress, kind = 'main', busy, disabled, icon, st
 export function Field({ label, hint, ltr, style, ...p }: TextInputProps & { label: string; hint?: string; ltr?: boolean }) {
   const c = useColors(), [on, setOn] = useState(false)
   const right = getLang() === 'ar' && !ltr
+  useSecret(!!p.secureTextEntry && (on || !!p.value))
   return <View style={{ gap: 6 }}>
     <T w={500} size={14}>{label}</T>
     <TextInput accessibilityLabel={label} placeholderTextColor={c.dim} {...p} onFocus={e => { setOn(true); p.onFocus?.(e) }} onBlur={e => { setOn(false); p.onBlur?.(e) }}
@@ -92,14 +98,14 @@ export function Chips<V extends string | number>({ items, value, onChange }: { i
   return <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
     {items.map(i => <Pressable key={i.v} accessibilityRole="radio" accessibilityState={{ checked: i.v === value }} onPress={() => { tick(); onChange(i.v) }}
       style={{ minHeight: 42, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 21, borderWidth: 1, borderColor: i.v === value ? c.accent : c.line, backgroundColor: i.v === value ? c.soft : c.card }}>
-      <T size={14} w={i.v === value ? 500 : 400} color={i.v === value ? c.accent : c.text}>{i.label}</T>
+      <T selectable={false} size={14} w={i.v === value ? 500 : 400} color={i.v === value ? c.accent : c.text}>{i.label}</T>
     </Pressable>)}
   </View>
 }
 /** What most people leave as it is, one press away. */
 export function More({ title = t('خيارات أكتر', 'More options'), children }: { title?: string; children: ReactNode }) {
   const c = useColors(), [open, setOpen] = useState(false)
-  return <><Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} onPress={() => { tick(); setOpen(!open) }} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}><Icon name="options-outline" color={c.accent} /><T w={500} color={c.accent} style={{ flex: 1 }}>{title}</T><Icon name={open ? 'chevron-up' : 'chevron-down'} color={c.accent} /></Pressable>{open ? children : null}</>
+  return <><Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} onPress={() => { tick(); setOpen(!open) }} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}><Icon name="options-outline" color={c.accent} /><T selectable={false} w={500} color={c.accent} style={{ flex: 1 }}>{title}</T><Icon name={open ? 'chevron-up' : 'chevron-down'} color={c.accent} /></Pressable>{open ? children : null}</>
 }
 export function Badge({ status }: { status: string }) {
   const c = useColors()
@@ -125,9 +131,9 @@ export const Empty = ({ icon, title, text, children }: { icon: IconName; title: 
     <T dim style={{ textAlign: 'center' }}>{text}</T>{children}
   </View>
 
-export function Screen({ title, back, end, wide, action, children, onRefresh, refreshing, footer }: { title: string; back?: boolean; /** Opens at the last line and follows new ones, as a chat does. */ end?: boolean; /** Uses the width of a tablet or a large window. */ wide?: boolean; action?: ReactNode; children: ReactNode; onRefresh?: () => void; refreshing?: boolean; footer?: ReactNode }) {
+export function Screen({ copy = false, title, back, end, wide, action, children, onRefresh, refreshing, footer }: { /** Its text can be marked and copied. */ copy?: boolean; title: string; back?: boolean; /** Opens at the last line and follows new ones, as a chat does. */ end?: boolean; /** Uses the width of a tablet or a large window. */ wide?: boolean; action?: ReactNode; children: ReactNode; onRefresh?: () => void; refreshing?: boolean; footer?: ReactNode }) {
   const c = useColors(), narrow = useWindowDimensions().width < 900, inset = useSafeAreaInsets(), scroll = useRef<ComponentRef<typeof ScrollView>>(null), low = useRef(true), [down, setDown] = useState(false)
-  return <KeyboardAvoidingView behavior="padding" enabled={Platform.OS !== 'web'} style={{ flex: 1, backgroundColor: c.bg, paddingTop: inset.top }}>
+  return <Marked.Provider value={copy}><KeyboardAvoidingView behavior="padding" enabled={Platform.OS !== 'web'} style={{ flex: 1, backgroundColor: c.bg, paddingTop: inset.top }}>
     <LinearGradient pointerEvents="none" colors={[c.glow, c.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 200 }} />
     <Row style={{ paddingHorizontal: 16, minHeight: 60, borderBottomWidth: 1, borderColor: down ? c.line : 'transparent' }}>
       {back ? <Pressable accessibilityRole="button" accessibilityLabel={t('رجوع', 'Back')} hitSlop={12} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.line, backgroundColor: pressed ? c.soft : c.card })}><Icon name={getLang() === 'ar' ? 'chevron-forward' : 'chevron-back'} size={20} /></Pressable>
@@ -137,5 +143,5 @@ export function Screen({ title, back, end, wide, action, children, onRefresh, re
     <ScrollView ref={scroll} scrollEventThrottle={100} onScroll={e => { const n = e.nativeEvent; setDown(n.contentOffset.y > 6); if (end) low.current = n.contentOffset.y + n.layoutMeasurement.height > n.contentSize.height - 120 }} onContentSizeChange={end ? () => { if (low.current) scroll.current?.scrollToEnd({ animated: false }) } : undefined} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12, paddingBottom: 32, width: '100%', maxWidth: wide ? 1040 : 720, alignSelf: 'center' }}
       refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={c.accent} colors={[c.accent]} /> : undefined}>{children}</ScrollView>
     {footer ? <View style={{ gap: 10, padding: 16, paddingBottom: 16 + (back ? inset.bottom : 0), width: '100%', maxWidth: 720, alignSelf: 'center' }}>{footer}</View> : null}
-  </KeyboardAvoidingView>
+  </KeyboardAvoidingView></Marked.Provider>
 }

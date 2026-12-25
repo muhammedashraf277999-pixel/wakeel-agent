@@ -30,8 +30,8 @@ export default function Scanner() {
       <Card style={{ gap: 12 }}><Field label={t('اسم الملف', 'File name')} placeholder={title} value={name} onChangeText={setName} maxLength={80} />
         <Button icon="document" busy={busy === 'pdf'} disabled={!!busy} title={t('اعمل PDF', 'Make a PDF')} onPress={save('pdf')} />
         <T w={500} size={14}>{t('أو طلّع الجدول إكسل، والقراءة تكون:', 'Or take the table to Excel, read:')}</T>
-        <Chips value={by} onChange={setBy} items={[{ v: 'device', label: t('على الجهاز (مطبوع بس)', 'On the device (print only)') }, { v: 'model', label: t('بنموذج بيشوف (أدق)', 'By a model that sees (better)') }]} />
-        {by === 'model' ? <T size={13} dim>{t('الصور بتتبعت للنموذج اللي مفتاحه مربوط عندك.', 'The pictures go to the model whose key you linked.')}</T> : null}
+        <Chips value={by} onChange={setBy} items={[{ v: 'device', label: t('على الجهاز (مطبوع بس)', 'On the device (print only)') }, { v: 'model', label: t('بالمساعد (أدق)', 'By the assistant (better)') }]} />
+        {by === 'model' ? <T size={13} dim>{t('الصور بتتبعت للخدمة اللي موصّلها عندك.', 'The pictures go to the service you connected.')}</T> : null}
         {by === 'device' && ocr.data && !ocr.data.ready ? <Button kind="soft" icon="cloud-download-outline" title={t('حمّل قارئ الكلام الأول', 'Download the reader first')} onPress={() => router.push('/scan')} />
           : <Button kind="soft" icon="grid" busy={busy === 'excel'} disabled={!!busy || pages.length > 20} title={pages.length > 20 ? t('إكسل لحد 20 صفحة', 'Excel takes up to 20 pages') : t('اعمل إكسل', 'Make an Excel file')} onPress={save('excel')} />}</Card></>
       : busy ? null : <Empty icon="scan-outline" title={t('لسه مفيش صفحات', 'No pages yet')} text={t('حط الورقة على سطح غامق ونوره كويس، وخليها مالية الصورة.', 'Lay the page on a dark, well-lit surface and let it fill the picture.')} />}

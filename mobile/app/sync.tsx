@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { Platform, View } from 'react-native'
-import { Button, Card, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../components/ui'
+import { Button, Card, Field, Icon, Note, Row, Screen, Skeleton, T, useColors, useSecret } from '../components/ui'
 import { api, useApi } from '../lib/api'
 import { t, when } from '../lib/i18n'
 
@@ -10,11 +10,12 @@ type State = { can: boolean; name: string; addresses: string[]; code: { code: st
 /** The phone and the computer kept in step over the home Wi-Fi, with no server in between. */
 export default function Sync() {
   const c = useColors(), client = useQueryClient(), q = useApi<State>('/sync', 1500), s = q.data, [code, setCode] = useState(''), [host, setHost] = useState(''), [busy, setBusy] = useState(''), [error, setError] = useState(''), [said, setSaid] = useState('')
+  useSecret(!!s?.code)
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); setSaid(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const step = (n: number, text: string) => <Row key={n} style={{ alignItems: 'flex-start' }}><View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><T size={13} w={700} color={c.accent}>{n}</T></View><T style={{ flex: 1 }}>{text}</T></Row>
-  if (!s) return <Screen back title={t('مزامنة الموبايل والكمبيوتر', 'Phone and computer sync')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton rows={3} />}</Screen>
+  if (!s) return <Screen copy back title={t('مزامنة الموبايل والكمبيوتر', 'Phone and computer sync')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton rows={3} />}</Screen>
   const left = s.code ? Math.max(1, Math.ceil((s.code.until - Date.now()) / 60_000)) : 0
-  return <Screen back title={t('مزامنة الموبايل والكمبيوتر', 'Phone and computer sync')} onRefresh={() => q.refetch()}>
+  return <Screen copy back title={t('مزامنة الموبايل والكمبيوتر', 'Phone and computer sync')} onRefresh={() => q.refetch()}>
     {error ? <Note bad text={error} /> : said ? <Note text={said} /> : null}
     {s.peer ? <>
       <Card style={{ gap: 12, borderColor: c.accent }}><Row><Icon name="sync-circle" size={30} color={c.accent} /><View style={{ flex: 1 }}><T w={700}>{t(`مربوط بـ ${s.peer}`, `Linked to ${s.peer}`)}</T><T size={13} dim>{s.busy ? t('بيزامن دلوقتي...', 'Syncing now...') : s.last ? t(`آخر مزامنة: ${when(s.last)}`, `Last sync: ${when(s.last)}`) : t('أول مزامنة هتبدأ حالاً', 'The first sync starts in a moment')}</T></View></Row>
@@ -32,7 +33,7 @@ export default function Sync() {
         <Field ltr keyboardType="numbers-and-punctuation" label={t('عنوان الجهاز (لو ما لقاهوش لوحده)', 'Device address (if it is not found)')} placeholder="192.168.1.5" value={host} onChangeText={setHost} maxLength={15} />
         <Button icon="link" busy={busy === 'join'} disabled={!!busy || code.replace(/[^a-z0-9]/gi, '').length !== 10} title={t('اربط', 'Link')} onPress={() => act('join', async () => { await api('POST', '/sync/join', { code, ...(host.trim() ? { host: host.trim() } : {}) }); setCode('') })} /></Card>
     </>}
-    <Row style={{ alignItems: 'flex-start' }}><Icon name="lock-closed" size={16} color={c.dim} /><T size={13} dim style={{ flex: 1 }}>{t('من غير سيرفر ولا إنترنت: الكلام بين جهازينك بس ومتشفر بمفتاح عندهم هما الاتنين.', 'No server and no internet: only your two devices talk, sealed with a key that only they hold.')}</T></Row>
+    <Row style={{ alignItems: 'flex-start' }}><Icon name="lock-closed" size={16} color={c.dim} /><T size={13} dim style={{ flex: 1 }}>{t('من غير إنترنت: الكلام بين جهازينك بس ومتشفر، ومحدش غيرهم يقدر يقراه.', 'No internet: the talk is between your two devices only, encrypted so nobody else can read it.')}</T></Row>
     <Card label={t('نسخة احتياطية متشفرة', 'Encrypted backup')} onPress={() => router.push('/security')}><Row><Icon name="archive" color={c.accent} /><View style={{ flex: 1 }}><T w={500}>{t('نسخة احتياطية متشفرة', 'Encrypted backup')}</T><T size={13} dim>{t('ملف واحد بكلمة مرور فيه دروسك ومهامك، تفتحه على موبايل جديد أو كمبيوتر.', 'One file with a password that holds your lessons and tasks, to open on a new phone or computer.')}</T></View></Row></Card>
   </Screen>
 }

@@ -19,6 +19,6 @@ export default function Review() {
     <Choose many={j.most > 1} ends={/\.(pdf|docx|txt|md|jpe?g|png|webp)$/i} value={file} onChange={v => setFile(v.slice(-j.most))} />
     <Field label={t('أنت مين في المستند؟', 'Who are you in it?')} placeholder={t('المستأجر، الموظف، المشتري...', 'Tenant, employee, buyer...')} value={side} onChangeText={setSide} maxLength={200} />
     {error ? <Note bad text={error} /> : null}
-    <T size={13} dim>{t('بيساعدك تقرا وتفهم وتسأل صح، ومش بديل عن محامي. نص المستند بيتبعت لموديل الذكاء الاصطناعي اللي رابطه.', 'It helps you read, understand and ask the right questions. It does not replace a lawyer. The words of the document go to the AI model you connected.')}</T>
+    <T size={13} dim>{t('بيساعدك تقرا وتفهم وتسأل صح، ومش بديل عن محامي. نص المستند بيتبعت لخدمة الذكاء الاصطناعي اللي موصّلها.', 'It helps you read, understand and ask the right things. It does not replace a lawyer. The text goes to the AI service you connected.')}</T>
   </Screen>
 }

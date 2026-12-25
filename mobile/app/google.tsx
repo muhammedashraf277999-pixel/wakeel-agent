@@ -16,7 +16,7 @@ export default function GoogleScreen() {
   const [daily] = useState(uuidv7), SUM = t('لخص إيميلاتي الجديدة: هات بـ search_email غير المقروء من آخر يومين واقرا المهم منه. رتبهم: محتاج رد أو فعل مني (والمطلوب وآخر ميعاد)، وللعلم، وإعلانات في سطر واحد. ونبهني لأي رسالة شكلها نصب.', 'Sum up my new email: get the unread of the last two days with search_email and read what matters. Sort them: needs my reply or action (what and by when), for information, and adverts in one line. Warn me of any message that looks like a scam.')
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const linked = d?.phoneCalendar || d?.ical
-  return <Screen back title={t('Gmail وتقويم جوجل', 'Gmail and Google Calendar')}>
+  return <Screen copy back title={t('Gmail وتقويم جوجل', 'Gmail and Google Calendar')}>
     {error ? <Note bad text={error} /> : null}
     {!d ? <Skeleton rows={2} /> : <>
       <T w={700}>Gmail</T>

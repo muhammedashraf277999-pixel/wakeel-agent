@@ -33,7 +33,7 @@ export default function Make() {
     {kind === 'design' ? <><Chips value={shape} onChange={setShape} items={[{ v: 'post', label: t('بوست طولي', 'Tall post') }, { v: 'square', label: t('مربع', 'Square') }, { v: 'story', label: t('ستوري', 'Story') }, { v: 'wide', label: t('غلاف عريض', 'Wide cover') }]} />
       <More title={t('خلفية وسطر أخير', 'Background and last line')}><Field label={t('السطر الأخير (تليفون أو عنوان)', 'Last line (phone or address)')} value={foot} onChangeText={setFoot} maxLength={160} /><T w={500} size={14}>{t('صورة خلفية', 'Background picture')}</T><Choose ends={/\.(png|jpe?g|webp)$/i} value={photo} onChange={setPhoto} /></More></> : null}
     <Result of={free} />{error ? <Note bad text={error} /> : null}
-    <Note text={t('"نسّق كلامي" بيشتغل على جهازك من غير نت ولا موديل: بيرتب كلامك زي ما هو في تصميم جاهز. "اكتبه لي" بيكتب محتوى جديد، ومحتاج نت ومفتاح، أو موديل على الكمبيوتر.', '"Design my words" works on your device with no internet or model: your own words in a finished design. "Write it for me" writes new content and needs the internet and a key, or a model on your computer.')} />
+    <Note text={t('"نسّق كلامي" بيرتب كلامك زي ما هو في تصميم جاهز، ومن غير نت. "اكتبه لي" بيكتب محتوى جديد، ومحتاج نت.', '"Design my words" puts your own words in a finished design, even without internet. "Write it for me" writes new content and needs the internet.')} />
     <Card label={t('قوالب ملفات', 'File templates')} onPress={() => router.push('/templates')}><Row><Icon name="documents" color={c.accent} /><T w={500} style={{ flex: 1 }}>{t('قوالب جاهزة: فاتورة، عرض سعر، سيرة ذاتية، شهادة', 'Ready templates: invoice, quote, CV, certificate')}</T></Row></Card>
   </Screen>
 }

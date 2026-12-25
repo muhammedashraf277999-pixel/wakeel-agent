@@ -88,7 +88,7 @@ export function citesOf(l: Cite[], out: string): Cite[] {
   return (named.length ? named : one).slice(0, named.length ? 8 : 4)
 }
 /** What stands under a reply: the rules it followed (by id), what was learned from the message, and how new its sources are. */
-export type Notes = { used?: string[]; learned?: string[]; newest?: number; sites?: number; /** The models that worked on it together. */ ultra?: string[]; /** Files, chats and notes of the person it stands on. */ from?: Cite[]; /** Keys that could not answer, and who took over. */ moved?: { from: string; to: string; why: string }[] }
+export type Notes = { used?: string[]; learned?: string[]; newest?: number; sites?: number; /** The models that worked on it together. */ ultra?: string[]; /** Files, chats and notes of the person it stands on. */ from?: Cite[]; }
 export type Edit = { was: string; now: string; wish: string }
 const KEPT = 20
 /** Keeps what the person changed in a text that was written for them: only the lines that differ. The same place changed again before it is read is one change. */

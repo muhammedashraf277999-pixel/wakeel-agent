@@ -11,7 +11,7 @@ export default function Pdf() {
   const from = files[0]?.split('.').at(-1)?.toLowerCase(), kinds = ['pdf', ...(/^(jpe?g|png)$/.test(from ?? '') ? [] : ['docx', 'txt'])].filter(k => k !== from), kind = kinds.includes(to) ? to : kinds[0]
   const ready = many ? files.length > 1 || (files.length === 1 && !PDF.test(files[0])) : files.length === 1 && (what !== 'extract' || !!pages.trim())
   return <Screen back title={t('أدوات PDF', 'PDF tools')} footer={<Button icon="checkmark" busy={free.busy} disabled={free.busy || !ready} title={{ merge: t('ادمجهم', 'Merge'), extract: t('خد الصفحات دي', 'Take these pages'), split: t('قسّمه', 'Split it'), convert: t('حوّله', 'Convert it') }[what]} onPress={() => free.run('pdf_tools', { action: what, files, ...(what === 'extract' ? { pages } : what === 'convert' ? { to: kind } : {}) })} />}>
-    <T dim>{t('كله على جهازك: من غير إنترنت ومن غير نموذج.', 'All on your device: no internet and no model.')}</T>
+    <T dim>{t('كله على جهازك ومن غير إنترنت.', 'All on your device, with no internet.')}</T>
     <Chips value={what} onChange={v => { setWhat(v); setFiles([]); free.clear() }} items={[{ v: 'merge', label: t('دمج', 'Merge') }, { v: 'extract', label: t('صفحات معينة', 'Some pages') }, { v: 'split', label: t('كل صفحة ملف', 'One file a page') }, { v: 'convert', label: t('تحويل', 'Convert') }]} />
     <T w={500} size={14}>{many ? t('اختار الملفات والصور بالترتيب', 'Choose files and pictures in order') : t('اختار الملف', 'Choose the file')}</T>
     <Choose key={what} many={many} ends={many ? JOIN : what === 'convert' ? ANY : PDF} value={files} onChange={v => { setFiles(v); free.clear() }} />

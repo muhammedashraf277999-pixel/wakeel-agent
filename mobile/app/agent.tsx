@@ -14,13 +14,13 @@ export default function Agent() {
   const main = f.provider || null
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries(); router.back() } catch (e) { setError((e as Error).message); setBusy('') } }
   const body = { name: f.name.trim(), instructions: f.instructions.trim(), providerId: main, model: f.model.trim() || null }
-  return <Screen back title={id ? t('تعديل الوكيل', 'Edit agent') : t('وكيل جديد', 'New agent')} footer={<Button busy={busy === 'save'} disabled={!!busy || !body.name || !body.instructions} title={t('حفظ', 'Save')}
+  return <Screen copy back title={id ? t('تعديل الوكيل', 'Edit agent') : t('وكيل جديد', 'New agent')} footer={<Button busy={busy === 'save'} disabled={!!busy || !body.name || !body.instructions} title={t('حفظ', 'Save')}
     onPress={() => act('save', () => api('POST', '/agents', { id: id ?? newId, ...body }))} />}>
     <Field label={t('اسم الوكيل', 'Agent name')} value={f.name} onChangeText={name => set({ ...f, name })} />
     <Field multiline label={t('تعليماته الدائمة', 'Standing instructions')} placeholder={t('أنت مساعد تسويق. اكتب بالعامية المصرية، وهات مصدر لكل رقم.', 'You are a marketing assistant. Cite a source for every number.')} value={f.instructions} onChangeText={instructions => set({ ...f, instructions })} />
-    <T w={500} size={14}>{t('المزود', 'Provider')}</T><Chips value={f.provider} onChange={provider => set({ ...f, provider, model: '' })} items={[{ v: '', label: t('تلقائي: الأنسب للمهمة', 'Auto: best for the task') }, ...providers.map(p => ({ v: p.id, label: p.name }))]} />
-    {providers.length > 1 ? <T size={13} dim>{t('لو حصته خلصت أو وقع، الوكيل بيكمل بباقي المزودين لوحده.', 'If its quota ends or it is down, the agent carries on with your other providers.')}</T> : null}
-    {f.provider ? <Field ltr label={t('نموذج محدد (اختياري)', 'Specific model (optional)')} autoCapitalize="none" value={f.model} onChangeText={model => set({ ...f, model })} /> : null}
+    <T w={500} size={14}>{t('الخدمة اللي بيشتغل بيها', 'The service it uses')}</T><Chips value={f.provider} onChange={provider => set({ ...f, provider, model: '' })} items={[{ v: '', label: t('تلقائي: الأنسب للمهمة', 'Auto: best for the task') }, ...providers.map(p => ({ v: p.id, label: p.name }))]} />
+    {providers.length > 1 ? <T size={13} dim>{t('لو وقفت، بيكمل بالباقي لوحده.', 'If it stops, the others take over by themselves.')}</T> : null}
+    {f.provider ? <Field ltr label={t('اسم محدد في الخدمة (اختياري)', 'Exact name in the service (optional)')} autoCapitalize="none" value={f.model} onChangeText={model => set({ ...f, model })} /> : null}
     {error ? <Note bad text={error} /> : null}
     {id ? <Button kind="bad" busy={busy === 'del'} title={t('حذف الوكيل', 'Delete agent')} onPress={() => act('del', () => api('DELETE', `/agents/${id}`))} /> : null}
   </Screen>

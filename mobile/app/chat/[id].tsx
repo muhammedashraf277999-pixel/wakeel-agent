@@ -83,7 +83,7 @@ export default function Chat() {
             : <Press accessibilityRole="button" accessibilityLabel={t('ابعت الرسالة', 'Send message')} accessibilityState={{ disabled: !can }} disabled={!can} onPress={send} style={{ width: 46, height: 46, marginStart: 8, borderRadius: 23, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', opacity: can ? 1 : 0.45 }}><Icon name="arrow-up" size={24} color={c.onAccent} /></Press>}
         </Row>
       </View>
-      {ultra ? <T size={12} dim style={{ textAlign: 'center' }}>{t('باحث ومدقق وكاتب ومراجع على أقوى موديلات عندك. بياخد وقت واستهلاك أكتر.', 'A researcher, a checker, a writer and a reviewer on your strongest models. Takes more time and quota.')}</T> : null}
+      {ultra ? <T size={12} dim style={{ textAlign: 'center' }}>{t('شغل أدق ومتراجع قبل ما يوصلك، وبياخد وقت أطول.', 'More careful work, reviewed before you get it. It takes longer.')}</T> : null}
     </View>}>
     {q.isLoading ? <Skeleton rows={3} /> : q.error ? <Note bad text={q.error.message} /> : !list.length ? <View style={{ gap: 12, paddingTop: 32 }}>
       <View style={{ alignItems: 'center' }}><Glyph icon="sparkles" size={64} tone="main" /></View><T size={26} w={700} style={{ textAlign: 'center' }}>{t('نتكلم في إيه؟', 'What shall we talk about?')}</T><T dim style={{ textAlign: 'center', marginBottom: 8 }}>{t('اسأل أو اطلب، وكمّل على اللي قلناه.', 'Ask or request, and build on what we said.')}</T>

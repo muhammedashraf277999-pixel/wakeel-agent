@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Linking } from 'react-native'
 import { Choose } from '../components/free'
-import { Button, Card, Field, Note, Screen, Skeleton, T } from '../components/ui'
+import { Button, Card, Field, Note, Screen, Skeleton, T, useSecret } from '../components/ui'
 import { api, useApi } from '../lib/api'
 import { startChat } from '../lib/ask'
 import { t } from '../lib/i18n'
@@ -11,18 +11,19 @@ import { copyText } from '../lib/transfer'
 /** Notion and Google Drive, each linked by the person's own hand with something they can cancel at any time. */
 export default function Services() {
   const client = useQueryClient(), q = useApi<{ notion: string | null; drive: boolean }>('/services'), d = q.data, [token, setToken] = useState(''), [url, setUrl] = useState(''), [ask, setAsk] = useState({ notion: '', drive: '' }), [code, setCode] = useState(''), [file, setFile] = useState<string[]>([]), [busy, setBusy] = useState(''), [error, setError] = useState(''), [said, setSaid] = useState('')
+  useSecret(!!code)
   const act = (k: string, fn: () => Promise<unknown>) => async () => { setBusy(k); setError(''); setSaid(''); try { await fn(); await client.invalidateQueries({ queryKey: ['/services'] }) } catch (e) { setError((e as Error).message) } setBusy('') }
   const find = (k: 'notion' | 'drive', name: string) => <><Field label={t(`عايز إيه من ${name}؟`, `What do you need from ${name}?`)} placeholder={k === 'notion' ? t('لخص صفحة خطة التسويق', 'Sum up the marketing plan page') : t('هات ملف الميزانية وقول أكبر 3 بنود', 'Find the budget file and name its three largest items')} value={ask[k]} onChangeText={v => setAsk({ ...ask, [k]: v })} maxLength={1000} />
     <Button icon="arrow-up" busy={busy === `${k}ask`} disabled={!!busy || ask[k].trim().length < 3} title={t('اطلب', 'Ask')} onPress={act(`${k}ask`, () => startChat(`${ask[k].trim()}\n\n${t(`(من ${name})`, `(from ${name})`)}`, ask[k].trim()))} /></>
   const off = (k: 'notion' | 'drive') => <Button kind="bad" busy={busy === k} disabled={!!busy} title={t('فك الربط', 'Unlink')} onPress={act(k, () => api('DELETE', `/services/${k}`))} />
-  return <Screen back title={t('Notion وGoogle Drive', 'Notion and Google Drive')}>
+  return <Screen copy back title={t('Notion وGoogle Drive', 'Notion and Google Drive')}>
     {error || q.error ? <Note bad text={error || q.error!.message} /> : said ? <Note text={said} /> : null}
     {!d ? q.error ? null : <Skeleton rows={2} /> : <>
       <T w={700}>Notion</T>
       <Card style={{ gap: 12 }}>{d.notion ? <><T>{t('مربوط:', 'Linked:')} {d.notion}</T><T dim size={14}>{t('بيشوف الصفحات اللي شاركتها معاه بس، وبيسألك قبل ما يضيف أي حاجة.', 'It sees only the pages you shared with it, and asks before it adds anything.')}</T>{find('notion', 'Notion')}{off('notion')}</>
-        : <><T dim>{t('1. افتح صفحة الربط واعمل Integration جديد من نوع Internal.\n2. من Capabilities سيب القراءة والإضافة.\n3. انسخ المفتاح (بيبدأ بـ ntn_) وحطه هنا.\n4. في Notion افتح الصفحة اللي عايزه يشوفها، ومن النقط التلاتة اختار Connections وضيف الربط ده.', '1. Open the page below and make a new internal integration.\n2. Under Capabilities keep reading and inserting content.\n3. Copy its secret (it starts with ntn_) and paste it here.\n4. In Notion open a page it may see, and add this integration from the three dots, Connections.')}</T>
-          <Button kind="soft" icon="open-outline" title={t('افتح صفحة الربط', 'Open the integrations page')} onPress={() => { Linking.openURL('https://www.notion.so/profile/integrations') }} />
-          <Field ltr secureTextEntry autoCapitalize="none" label={t('مفتاح Notion', 'Notion secret')} placeholder="ntn_..." value={token} onChangeText={setToken} maxLength={200} />
+        : <><T dim>{t('1. افتح صفحة الربط، ودوس New connection واكتب اسم، واختار API token، وبعدها Create connection. لازم تكون صاحب مساحة العمل.\n2. من Configuration سيب القراءة والإضافة، وانسخ API token وحطه هنا.\n3. من Content access دوس Edit access واختار الصفحات اللي عايزه يشوفها.', '1. Open the page below, press New connection, give it a name, choose API token, then Create connection. You must own the workspace.\n2. Under Configuration keep reading and inserting content, then copy the API token and paste it here.\n3. Under Content access press Edit access and choose the pages it may see.')}</T>
+          <Button kind="soft" icon="open-outline" title={t('افتح صفحة الربط', 'Open the connections page')} onPress={() => { Linking.openURL('https://app.notion.com/developers/connections') }} />
+          <Field ltr secureTextEntry autoCapitalize="none" label={t('مفتاح Notion', 'Notion token')} value={token} onChangeText={setToken} maxLength={200} />
           <Button busy={busy === 'notion'} disabled={!!busy || !token.trim()} title={t('اربط Notion', 'Link Notion')} onPress={act('notion', async () => { await api('POST', '/services/notion', { token }); setToken('') })} /></>}</Card>
       <T w={700}>Google Drive</T>
       <Card style={{ gap: 12 }}>{d.drive ? <><T>{t('مربوط بحسابك.', 'Linked to your account.')}</T><T dim size={14}>{t('بيدور ويقرا ويحفظ ملفات جديدة بس. ما يقدرش يمسح ولا يعدل ولا يشارك.', 'It finds, reads and saves new files only. It cannot delete, change or share.')}</T>{find('drive', 'Google Drive')}

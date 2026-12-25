@@ -33,6 +33,6 @@ export default function Weekly() {
       <More title={w.day === null ? t('التقرير مش بيوصلك لوحده', 'The report is off') : t(`بيوصلك كل ${dayName(w.day)} الساعة ${w.time}`, `Comes every ${dayName(w.day)} at ${w.time}`)}>
         <Chips value={w.day ?? -1} onChange={v => { if (!busy) void set(v < 0 ? null : v, hour || w.time) }} items={[...[6, 0, 1, 2, 3, 4, 5].map(v => ({ v, label: dayName(v) })), { v: -1, label: t('وقّفه', 'Off') }]} />
         {w.day === null ? null : <Row style={{ alignItems: 'flex-end' }}><View style={{ flex: 1 }}><TimeField label={t('الساعة', 'Time')} value={hour || w.time} onChange={setHour} /></View><Button kind="soft" busy={busy} disabled={busy || !hour} title={t('احفظ', 'Save')} onPress={() => set(w.day, hour)} /></Row>}</More>
-      <T size={13} dim>{t(`استخدمت ${w.used.calls} طلب من مفاتيحك. الأرقام محسوبة على جهازك من غير نموذج.`, `You used ${w.used.calls} requests of your keys. The numbers are counted on your device, with no model.`)}</T></>}
+      <T size={13} dim>{t('الأرقام دي محسوبة على جهازك.', 'These numbers are worked out on your device.')}</T></>}
   </Screen>
 }

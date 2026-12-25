@@ -7,7 +7,7 @@ import type { RunCtx, Tool } from './tools'
 // The person's own Notion and Google Drive. Notion by a token they make there; Drive by a small script that runs in their own Google account, since Google gives a phone app no free way to read a whole Drive.
 export type Links = { notion: string | null; drive: Drive | null }
 export type Drive = { url: string; secret: string }
-export const NOTION_KEY = /^(ntn_|secret_)[A-Za-z0-9]{30,200}$/, DRIVE_URL = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]{20,200}\/exec$/
+export const NOTION_KEY = /^[\w-]{20,300}$/ /* Notion promises no format, and its own answer says whether it is right */, DRIVE_URL = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]{20,200}\/exec$/
 type Row = Record<string, any>
 const S = (description: string) => ({ type: 'string', description })
 const str = (a: Row, k: string, max = 300) => { const v = a[k]; if (typeof v !== 'string' || !v.trim()) throw new Error(`المعامل ${k} مطلوب`); return v.trim().slice(0, max) }

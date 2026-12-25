@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { calculate } from '../../mobile/engine/calc'
 import { cronError, nextRun } from '../../mobile/engine/cron'
 import { detectMime } from '../../mobile/engine/files'
-import { createEngine, faults } from '../../mobile/engine/index'
+import { createEngine, faults, paced } from '../../mobile/engine/index'
 import { bytes, LockedError, NetworkError, StoppedByUser, text, type Phone } from '../../mobile/engine/platform'
 import { chat as ask, listModels, tidyAddress } from '../../mobile/engine/net'
 import { KEPT } from '../../mobile/engine/db'
@@ -443,7 +443,7 @@ await refused(api('POST', '/providers/models', { id: pid, baseUrl: 'https://evil
   assert.deepEqual(await api('POST', '/providers/models', { baseUrl: 'llm2.test', apiKey: 'sk-fake' }), { baseUrl: 'https://llm2.test/v1', models: ['mini-8b', 'big-70b', 'x-coder'] })
   assert.equal((await other({ baseUrl: 'https://https://llm2.test', model: '' }))[0], 'https://llm2.test/v1')
   assert.deepEqual(await api('POST', '/providers/models', { baseUrl: 'https://bare.test/v1', apiKey: 'sk-fake' }), { baseUrl: 'https://bare.test/v1', models: ['bare-70b'] })
-  await assert.rejects(api('POST', '/providers', { id: id(), name: 'Other', baseUrl: 'https://nolist.test/v1', apiKey: 'sk-fake', model: '' }), /خانة "النموذج"/)
+  await assert.rejects(api('POST', '/providers', { id: id(), name: 'Other', baseUrl: 'https://nolist.test/v1', apiKey: 'sk-fake', model: '' }), /خانة "الاسم في الموقع"/)
   assert.deepEqual(await other({ baseUrl: 'https://nolist.test', model: ' \u200fmy-model ', auto: false }), ['https://nolist.test/v1', 'my-model', 0])
   await refused(api('POST', '/providers', { id: id(), name: 'Other', baseUrl: 'https://nolist.test/v1', apiKey: 'sk-fake', model: 'broken', auto: false }), 502)
   assert.deepEqual(await other({ baseUrl: 'https://nolist.test/v1', model: 'broken', auto: false, untested: true }), ['https://nolist.test/v1', 'broken', 0]); ok('any other provider: its address is tidied and completed, its models are found, and a typed model is enough')
@@ -609,6 +609,8 @@ const q10 = id(); await api('POST', '/tasks', { id: q10, prompt: `do:${JSON.stri
   assert.equal((await run('عايز تقرير tinywork', 'done')).steps.length, 0)
   { const f = id(), v = id(); await api('POST', `/chats/${id()}`, { id: f, text: 'عايز تقرير bigwork من استمارة' }); await wait(f, 'done'); await api('POST', `/chats/${id()}`, { id: v, text: 'عايز تقرير bigwork بكلامي', typed: true }); await wait(v, 'waiting_approval') }
   await api('POST', '/manner', { plan: false, second: true }); assert.match((await run('عايز تقرير bigwork', 'done')).runs[0].result, /^BIG false/); const m = await api('GET', '/manner'); assert.deepEqual([m.plan, m.second], [false, true]); assert.ok(m.tasks.some((x: any) => x.id === w.id && Object.keys(x.used).length)); await refused(api('POST', '/manner', { plan: true, second: true, x: 1 }), 400); await api('POST', '/manner', { plan: true, second: true })
+  assert.equal(m.speed, 'auto'); await api('POST', '/speed', { speed: 'deep' }); assert.equal((await api('GET', '/manner')).speed, 'deep'); await refused(api('POST', '/speed', { speed: 'x' }), 400); await api('POST', '/speed', { speed: 'auto' })
+  assert.deepEqual([paced('deep', 'quick'), paced('chat', 'deep'), paced('fast', 'deep'), paced('code', 'quick'), paced('see', 'deep'), paced('deep', null)], ['fast', 'deep', 'deep', 'code', 'see', 'deep'])
   ok('a big task asks and agrees on a plan first, and each run counts what it used')
   const i = id(); await api('POST', '/providers', { id: i, name: 'Two', baseUrl: base, apiKey: 'sk-fake', model: 'other' }); seconds.length = 0
   assert.equal((await run('قرار weightywork', 'done')).runs[0].result, 'BOTH agree on 5'); assert.equal(seconds.length, 1); assert.ok(!seconds[0].includes('FIRST')); assert.equal((await run('weightywork عادي', 'done')).runs[0].result, 'FIRST says 4'); await api('DELETE', `/providers/${i}`); ok('what matters is answered by a second model that does not see the first, and compared')
@@ -1079,7 +1081,7 @@ await api('POST', '/logout'); await refused(api('POST', '/login', { id: b.id, pa
       for (const [kind, m] of [['chat', 'x-lite'], ['fast', 'x-lite'], ['deep', 'x-large'], ['code', 'x-large']]) { await go([a], kind, r); assert.equal(asked.at(-1), `a/${m}`) }
       reply = u => u.includes('a.test') ? [500, 'down'] : [200, 'ok']; const f = await go([a, b], 'deep', r); assert.deepEqual(f.moved, { from: 'A', to: 'B', why: 'down' })
       reply = () => [200, 'ok']; r = createRouter(fake, 1); const capped = { ...a, cap_tokens: 1000 }; assert.equal((await go([capped, b], 'deep', r)).moved, undefined); await go([capped, b], 'deep', r); assert.deepEqual((await go([capped, b], 'deep', r)).moved, { from: 'A', to: 'B', why: 'cap' }); assert.equal(r.status(capped).over, true)
-      await assert.rejects(go([capped], 'deep', r), (e: any) => e.capped && /للحد اليومي/.test(e.message)); clock += DAY; await go([capped], 'deep', r); assert.deepEqual([r.status(capped).calls, r.status(capped).tokens], [1, 600])
+      await assert.rejects(go([capped], 'deep', r), (e: any) => e.capped && /متوقف مؤقتاً/.test(e.message)); clock += DAY; await go([capped], 'deep', r); assert.deepEqual([r.status(capped).calls, r.status(capped).tokens], [1, 600])
       // Google counts from midnight in California: spent at 20:00 UTC, back after 08:00 UTC, not at midnight here.
       const g = src('G', 'https://generativelanguage.googleapis.com/v1beta/openai', { model: 'gemini-3-flash', models: ['gemini-3-flash'], auto: false }), o = src('O', 'https://openrouter.ai/api/v1', { model: 'a:free', models: ['a:free', 'b:free'] }); r = createRouter(fake, 1); clock = Date.UTC(2026, 0, 5, 20, 0)
       reply = () => [429, 'Quota exceeded: GenerateRequestsPerDayPerProjectPerModel']; await assert.rejects(go([g], 'fast', r)); assert.ok(r.status(g).daily && Math.abs(r.status(g).resting! - Date.UTC(2026, 0, 6, 8, 1)) < 60_000)
@@ -1311,9 +1313,9 @@ assert.ok(!readdirSync(dir).some(f => f.includes(b.id))); assert.deepEqual((awai
   assert.equal((await go('GET', '/ear')).ready, true); assert.equal((await go('POST', '/transcribe', { name: 'v.webm', data: new Uint8Array(9) })).text, 'عايز ميعاد بكرة'); await go('POST', '/ear/first', { first: true }); assert.equal((await go('GET', '/ear')).first, true); await assert.rejects(go('POST', '/transcribe', { name: 'v.webm', data: new Uint8Array(9), lang: 'fr-FR' })); assert.equal(heard, 1)
   const key = id(); await go('POST', '/providers', { id: key, name: 'K46', baseUrl: 'https://k46.test/v1', apiKey: 'k', model: 'gemini-3-flash-vl' }); await go('POST', `/keys/${key}/cap`, { cap: 1 }); await refused(go('POST', `/keys/${key}/cap`, { cap: 0 }), 400)
   assert.match((await go('POST', '/interpret', { text: 'أهلا', from: 'ar-EG', to: 'en-US' })).text, /شاي/); const sys = calls.filter(c => c.url.includes('/chat/completions')).at(-1)!.body.messages[0].content; assert.match(sys, /in English/); await refused(go('POST', '/interpret', { text: 'x', from: 'ar-EG', to: 'xx' }), 400)
-  await until('limit', () => has('مفتاح وصل للحد')); await sleep(200); assert.equal(has('مفتاح وصل للحد'), 1); assert.equal((await go('GET', '/keys'))[0].cap, 1); assert.equal((await go('GET', '/keys'))[0].over, true); await go('POST', `/keys/${key}/cap`, { cap: null })
+  await sleep(1200); assert.equal(has('مفتاح وصل للحد'), 0); assert.equal((await go('GET', '/keys'))[0].cap, 1); assert.equal((await go('GET', '/keys'))[0].over, true); await go('POST', `/keys/${key}/cap`, { cap: null })
   const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array(40).fill(0)]), page = await go('POST', '/scan/page', { data: jpg, mono: true }); assert.equal(page.data.length, 200); await refused(go('POST', '/scan/page', { data: bytes('<html>'), mono: true }), 400)
-  const sheet = await go('POST', '/scan/excel', { id: id(), name: 'جدول', pages: [jpg], model: true }); assert.deepEqual(sheet.rows, [['الصنف', 'السعر'], ['شاي', '50']]); assert.equal(sheet.name, 'جدول.xlsx'); ok('speech without a key, a limit told once, live translation, and a photographed table in Excel')
+  const sheet = await go('POST', '/scan/excel', { id: id(), name: 'جدول', pages: [jpg], model: true }); assert.deepEqual(sheet.rows, [['الصنف', 'السعر'], ['شاي', '50']]); assert.equal(sheet.name, 'جدول.xlsx'); ok('speech without a key, a limit kept without a word, live translation, and a photographed table in Excel')
   { // A download that is cut goes on from its last piece.
     const got: string[] = []; let fail = true, keys: string[] = []; const parts = [{ name: 'a', url: 'https://x.test/a', hash: 'h', about: 5_000_000 }]
     const ear = createEar({ runPage: async (_h: string, s: string) => { if (s.includes('getAllKeys')) return JSON.stringify(keys); const k = s.match(/s\.put\(d,"(a:\d)"\)/)?.[1]; if (k) { keys.push(k); return 'ok' } keys = ['a']; return 'ok' }, slice: async (_u: string, from: number, size: number) => { got.push(String(from)); if (from && fail) { fail = false; throw new NetworkError('cut') } return { data: new Uint8Array(Math.min(size, 5_000_000 - from)), total: 5_000_000 } } } as any, parts as any)

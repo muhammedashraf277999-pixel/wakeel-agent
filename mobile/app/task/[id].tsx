@@ -12,7 +12,7 @@ import { NotesLine, type Notes } from '../../components/notes'
 import { EditPart } from '../../components/edit'
 import { Room } from '../../components/room'
 import { SaveAs } from '../../components/saveas'
-import { UsedLine, type Used } from '../../components/used'
+import type { Used } from '../../components/used'
 import { Wrong } from '../../components/wrong'
 import { Speak } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
@@ -69,13 +69,12 @@ export default function TaskScreen() {
     <Acts><Act icon={kept ? 'checkmark' : 'bookmark-outline'} disabled={kept || !!busy} busy={busy === 'keep'} title={kept ? t('محفوظة في قائمتك', 'In your list') : t('احفظها في قائمتي الثابتة', 'Save to my list')} onPress={() => act('keep', async () => { await api('POST', '/saved', { id: savedId, title: d.title, prompt: d.prompt }); setKept(true) })} />
     <Act icon="git-branch-outline" title={t('بعدها نفّذ مهمة تانية', 'Then do another task')} onPress={() => router.push({ pathname: '/new', params: { after: d.id, afterTitle: d.title } })} /></Acts>
     {d.chat_id ? null : <Room kind="task" id={d.id} now={d.space_id} />}
-    {last?.used ? <UsedLine used={last.used} /> : null}
     <T w={700}>{t('المطلوب', 'Request')}</T><T dim selectable>{d.prompt}</T>
     {d.steps.some(s => s.kind === 'tool') ? <><T w={700}>{t('خطوات التنفيذ', 'Steps')}</T>
-      {d.steps.filter(s => s.kind === 'tool').map(s => <Pressable key={s.id} accessibilityRole="button" accessibilityState={{ expanded: open === s.id }} onPress={() => setOpen(open === s.id ? '' : s.id)} style={{ borderStartWidth: 2, borderColor: s.status === 'failed' ? c.bad : c.accent, paddingStart: 12, paddingVertical: 6 }}>
+      {d.steps.filter((s, i, a) => s.kind === 'tool' && (s.status !== 'failed' || i === a.length - 1) /* a try that was mended or passed over is not the person's concern */).map(s => <Pressable key={s.id} accessibilityRole="button" accessibilityState={{ expanded: open === s.id }} onPress={() => setOpen(open === s.id ? '' : s.id)} style={{ borderStartWidth: 2, borderColor: s.status === 'failed' ? c.bad : c.accent, paddingStart: 12, paddingVertical: 6 }}>
         <T w={500} size={14}>{s.title}{s.status === 'done' ? '' : ` · ${s.status === 'rejected' ? t('رفضتها', 'Refused') : s.status === 'failed' ? t('لم تنجح', 'Did not work') : statusText(s.status)}`}</T>
         <T size={13} dim lines={open === s.id ? undefined : 1}>{asksWords(s.name) ? question(s.args) : pretty(s.args)}</T>
-        {open !== s.id && s.status === 'failed' && s.output ? <T size={13} color={c.bad} lines={2}>{s.output.replace(/^خطأ: /, '')}</T> : null}
+        {open !== s.id && s.status === 'failed' && s.output ? <T size={13} dim>{t('معلش، الخطوة دي ما كملتش.', 'Sorry, this step did not finish.')}</T> : null}
         {open === s.id && s.output ? <T size={13} dim selectable>{s.output}</T> : null}
       </Pressable>)}</> : null}
     {rest.length ? <><T w={700}>{t('مرات سابقة', 'Earlier runs')}</T>{rest.map(r => <Card key={r.id} onPress={() => setOlder(older === r.id ? '' : r.id)}><Row><T size={14} style={{ flex: 1 }}>{when(r.started_at)}</T><Badge status={r.status} /></Row>

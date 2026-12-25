@@ -15,7 +15,7 @@ export async function cloudflareImage(p: Platform, c: Cloudflare, prompt: string
   const j = (() => { try { return JSON.parse(text(r.body)) as { result?: { image?: string }; errors?: { code?: number; message?: string }[] } } catch { return {} } })()
   if (r.status === 401 || r.status === 403) throw new Error('Cloudflare رفض المفتاح. اتأكد من رقم الحساب، وإن المفتاح له صلاحية Workers AI.')
   if (r.status === 404 || (r.status === 400 && /account|route/i.test(j.errors?.[0]?.message ?? ''))) throw new Error('رقم حساب Cloudflare مش صحيح. انسخه من صفحة Workers AI.')
-  if (r.status === 429 || /neurons|allocation/i.test(j.errors?.[0]?.message ?? '')) throw new Error('حصة الصور المجانية في Cloudflare خلصت النهارده. بترجع 2 أو 3 الفجر بتوقيت مصر.')
+  if (r.status === 429 || /neurons|allocation/i.test(j.errors?.[0]?.message ?? '')) throw new Error('الصور المجانية في Cloudflare خلصت النهارده. بترجع 2 أو 3 الفجر بتوقيت مصر.')
   if (r.status !== 200 || !j.result?.image) throw new Error(`Cloudflare معملش الصورة: ${(j.errors?.[0]?.message ?? `خطأ ${r.status}`).slice(0, 200)}`)
   return Uint8Array.from(atob(j.result.image), x => x.charCodeAt(0))
 }
