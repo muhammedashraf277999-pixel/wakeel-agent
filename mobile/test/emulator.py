@@ -68,6 +68,7 @@ def nodes():
 def fail(why):
     shot('fail'); print(adb('logcat', '-d', '-t', '400', 'ReactNativeJS:V', 'wakeel:V', 'AndroidRuntime:E', '*:E')[-9000:]); print([n[:3] for n in nodes()]); sys.exit(why)
 def find(label, edit=False, wait=40, scroll=False):
+    if scroll: wait = max(wait, 90) # each look at a long page takes seconds
     end = time.time() + wait; low = 0
     while time.time() < end:
         for t, _, _, *b in nodes():
