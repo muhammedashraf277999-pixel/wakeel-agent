@@ -25,7 +25,7 @@ export interface Platform {
   /** Has the device wake this program at that time, null for never. Absent where the program never sleeps. */ wakeAt?(at: number | null): void
   /** Loads `html` in a hidden page with no network and no files, and gives the text that the promise in `script` ends with. */
   runPage?(html: string, script: string, /** How long it may take. */ seconds?: number, /** The page keeps what it stores for the next time. On a phone it always does. */ keep?: boolean): Promise<string>
-  /** Part of a large public file. `total` is the size of the whole. */
+  /** Part of a large public file, or all of it when the server does not cut. `total` is the size of the whole. */
   slice?(url: string, from: number, size: number): Promise<{ data: Uint8Array; total: number }>
   /** Says it in the device's own voice into a WAV recording. Null when no voice for its language is installed. */
   sayFile?(text: string, man: boolean): Promise<Uint8Array | null>

@@ -1,5 +1,5 @@
 import { parse, type HTMLElement } from 'node-html-parser'
-import { dateOf, freshNote, hitDate, newFirst, pageDates, stamp, stamped } from './fresh'
+import { dateOf, dayOr, freshNote, hitDate, newFirst, pageDates, stamp, stamped } from './fresh'
 import { native } from './gemini'
 import { decode } from './mail'
 import { getJson, type Provider } from './net'
@@ -86,7 +86,7 @@ const bingAt = 'https://www.bing.com/search?q=', duckAt = 'https://html.duckduck
 /** The search sites' own filter for the last twelve months. */
 const lastYear = () => { const d = Math.floor(Date.now() / 86_400_000); return `&filters=ex1%3a%22ez5_${d - 365}_${d}%22` }
 async function tavilyHits(p: Platform, key: string, query: string, most: number, past: boolean): Promise<Hit[]> {
-  const ask = async (more: object) => ((await getJson(p, 'https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ query, max_results: most, include_published_date: true, ...more }) })).results as { title: string; url: string; content: string; published_date?: string | null }[]).map(i => ({ title: i.title, url: i.url, note: i.content, at: Date.parse(i.published_date ?? '') || undefined }))
+  const ask = async (more: object) => ((await getJson(p, 'https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ query, max_results: most, include_published_date: true, ...more }) })).results as { title: string; url: string; content: string; published_date?: string | null }[]).map(i => ({ title: i.title, url: i.url, note: i.content, at: dayOr(i.published_date ?? '', Date.now()) || undefined }))
   const now = past ? [] : await ask({ time_range: 'year' }).catch(() => [] as Hit[])
   return dated(now.length > 2 ? now : [...now, ...await ask({})])
 }

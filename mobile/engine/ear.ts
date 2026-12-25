@@ -68,13 +68,16 @@ export function createEar(p: Platform, parts: EarPart[] = EAR, pause = 2000) {
     const kept = await names(), size = new Map(parts.map(x => [x.name, x.about])), sum = () => [...size.values()].reduce((a, b) => a + b, 0); let done = 0
     for (const x of parts) {
       if (kept.includes(x.name)) { done += x.about; continue }
-      let total = Infinity, n = 0
+      let total = Infinity, n = 0, whole: Uint8Array | null = null
       for (; n * PIECE < total; n++) {
         if (stop) return
         going = { done, total: sum() }
         // A piece that is here already was kept before the connection was lost. The first one is asked for again, since it tells the size.
         if (n && kept.includes(`${x.name}:${n}`)) { done += Math.min(PIECE, total - n * PIECE); continue }
-        const r = await steady(() => p.slice!(x.url, n * PIECE, PIECE))
+        const r: { data: Uint8Array; total: number } = whole ? { data: whole, total } : await steady(() => p.slice!(x.url, n * PIECE, PIECE))
+        if (n && r.total !== total) throw new ApiError(502, 'الملف اللي وصل مش هو الأصلي، فاترفض')
+        // Some servers take no notice of the piece that was asked for and send the whole file every time.
+        if (r.data.length > PIECE && r.data.length === r.total) { const all: Uint8Array = whole = r.data; r.data = all.subarray(n * PIECE, (n + 1) * PIECE) }
         if (!r.data.length || r.total > x.about * 1.2 + 1000) throw new ApiError(502, 'الملف اللي وصل مش هو الأصلي، فاترفض')
         total = r.total; size.set(x.name, total); await steady(() => run(put(`${x.name}:${n}`, r.data))); done += r.data.length
       }

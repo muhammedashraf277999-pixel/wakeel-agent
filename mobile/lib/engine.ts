@@ -61,7 +61,7 @@ export const engine = createEngine({
   slice: (url, from, size) => new Promise((ok, no) => {
     const x = new XMLHttpRequest(); x.open('GET', url); x.responseType = 'arraybuffer'; x.timeout = 120_000; x.setRequestHeader('Range', `bytes=${from}-${from + size - 1}`)
     x.onerror = x.ontimeout = () => no(new NetworkError('لا يوجد اتصال'))
-    x.onload = () => { const total = Number(x.getResponseHeader('content-range')?.match(/\/(\d+)$/)?.[1]); if (x.status === 206 && total) ok({ data: new Uint8Array(x.response as ArrayBuffer), total }); else if (x.status === 200 && !from) { const data = new Uint8Array(x.response as ArrayBuffer); ok({ data, total: data.length }) } else no(new ApiError(502, `التحميل ما كملش (${x.status}). جرب تاني`)) }
+    x.onload = () => { const total = Number(x.getResponseHeader('content-range')?.match(/\/(\d+)$/)?.[1]); if (x.status === 206 && total) ok({ data: new Uint8Array(x.response as ArrayBuffer), total }); else if (x.status === 200) { const data = new Uint8Array(x.response as ArrayBuffer); ok({ data, total: data.length }) } else no(new ApiError(502, `التحميل ما كملش (${x.status}). جرب تاني`)) }
     x.send()
   }),
   runPage: (h, s, sec) => net(Native.runPage(h, s, sec ?? 12)), sayFile: (s, man) => net(Native.sayFile(s, man)), pdf: h => net(Native.pdf(h)), health: Native.health, online: async () => !(await Native.health()).includes('الاتصال: مفيش'), folder, glance: Native.widget,

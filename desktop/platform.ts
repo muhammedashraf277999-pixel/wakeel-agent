@@ -149,8 +149,8 @@ export function nodePlatform(dir: string, vault: Vault, notify: Platform['notify
   return {
     fetch, notify, tls, lan, health, online: async () => Object.values(networkInterfaces()).some(l => l?.some(i => !i.internal && !i.address.startsWith('fe80') && !i.address.startsWith('169.254'))), memory: totalmem(), ...(sayFile ? { sayFile } : {}), mediaMax: 200_000_000,
     async slice(url, from, size) {
-      const r = await fetch(url, { timeout: 120_000, max: size + 1000, headers: { range: `bytes=${from}-${from + size - 1}` } }), whole = r.headers['content-range']?.match(/\/(\d+)$/)?.[1]
-      if (r.status !== 206 && !(r.status === 200 && !from) || r.status === 206 && !whole) throw new ApiError(502, `التحميل ما كملش (${r.status}). جرب تاني`)
+      const r = await fetch(url, { timeout: 120_000, max: 120_000_000, headers: { range: `bytes=${from}-${from + size - 1}` } }), whole = r.headers['content-range']?.match(/\/(\d+)$/)?.[1]
+      if (r.status !== 206 && r.status !== 200 || r.status === 206 && !whole) throw new ApiError(502, `التحميل ما كملش (${r.status}). جرب تاني`)
       return { data: r.body, total: whole ? +whole : r.body.length }
     },
     async openDb(name, key) {

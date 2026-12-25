@@ -24,9 +24,11 @@ export function hitDate(h: { title: string; url: string; note: string; at?: numb
   return year && year < new Date(now).getFullYear() ? Math.min(at || Infinity, new Date(year, 11, 31).getTime()) : at
 }
 /** What a page says of itself: the day it was published and the day it was last changed. */
+/** A day without an hour is that day here, not midnight in London, which is still the day before further west. */
+export const dayOr = (v: string, now: number) => { const d = v.trim(); return /^\d{4}-\d\d-\d\d$/.test(d) ? Math.min(Date.parse(`${d}T12:00`), now) : Date.parse(d) }
 export function pageDates(html: string, now = Date.now()) {
-  const said = (r: RegExp) => { const t = Date.parse(html.match(r)?.[1] ?? ''); return t > 0 && t < now + 2 * DAY ? t : 0 }, doc = parse(html, { blockTextElements: { script: false, style: false } })
-  const meta = (...l: string[]) => { for (const n of l) for (const k of ['property', 'name', 'itemprop']) { const e = doc.querySelector(`[${k}="${n}"]`), v = e?.getAttribute('content') ?? e?.getAttribute('datetime'), t = v ? Date.parse(v) || dateOf(v, now) : 0; if (t && t < now + 2 * DAY) return t } return 0 }
+  const said = (r: RegExp) => { const t = dayOr(html.match(r)?.[1] ?? '', now); return t > 0 && t < now + 2 * DAY ? t : 0 }, doc = parse(html, { blockTextElements: { script: false, style: false } })
+  const meta = (...l: string[]) => { for (const n of l) for (const k of ['property', 'name', 'itemprop']) { const e = doc.querySelector(`[${k}="${n}"]`), v = e?.getAttribute('content') ?? e?.getAttribute('datetime'), t = v ? dayOr(v, now) || dateOf(v, now) : 0; if (t && t < now + 2 * DAY) return t } return 0 }
   const made = said(/"datePublished"\s*:\s*"([^"]+)"/) || meta('article:published_time', 'datePublished', 'date', 'pubdate', 'publishdate', 'dc.date', 'DC.date.issued', 'citation_publication_date')
   const changed = said(/"dateModified"\s*:\s*"([^"]+)"/) || meta('article:modified_time', 'dateModified', 'og:updated_time', 'last-modified')
   const v = !made && !changed ? (doc.querySelector('article time[datetime]') ?? doc.querySelector('main time[datetime]'))?.getAttribute('datetime') ?? '' : '', shown = v ? dateOf(v, now) : 0
