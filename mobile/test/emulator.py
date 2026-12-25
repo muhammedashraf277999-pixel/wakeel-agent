@@ -77,7 +77,7 @@ def find(label, edit=False, wait=40, scroll=False):
                 if not at and (label in (t, desc) if exact else not edit and label in t) and (not edit or 'EditText' in cls):
                     x1, y1, x2, y2 = map(int, b); at = (x1 + x2) // 2, (y1 + y2) // 2
         # The bar at the bottom may lie over it: a tap there would miss. At the end of the page it stays where it is.
-        if at and (not scroll or at[1] < 1950 or low == 3): return at
+        if at and (not scroll or at[1] < 2080 or low == 2): return at
         low += bool(at)
         if scroll or time.time() > end - wait * 2 / 3: adb('shell', 'input', 'swipe', '540', '1500', '540', '900', '300')
         time.sleep(1)
