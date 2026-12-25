@@ -42,7 +42,12 @@ export async function watchVideo(x: { p: Platform; db: Db; providers: Provider[]
     const meta = { ...(o.film ? { fps: 0.2 } : {}), ...(o.from ? { start_offset: `${Math.round(o.from * 60)}s` } : {}), ...(o.to ? { end_offset: `${Math.round(o.to * 60)}s` } : {}) }
     const more = `${o.sheet ? '\nThe picture holds frames of this same recording, each with its time.' : ''}${o.from || o.to ? `\nThis is the part from ${minutes(o.from ?? 0)}${o.to ? ` to ${minutes(o.to)}` : ''}. Give every time counted from the start of the whole video.` : ''}${o.part ? ` If the video ends before this part, answer only ${PAST}.` : ''}`
     const body = { contents: [{ parts: [{ file_data: file, ...(Object.keys(meta).length ? { video_metadata: meta } : {}) }, ...(o.sheet ? [{ inline_data: { mime_type: 'image/jpeg', data: b64(o.sheet) } }] : []), { text: ask(want) + more }] }], generationConfig: { mediaResolution: 'MEDIA_RESOLUTION_LOW' } }
-    return (await native(x.p, all, body, 600_000)).text
+    try { return (await native(x.p, all, body, 600_000)).text } catch (e) {
+      // A model that takes no frame rate still watches at its own.
+      if (!o.film || (e as { code?: number }).code !== 400 || long(e)) throw e
+      const { fps, ...cut } = meta as { fps?: number }; (body.contents[0].parts[0] as { video_metadata?: object }).video_metadata = Object.keys(cut).length ? cut : undefined
+      return (await native(x.p, all, body, 600_000)).text
+    }
   }
   const rest = () => new Promise(r => setTimeout(r, pause)), why = (e: unknown) => e as { code?: number; why?: string }
   const long = (e: unknown) => { const { code, why: w = '' } = why(e); return (code === 400 || code === 429) && /token/i.test(w) && !/per ?day/i.test(w) }
