@@ -1,3 +1,5 @@
+/** Notion by its name, and by the ways it is mistyped. */
+export const NOTION = /نو[شسص]ن|[لتي]وشن|نوتش[يو]?ن|نوش[يو]ن|notion/i
 /** Tools that go with a request only when its words call for them, so each step sends less. `more_tools` opens the rest. */
 const GROUPS: [RegExp, string[]][] = [
   [/موعد|مواعيد|يومي كان|عملت [إا]يه|متأخر|متاخر|مراجعة اليوم|wrap.?up|overdue|ميعاد|فكرني|ذكرني|تذكير|تنبيه|تقويم|جدول|كل يوم|يومي|[اأ]سبوع|شهري|بكرة|بكره|النهارده|الساعة|رتب|خطة|تابع|متابعة|remind|calendar|schedule|appointment|every|daily|weekly|tomorrow|today|plan|follow/i, ['add_event', 'list_events', 'finish_event', 'change_event', 'plan_day', 'review_day', 'schedule_task', 'read_calendar', 'add_to_calendar', 'daily_follow', 'make_flow']],
@@ -18,7 +20,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/عميل|عملاء|زبون|زباين|فاتور|فواتير|عرض سعر|عروض أسعار|مستحق|متأخر|تحصيل|دفع|client|customer|invoice|quote|owe|paid/i, ['clients']],
   [/بوست|منشور|محتوى|سوشيال|نشر|انشر|تقويم|post|content|social|publish/i, ['post_calendar']],
   [/تي?ل[يي]?ج?ي?رام|telegram/i, ['send_to_telegram', 'list_files']],
-  [/نوشن|notion/i, ['notion_task', 'notion_edit', 'notion_search', 'notion_read', 'notion_add']],
+  [NOTION, ['notion_task', 'notion_edit', 'notion_search', 'notion_read', 'notion_add']],
   [/درايف|drive|جوجل دوك|google doc|google sheet/i, ['drive_search', 'drive_read', 'drive_save']],
   [/وكيل|وكلاء|فريق|agent|team/i, ['ask_team']],
   [/احفظ|[اإ]نسى|انسي|امسح|قائمتي|مهمة ثابتة|save|forget/i, ['save_task', 'forget']],

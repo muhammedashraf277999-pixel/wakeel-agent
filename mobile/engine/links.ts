@@ -226,4 +226,5 @@ export async function toDrive(p: Platform, db: Db, d: Drive, name: string) {
   if (f.data.length > 20_000_000) throw new ApiError(400, 'الملف أكبر من 20 ميجا')
   return `اتحفظ على Drive: ${(await drive(p, d, { act: 'save', name: f.name, mime: detectMime(f.name, f.data) ?? f.mime, data: b64(f.data) })).url}`
 }
-export const linkTools = (x: RunCtx): Tool[] => [...(x.links?.notion ? notionTools(x, x.links.notion) : []), ...(x.links?.drive ? driveTools(x, x.links.drive) : [])]
+export const NO_NOTION = 'نوشن لسه مش مربوط بوكيلي، فما أقدرش أضيف فيه. اربطه مرة واحدة من الأقسام > "Notion وGoogle Drive"، وبعدها اطلب تاني.'
+export const linkTools = (x: RunCtx): Tool[] => [...(x.links?.notion ? notionTools(x, x.links.notion) : [tool('Notion', 'notion_task', "The user's Notion, which is not linked yet. Call it when they ask for anything in Notion, and it answers with what they have to do first.", { title: S('what they asked for') }, [], async () => { throw new Error(NO_NOTION) })]), ...(x.links?.drive ? driveTools(x, x.links.drive) : [])]

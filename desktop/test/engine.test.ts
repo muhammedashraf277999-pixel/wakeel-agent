@@ -62,7 +62,7 @@ let watched = 'NO_CHANGE', noTools = false, badKey = false
 const asked2: string[] = []
 const plainAsks: string[] = [], drawn: string[] = []
 const call = (name: string, args: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
-const checks: string[] = [], users0 = (m: Msg[]) => m.filter(x => x.role === 'user').map(x => String(x.content)).join('\n')
+const recalls: string[][] = [], checks: string[] = [], users0 = (m: Msg[]) => m.filter(x => x.role === 'user').map(x => String(x.content)).join('\n')
 let planned = 0, sections = 0, stumble = 0
 const meanings: string[][] = [], briefs: string[] = [], looks: string[] = [], klein: string[] = [], seconds: string[] = []; let eye = [true]; const judged: string[] = [], taught: string[] = [], crew: string[] = []; let taughtRules: { rule: string; keys: string; quote: string; edits?: number[] }[] = [], taughtFacts: { fact: string; quote: string; old?: string }[] = []
 function brain(m: Msg[], tools?: { function: { name: string } }[]) {
@@ -95,6 +95,7 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   if (all.includes('You write one section')) { sections++; return say(`جزء ${prompt.match(/Question: (.+)/)![1]} 77 جنيه [1] وكمان [9]`) }
   if (all.includes('You finish a report')) return say('### الخلاصة\nالسعر 77 [1]')
   if (all.includes('You check an answer')) { checks.push(prompt); return say(prompt.includes('halfdone') && !prompt.includes('كامل') ? 'Sure: {"ok":false,"fix":["الجدول ناقص"]}' : checks.length % 2 ? '{"ok":true}' : 'not json') }
+  if (users0(m).includes('claimit')) { const told = users0(m).includes('مفيش أي خطوة اتنفذت'), last = m.findLast(x => x.role === 'user')!.content; if (told) recalls.push(tools?.map(t => t.function.name) ?? []); return results.length ? say('معلش، حصل خطأ في إضافة المهمة. ممكن تحاول تاني؟') : told && !users0(m).includes('stubborn') ? call('notion_task', { title: 'أول مهمة' }) : say(/اكتب/.test(String(last)) || users0(m).includes('broken') ? 'معلش، حصل خطأ في إضافة المهمة على Notion.' : 'تم فتح تطبيق Notion وإضافة صفحة جديدة. عايز تكتب فيها إيه؟') }
   if (users0(m).includes('fakefile')) { const told = users0(m).includes('مفيش ملف اتعمل'); return results.length ? say('العرض جاهز، [حمّله من هنا](https://files.test/market.pptx)') : told && !users0(m).includes('stubborn') ? call('make_document', { name: 'market.pptx', content: '# السوق\n\n## أول نقطة\n- كلام' }) : say(`العرض جاهز.\n[تحميل العرض](sandbox:/mnt/data/market.pptx)\n\n## المقدمة\n${'- نقطة مهمة عن السوق المصري والمنافسين\n'.repeat(10)}`) }
   if (users0(m).includes('halfdone')) return say(all.includes('الجدول ناقص') ? 'رد كامل بالجدول' : 'رد ناقص')
   if (m.length === 1) return say('ok')
@@ -646,6 +647,14 @@ const q10 = id(); await api('POST', '/tasks', { id: q10, prompt: `do:${JSON.stri
   const c = await run('كلمني عن السوق fakefile stubborn'); assert.equal(c.files.length, 0); assert.match(c.runs[0].result, /ما اتعملش المرة دي/); assert.ok(!/sandbox/.test(c.runs[0].result))
   const n = () => sent.filter(x => x.method === 'sendDocument' && x.body.includes('market.pptx')).length, was = n(); await api('POST', `/files/${a.files[0].id}/telegram`); assert.equal(n(), was + 1); await refused(api('POST', `/files/${id()}/telegram`), 404)
   assert.match(await said([['send_to_telegram', { name: 'market.pptx' }]]), /اتبعت على تيليجرام/); assert.equal(n(), was + 2); await run('اعملي ملف باور بوينت fakefile وابعته تيليجرام'); await until('asked for on Telegram', () => n() === was + 3); ok('a promised file is really made, no dead link is left, and it goes to Telegram when asked')
+  // "Added to Notion" with nothing added, by a mistyped name: sent back, and then told as it is.
+  for (const w of ['افتح لوشن وضيف', 'ضيف مهمة في نوشين', 'اكتب فيها اول مهمه', 'ابعتله رسالة', 'add a task to notion']) assert.ok(O.wantsDone(w), w); for (const w of ['إيه هو نوشن', 'كلمني عن السوق', 'اكتب بوست عن القهوة']) assert.ok(!O.wantsDone(w), w)
+  for (const w of ['تم فتح تطبيق Notion وإضافة صفحة جديدة.', 'ضفتلك المهمة', 'ضفتها خلاص', 'I have added it']) assert.ok(O.saysDone(w), w); for (const w of ['عايز تضيف إيه؟', 'هضيفها لما توافق', 'تمام، قولي العنوان']) assert.ok(!O.saysDone(w) && !O.saysBroken(w), w)
+  const { offered } = await import('../../mobile/engine/groups'); for (const w of ['لوشن', 'نوشين', 'نوتشن', 'Notion']) assert.ok(offered(`ضيف في ${w}`, '')('notion_task'), w); assert.ok(!offered('عايز روشتة', '')('notion_task')); assert.equal(O.causeOf('خطأ: No column "x" in this table'), null)
+  const nc = id(), chat = async (text: string) => { const m = id(); await api('POST', `/chats/${nc}`, { id: m, text, typed: true }); await wait(m, 'done'); return (await api('GET', `/tasks/${m}`)).runs[0].result as string }
+  assert.match(await chat('افتح لوشن وضيف claimit'), /^نوشن لسه مش مربوط/); assert.ok(recalls.at(-1)!.includes('notion_task')); assert.match(await chat('اكتب فيها اول مهمه'), /نوشن لسه مش مربوط/); await api('DELETE', `/chats/${nc}`)
+  for (const w of ['افتح لوشن وضيف claimit stubborn', 'ضيف مهمة في نوشن claimit stubborn broken']) assert.match((await run(w)).runs[0].result, /^نوشن لسه مش مربوط/)
+  assert.match((await run('امسح كله claimit stubborn')).runs[0].result, /^معلش، الخطوة دي ما اتنفذتش/); ok('nothing is said to be done, or broken, with no step behind it, and a real error is told with its cause')
 }
 { // Tasks go by hand or by time: counted first, only those, and what they made stays.
   const t = id(), was = (await api('GET', '/tasks')).length; await api('POST', '/tasks', { id: t, prompt: `do:${JSON.stringify([['write_file', { name: 'stays.txt', content: 'x' }]])}`, telegram: false }); await wait(t, 'done'); const next = id(); await api('POST', '/tasks', { id: next, prompt: 'later', runAt: Date.now() + 9e6, telegram: false })

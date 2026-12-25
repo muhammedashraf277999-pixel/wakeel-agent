@@ -39,14 +39,14 @@ import { courseOf, hintOf, markQuiz, teacher, quizOf, reviewOf } from './course'
 import { cloudflareImage } from './image'
 import { FREE, orderOf } from './offline'
 import { addPace, estimate, middle, newWork, tick, usualOf, type Paces, type Work } from './progress'
-import { offered } from './groups'
+import { NOTION, offered } from './groups'
 import { draftGadget, filled, gadget, runGadget, saveGadget, values } from './gadget'
 import { plainWords } from './picture'
 import { cleanScript, getPack, hasPack, PACK_SIZE, readPicture, tableFrom, tableIn, numberOf } from './ocr'
 import { createEar } from './ear'
-import { claimsFile, dropDead, fileAsked, hasDeadLink, OWED } from './owed'
+import { causeOf, claimsFile, dropDead, fileAsked, hasDeadLink, OWED, saysBroken, saysDone, UNDONE, wantsDone } from './owed'
 import { readPress, TIME_PRESS, timeForm, timeText } from './when'
-import { drive as askDrive, driveScript, DRIVE_URL, NOTION_KEY, notionName, notionRows, notionTables, notionTrash, toDrive, type Links } from './links'
+import { drive as askDrive, driveScript, DRIVE_URL, NO_NOTION, NOTION_KEY, notionName, notionRows, notionTables, notionTrash, toDrive, type Links } from './links'
 import { answerQuote, billOf, bills, busyWeek, duePosts, lateBills, paper, pay, PLACES, saveBill, savePost, unpay, week, weekText } from './business'
 import { mergePdf } from './pdf'
 import { makerOf } from './meaning'
@@ -75,7 +75,7 @@ const CLIP = 'attached'
 const GAVE_UP = /(?<!\p{L})(مش (شغال|هعرف|هقدر|قادر|عارف)|م[اه]? ?[اأ]?قدرتش|ما ?عرفتش|مقدرش|ما ?[اأ]قدرش|لا أستطيع|لا يمكنني|لم أتمكن|لم أستطع)(?!\p{L})|\b(can ?not|can't|unable to|could ?n.t)\b/iu
 const gaveUp = (s: string) => s.length < 400 && GAVE_UP.test(s)
 const MORE = 'more_tools', TALK = new Set(['web_search', 'read_web', 'read_page', 'watch_video', 'remember', MORE])
-const WORK = /اعمل|ارسم|صمم|اكتب|ملف|فايل|ابعت|فكرني|ذكرني|احفظ|جدول|لخص|ترجم|حلل|رتب|فيديو|صور|موعد|مواعيد|ميعاد|[اإ]يميل|https?:|\b(pdf|word|excel|file|email|mail|remind|schedule|draw|send|make|create|write|build|translate|analy[sz]e|plan|summar\w*|video|picture|image|photo)\b/i
+const WORK = /اعمل|(?<!\p{L})(?:ضيف|[اأ]ضف|افتح|سجل|امسح|احذف|عدل|شيل|احجز|[اأ]نشئ)|ارسم|صمم|اكتب|ملف|فايل|ابعت|فكرني|ذكرني|احفظ|جدول|لخص|ترجم|حلل|رتب|فيديو|صور|موعد|مواعيد|ميعاد|[اإ]يميل|https?:|\b(pdf|word|excel|file|email|mail|remind|schedule|draw|send|make|create|write|build|translate|analy[sz]e|plan|summar\w*|video|picture|image|photo|notion|add|open|delete)\b/iu
 /** Asks for something real, though none of the words above is in it. */
 const SORRY = 'معلش، ماقدرتش أكمل الرد ده. جرّب تاني.'
 /** What a site said about a key is for the screen of the keys. Anyone else is told only that no answer can be had now. */
@@ -506,9 +506,9 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       got.chain ? `المهمة اللي قبلها "${got.chain.title}" خلصت بالنتيجة دي، ابني عليها:\n<tool_output>\n${String(got.chain.result).slice(0, 12_000)}\n</tool_output>${got.chain.files ? `\nملفات عملتها وتقدر تقراها بـ read_file: ${got.chain.files}` : ''}` : '',
     ].filter(Boolean).join('\n\n')
     // Small talk goes with a short prompt and a few tools, so it is answered at once. The model opens the rest itself when there is real work.
-    const lesson = !!got.course && LESSON.test(t.prompt), small = !!t.chat_id && !ultra && (lesson || (kind === 'fast' && !redo && t.prompt.length <= 160 && !WORK.test(mended) && !WANTS.test(mended))), hand = (n: string) => TALK.has(n) || (n === 'make_document' && steps.some(st => st.kind === 'model' && st.output?.includes(OWED))) || ((!!got.course || teach) && n === 'make_quiz') || (teach && n === 'note_learner'), talking = () => small && !steps.some(st => st.kind === 'tool' && nameOf(st) === MORE)
+    const recalled = () => steps.some(st => st.kind === 'model' && st.output?.includes(UNDONE)), lesson = !!got.course && LESSON.test(t.prompt), small = !!t.chat_id && !ultra && (lesson || (kind === 'fast' && !redo && t.prompt.length <= 160 && !WORK.test(mended) && !WANTS.test(mended))), hand = (n: string) => TALK.has(n) || (n === 'make_document' && steps.some(st => st.kind === 'model' && st.output?.includes(OWED))) || ((!!got.course || teach) && n === 'make_quiz') || (teach && n === 'note_learner'), talking = () => small && !recalled() && !steps.some(st => st.kind === 'tool' && nameOf(st) === MORE)
     // Real work gets the tools that its words point to, and the same way to the others.
-    const near2 = offered([mended, got.role, agent.instructions === OLD || agent.instructions === START ? '' : agent.instructions, ...(t.prompt.length < 300 ? got.past.slice(-4).map(m => String(m.content).slice(0, 600)) : []), got.course || teach ? 'course' : '', got.chain ? 'file' : ''].join(' '), crafts.map(s => s.how).join(' ')), opened = () => steps.some(st => st.kind === 'tool' && nameOf(st) === MORE), open = (n: string) => opened() ? n !== MORE : n === MORE || near2(n) || steps.some(st => st.kind === 'tool' && nameOf(st) === n)
+    const near2 = offered([mended, got.role, agent.instructions === OLD || agent.instructions === START ? '' : agent.instructions, ...(t.prompt.length < 300 ? got.past.slice(-4).map(m => String(m.content).slice(0, 600)) : []), got.course || teach ? 'course' : '', got.chain ? 'file' : ''].join(' '), crafts.map(s => s.how).join(' ')), opened = () => recalled() || steps.some(st => st.kind === 'tool' && nameOf(st) === MORE), open = (n: string) => opened() ? n !== MORE : n === MORE || near2(n) || steps.some(st => st.kind === 'tool' && nameOf(st) === n)
     tools.set(MORE, { title: 'تجهيز الأدوات', run: async () => 'كل الأدوات مفتوحة دلوقتي. نفّذ المطلوب بيها.', def: { type: 'function', function: { name: MORE, description: `Opens all your other tools. Call it first when the request needs any of them: ${[...tools.values()].filter(z => !(small ? hand : near2)(z.def.function.name)).map(z => z.title).join('، ')}`, parameters: { type: 'object', properties: {} } } } })
     const brief = [`أنت "${agent.name}"، مساعد صاحبك الشخصي، وبتكلمه دلوقتي في شات. الوقت الآن: ${nowText()}.`,
       'رد على طول بلهجته وبجمل طبيعية قصيرة، من غير مقدمات ولا عبارات جاهزة، وكمّل على اللي اتقال. لو كلمة مكتوبة غلط افهمها من السياق، والأسماء والأرقام ما تغيرهاش. لا تخترع معلومات. لو سألك هل أنت إنسان قل الحقيقة.',
@@ -519,7 +519,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     const near = got.past.slice(-8).map((m, i, a) => (i < a.length - 2 ? { ...m, content: cut(String(m.content), 800) } : m))
     // A question about something that changes needs a search. Its answer is not shown while none was made, and it goes back once.
     const live = timely(mended) && !t.digest, looked = (...ok: string[]) => steps.some(st => st.seq >= run.since && st.kind === 'tool' && ![MORE, PLAN].includes(nameOf(st)) && (!ok.length || ok.includes(st.status))), asksBack = (s: string) => s.length < 400 && /[؟?]/.test(s)
-    const show = t.chat_id ? (s: string) => { if (x.live) x.saying.set(taskId, s) } : undefined
+    const show = t.chat_id ? (s: string) => { if (x.live && !(act && saysDone(s) && !ran())) x.saying.set(taskId, s) } : undefined
     if (got.chain) ctx.seen.push(String(got.chain.result))
 
     /** What this run took, for the next estimate. A run that waited for a yes, a key or a connection says nothing. */
@@ -541,6 +541,15 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     }
     const filesMade = () => db.all<{ id: string; name: string }>('select id, name from file where run_id = ?', run.id), given = () => [...steps.filter(st => st.kind === 'tool').map(st => st.output ?? ''), ...got.read.map(o => o.output), t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))].join('\n')
     const asking = t.digest || t.watch || t.film ? null : fileAsked(t.prompt), worked = () => steps.some(st => st.kind === 'tool' && st.status === 'done' && !tools.get(nameOf(st))?.web && ![MORE, PLAN, 'ask_user'].includes(nameOf(st)))
+    /** Something was to be done and no step did it, yet the reply says it was, or tells of an error that never happened. */
+    const inNotion = NOTION.test([mended, ...got.past.slice(-2).map(m => String(m.content).slice(0, 600))].join(' ')), act = !t.digest && !t.watch && !t.film && wantsDone(mended), ran = () => steps.some(st => st.kind === 'tool' && ![MORE, PLAN].includes(nameOf(st)) && !tools.get(nameOf(st))?.web), hollow = (out: string) => act && !got.read.length && (saysDone(out) ? !worked() : !ran() && saysBroken(out))
+    /** What the model wrote, put right when it still claims what no step did. An error is told with its cause, whatever the model made of it. */
+    const honest = (out: string) => {
+      const last = steps.filter(st => st.kind === 'tool' && nameOf(st) !== MORE).at(-1), cause = last?.status === 'failed' ? causeOf(last.output ?? '') : null, told = !!cause && out.includes(cause.slice(0, 40))
+      if (split() || told) return out
+      if (hollow(out) && (inNotion || out.length < 250)) return cause ?? (inNotion && !got.links.notion ? NO_NOTION : 'معلش، الخطوة دي ما اتنفذتش. قولي بالتفصيل عايز تضيف أو تغيّر إيه وفين، وأنا أعملها.')
+      return !cause || !saysBroken(out) ? out : out.length < 250 ? cause : `${out}\n\nالسبب: ${cause}`
+    }
     /** The reply stands on a file that is not there: sent back once, and what is still missing is made from the reply itself. */
     const owes = async (out: string) => !steps.some(st => st.seq >= run.since && st.kind === 'model' && st.output?.includes(OWED)) && (hasDeadLink(out, given()) || (!asksBack(out) && (!!asking || (!worked() && claimsFile(out) && !got.read.length)))) && !(await filesMade()).length
     const delivered = async (out: string) => {
@@ -734,6 +743,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
             return load(q)
           })
           if (!last && !t.digest && kind !== 'code' && await owes(out)) { steps = await back(`${OWED}، فمتقولش إنه جاهز وماتكتبش لينك. اعمله دلوقتي بـ make_document (أو write_file لو ملف نص) بمحتوى كامل، وبعدها اكتب رد قصير من غير لينك. لو صاحبك ما طلبش ملف أصلاً، اكتب ردك من غير ما تذكر ملف.`); continue }
+          if (!last && hollow(out) && !recalled()) { steps = await back(`${UNDONE}. متقولش إن حاجة اتعملت أو إن حصل خطأ. لو الطلب واضح نفّذه دلوقتي بالأداة المناسبة. لو ناقصه حاجة، اسأل عنها في سطر واحد من غير ما تقول إنك عملت حاجة. ولو المطلوب تعديل كلام في الشات نفسه، اكتب الكلام كامل بعد التعديل.${inNotion ? ' هو يقصد Notion (نوشن).' : ''}`); continue }
           if (live && !last && !draft() && !looked() && !asksBack(out)) { steps = await back(SEARCH); continue }
           // The team's reviewer is another model where there is one. It answers by itself and also checks this answer against what was found.
           if (ultra && !last && !draft()) {
@@ -742,7 +752,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
             const [two, look] = await Promise.all([pool.length ? ask(pool, SECOND, `${cut(t.prompt, 6000)}\n\n<tool_output>\n${found}\n</tool_output>`) : null, ask(pool.length ? pool : got.providers, CHECK, `<request>\n${cut(t.prompt, 6000)}\n</request>\n<tools_used>${steps.filter(z => z.kind === 'tool').map(z => `${nameOf(z)}: ${z.status}`).join(', ').slice(0, 1500)}</tools_used>\n<found>\n${found}\n</found>\n<answer>\n${cut(out, 14_000)}\n</answer>`)])
             const said = String(two?.message.content ?? '').trim(), off = [...faults(String(look?.message.content ?? '')), ...invented(out)], notes = [two && said ? compare(r.model, two.model, said) : '', off.length ? `${FIX}\n${off.map(z => `- ${z}`).join('\n')}` : ''].filter(Boolean)
             if (notes.length) { steps = await back(notes.join('\n\n')); continue }
-            return await finish('done', out)
+            return await finish('done', honest(out))
           }
           // What matters most is answered by another model too, from the same findings, and the two are compared.
           if (got.manner.second && !teach && !light && !last && !draft() && !t.digest && !t.watch && isWeighty(mended)) {
@@ -761,7 +771,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
             }
           }
           if ((light || teach) && !last && !draft()) { const off = invented(out); if (off.length) { steps = await back(`${FIX}\n${off.map(z => `- ${z}`).join('\n')}`); continue } }
-          return await finish('done', out)
+          return await finish('done', honest(out))
         }
         for (const c of calls) await mended1(router, got.providers, tools.get(c.function.name), c)
         const asks: (string | false)[] = []
