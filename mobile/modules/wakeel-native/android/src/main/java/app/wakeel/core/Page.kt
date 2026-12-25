@@ -23,18 +23,23 @@ import java.util.concurrent.atomic.AtomicReference
 /** A hidden page with no network and no files. It runs code the agent wrote, and prints PDF pages. */
 object Page {
   private val main = Handler(Looper.getMainLooper())
-  private fun <T> ui(seconds: Long = 20, fn: ((Result<T>) -> Unit) -> Unit): T {
+  private fun <T> ui(seconds: Long = 20, alive: () -> Unit = {}, fn: ((Result<T>) -> Unit) -> Unit): T {
     val done = CountDownLatch(1); val out = AtomicReference<Result<T>>()
     main.post { try { fn { if (out.compareAndSet(null, it)) done.countDown() } } catch (e: Throwable) { if (out.compareAndSet(null, Result.failure(e))) done.countDown() } }
-    if (!done.await(seconds, TimeUnit.SECONDS)) throw ControlError("ERR_PAGE", "أخد وقت طويل")
+    val end = System.nanoTime() + seconds * 1_000_000_000L
+    while (!done.await(500, TimeUnit.MILLISECONDS)) { alive(); if (System.nanoTime() > end) throw ControlError("ERR_PAGE", "أخد وقت طويل") }
     return out.get().getOrThrow()
   }
+  // Android may throw away a page that nothing holds while it is still opening, and then it never answers. Used on the main thread only.
+  private val held = HashSet<WebView>()
+  private fun drop(w: WebView) { main.post { if (held.remove(w)) w.destroy() } }
   @SuppressLint("SetJavaScriptEnabled")
   private fun <T> page(c: Context, html: String, width: Int, use: (WebView, () -> Unit) -> T): T {
-    var gone = false
-    val w = ui<WebView> { ok ->
+    @Volatile var gone = false
+    fun open(): WebView { val made = AtomicReference<WebView>(); try { return ui<WebView>(30) { ok ->
       WebView.enableSlowWholeDocumentDraw()
       WebView(c.applicationContext).apply {
+        made.set(this); held.add(this)
         settings.apply { javaScriptEnabled = true; blockNetworkLoads = true; allowFileAccess = false; allowContentAccess = false; useWideViewPort = false; textZoom = 100 }
         setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         webViewClient = object : WebViewClient() {
@@ -45,18 +50,22 @@ object Page {
         if (width > 0) { measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY)); layout(0, 0, width, 100) }
         loadDataWithBaseURL("https://page.invalid/", html, "text/html", "utf-8", null)
       }
-    }
-    try { return use(w) { if (gone) throw ControlError("ERR_PAGE", "استهلك ذاكرة كبيرة واتوقف") } } finally { main.post { w.destroy() } }
+    } } catch (e: Throwable) { made.get()?.let { drop(it) }; throw e } }
+    // Nothing has run in it yet, so a page that did not open is safely opened again.
+    val w = try { open() } catch (e: ControlError) { gone = false; open() }
+    try { return use(w) { if (gone) throw ControlError("ERR_PAGE", "استهلك ذاكرة كبيرة واتوقف") } } finally { drop(w) }
   }
-  private fun eval(w: WebView, js: String): Any? = ui<Any?> { ok -> w.evaluateJavascript(js) { ok(Result.success(JSONTokener(it ?: "null").nextValue())) } }
+  private fun eval(w: WebView, js: String, seconds: Long = 20, alive: () -> Unit = {}): Any? = ui<Any?>(seconds, alive) { ok -> w.evaluateJavascript(js) { ok(Result.success(JSONTokener(it ?: "null").nextValue())) } }
 
   fun run(c: Context, html: String, script: String, seconds: Int = 12): String = page(c, html, 0) { w, alive ->
-    eval(w, "window.__r=null;(async()=>($script))().then(r=>{window.__r=String(r)},e=>{window.__r='error: '+e});0")
     val end = System.nanoTime() + seconds.coerceIn(1, 1800) * 1_000_000_000L
+    // A slow phone may be busy with one step for long, so an answer may take all the time that is left.
+    fun left() = maxOf(1L, (end - System.nanoTime()) / 1_000_000_000L)
+    eval(w, "window.__r=null;(async()=>($script))().then(r=>{window.__r=String(r)},e=>{window.__r='error: '+e});0", left(), alive)
     var out: String? = null
     while (out == null) {
       if (System.nanoTime() > end) throw ControlError("ERR_PAGE", "أخد وقت طويل")
-      Thread.sleep(80); alive(); out = eval(w, "window.__r") as? String
+      Thread.sleep(80); alive(); out = eval(w, "window.__r", left(), alive) as? String
     }
     out
   }

@@ -27,7 +27,7 @@ const J = JSON.stringify
 const have = page(`return JSON.stringify(await db('readonly',s=>s.getAllKeys()))`)
 const put = (key: string, data: Uint8Array) => page(`const d=raw(${J(b64(data))});await db('readwrite',s=>s.put(d,${J(key)}));return 'ok'`)
 const seal = (x: EarPart, n: number) => page(`const l=[];for(let i=0;i<${n};i++){const p=await db('readonly',s=>s.get(${J(x.name)}+':'+i));if(!p)return 'missing';l.push(p)}
-const all=new Uint8Array(await new Blob(l).arrayBuffer()),ok=await sum(all)===${J(x.hash)};await db('readwrite',s=>{if(ok)s.put(all,${J(x.name)});return s.delete(IDBKeyRange.bound(${J(`${x.name}:`)},${J(`${x.name};`)}))});return ok?'ok':'bad'`)
+const b=new Blob(l);l.length=0;const all=new Uint8Array(await b.arrayBuffer()),ok=await sum(all)===${J(x.hash)};await db('readwrite',s=>{if(ok)s.put(all,${J(x.name)});return s.delete(IDBKeyRange.bound(${J(`${x.name}:`)},${J(`${x.name};`)}))});return ok?'ok':'bad'`)
 
 // Features as NeMo makes them for this model: 80 log-mel bands, 25 ms window, 10 ms step, each band brought to mean 0 and deviation 1.
 const HEAR = `const {got,wav}=d;const SR=16000,N=512,W=400,H=160,M=80,win=new Float64Array(N);for(let i=0;i<W;i++)win[i+56]=.5-.5*Math.cos(2*Math.PI*i/(W-1));
@@ -54,11 +54,16 @@ return JSON.stringify({text:await ${aside(HEAR)}({got,wav})})`)
 
 export type Ear = ReturnType<typeof createEar>
 /** One for the whole app: the parts are the same for every account on the device. */
-export function createEar(p: Platform, parts: EarPart[] = EAR) {
-  const can = !!p.runPage && !!p.slice, run = (s: string, seconds = 60) => p.runPage!(SEALED, s, seconds, true)
+export function createEar(p: Platform, parts: EarPart[] = EAR, pause = 2000) {
+  const can = !!p.runPage && !!p.slice, run = async (s: string, seconds = 60) => {
+    const r = await p.runPage!(SEALED, s, seconds, true); if (!r.startsWith('error: ')) return r
+    throw new ApiError(500, /quota/i.test(r) ? 'المساحة الفاضية على الجهاز مش مكفية. فضّي حوالي 300 ميجا وجرّب تاني' : 'الجهاز معرفش يحفظ ملفات الصوت. اقفل التطبيق وافتحه وجرّب تاني')
+  }
   let going: { done: number; total: number } | null = null, error = '', ready: boolean | null = null, stop = false, turn: Promise<unknown> = Promise.resolve()
   const names = async () => JSON.parse(await run(have)) as string[]
   async function check() { if (ready === null) ready = can && await names().then(l => parts.every(x => l.includes(x.name)), () => false); return ready }
+  /** A short loss of connection, or a busy phone, does not end the download. */
+  async function steady<T>(fn: () => Promise<T>): Promise<T> { for (let n = 1; ; n++) try { return await fn() } catch (e) { if (n === 5 || stop) throw e; await new Promise(r => setTimeout(r, pause * n)) } }
   async function fetchAll() {
     const kept = await names(), size = new Map(parts.map(x => [x.name, x.about])), sum = () => [...size.values()].reduce((a, b) => a + b, 0); let done = 0
     for (const x of parts) {
@@ -69,9 +74,9 @@ export function createEar(p: Platform, parts: EarPart[] = EAR) {
         going = { done, total: sum() }
         // A piece that is here already was kept before the connection was lost. The first one is asked for again, since it tells the size.
         if (n && kept.includes(`${x.name}:${n}`)) { done += Math.min(PIECE, total - n * PIECE); continue }
-        const r = await p.slice!(x.url, n * PIECE, PIECE)
+        const r = await steady(() => p.slice!(x.url, n * PIECE, PIECE))
         if (!r.data.length || r.total > x.about * 1.2 + 1000) throw new ApiError(502, 'الملف اللي وصل مش هو الأصلي، فاترفض')
-        total = r.total; size.set(x.name, total); await run(put(`${x.name}:${n}`, r.data)); done += r.data.length
+        total = r.total; size.set(x.name, total); await steady(() => run(put(`${x.name}:${n}`, r.data))); done += r.data.length
       }
       if (await run(seal(x, n), 180) !== 'ok') throw new ApiError(502, 'الملف اللي وصل مش هو الأصلي، فاترفض. جرب تاني من شبكة تانية')
     }
