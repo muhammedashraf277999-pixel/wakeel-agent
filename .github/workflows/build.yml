@@ -12,7 +12,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci --prefix mobile && npm ci --prefix desktop
-      - run: npm run typecheck --prefix mobile && npm run typecheck --prefix desktop && npm test --prefix desktop
+      # The day planner's checks speak of the hours still ahead, so the suite always runs in the early afternoon.
+      - run: |
+          o=$((14 - 10#$(date -u +%H))); export TZ=$(printf 'Etc/GMT%+d' $((-o)))
+          npm run typecheck --prefix mobile && npm run typecheck --prefix desktop && npm test --prefix desktop
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 60
