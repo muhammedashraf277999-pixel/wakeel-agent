@@ -13,6 +13,7 @@ def written(req):
     top = str(req['messages'][0]['content']); say = lambda o: {'role': 'assistant', 'content': json.dumps(o)}
     if top.startswith('You write short videos'): return say(FILM)
     if top.startswith('You change one part'): return {'role': 'assistant', 'content': 'PARTNEW'}
+    if top.startswith('One person wrote a message'): return say({'tasks': [{'title': 'partone', 'text': 'partone'}, {'title': 'parttwo', 'text': 'parttwo'}] if 'splitme' in str(req['messages'][1]['content']) else []})
     if top.startswith('You cut a goal'): return say({'title': 'shopgoal', 'items': [{'title': 'study market', 'who': 'agent'}, {'title': 'write plan', 'who': 'agent'}]})
     if top.startswith('You check whether'): return say({'reached': True, 'report': 'PLANREADY'})
 def control(req):
@@ -175,6 +176,7 @@ tabs(); tap('المهام'); tap('وصّل المساعد الأول', wait=30)
 tap('FreeLLMAPI'); type_in('المفتاح', 'kkkk'); tap('جرّب الاتصال واحفظ', wait=30)
 find('خليه شغال والموبايل نايم'); shot('home'); print('ok  model on this phone connected')
 type_in('اكتب مهمة سريعة', 'firsttask'); tap('ابعت المهمة'); model_gets('firsttask', 30); tap('firsttask'); find('ANSWER firsttask'); shot('result'); print('ok  task runs')
+tabs(); tap('المهام'); type_in('اكتب مهمة سريعة', 'splitme%swrite%spartone%sand%ssend%sparttwo'); tap('ابعت المهمة'); model_gets('partone', 60); model_gets('parttwo', 60); tap('parttwo', scroll=True, wait=60); find('ANSWER parttwo'); shot('split'); print('ok  two things in one message become two tasks'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tabs(); tap('المهام')
 adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
 if not service(): fail('the background service is not running')
 adb('shell', 'dumpsys', 'deviceidle', 'whitelist', f'+{APP}'); adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS')
@@ -333,3 +335,8 @@ raw = b''.join(adb('exec-out', f'cat {p}', raw=True) for p in found)
 assert found and len(raw) > 1000 and not raw.startswith(b'SQLite format 3') and b'firsttask' not in raw and b'boottask' not in raw, found; print('ok  data on the phone is encrypted')
 launch(); tap('المهام'); find('boottask', wait=60); shot('end')
 adb('shell', 'am', 'force-stop', APP); time.sleep(2); adb(*SEND); find('أعمل إيه بده؟', wait=90); print('ok  sharing also opens the app when it is closed')
+# The speech files come down whole, even with the connection cut on the way, and understand a recording.
+adb('push', 'test/speech.m4a', '/sdcard/Download/speech.m4a'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/speech.m4a')
+adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8); tabs(); tap('الأقسام'); type_in('دوّر على أداة', 'offline'); tap('فهم الصوت من غير نت', scroll=True); tap('حمّل ('); time.sleep(15)
+for way in ('disable', 'enable'): adb('shell', 'svc', 'wifi', way); adb('shell', 'svc', 'data', way); time.sleep(8)
+find('جرّبه', wait=480); tap('افتح تسجيل من الجهاز'); tap('speech.m4a', wait=60); time.sleep(60); print([t for t, *_ in nodes() if t]); shot('heard'); print('ok  the speech files come down in one go')
