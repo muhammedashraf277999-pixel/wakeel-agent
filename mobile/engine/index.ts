@@ -430,7 +430,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     const seen = veil(db, got.shut), ctx: RunCtx = { p, db: seen, chatId: t.chat_id, shut: new Map(), tick: (label, done, total, o) => tick(w, label, done, total, o),
       ...(p.runPage && got.providers.length ? { film: async (a: Row) => {
         const o = wish.parse(Object.fromEntries(Object.entries({ ...a, about: String(a.about ?? '').slice(0, 4000) }).filter(([k]) => k in wish.shape))), id = uid(), f = await writeFilm(m => ctx.ask('deep', m), o, '', ctx.seen.join('\n').match(/https?:\/\/[^\s)>\]"]+/g)?.filter((u, i, l) => l.indexOf(u) === i && o.about.includes(u)) ?? [], uid, sharp, ...await brandFor(db))
-        const s = await studio(db, got.providers); if (!s.stock.pixabay && !s.stock.pexels) for (const z of f.scenes) if (z.kind === 'real') z.kind = s.images.cf ? 'photo' : 'drawn' // no key yet: the film still comes out
+        const s = await studio(db, got.providers); if (!s.stock.pixabay && !s.stock.pexels) for (const z of f.scenes) if (z.kind === 'real') z.kind = 'photo' // no key yet: pictures are easier to find than clips
         await saveFilm(db, id, f); return told(f, await makeFilm({ ...s, runId: run.id, tick: (label, done, total) => tick(w, label, done, total, {}) }, id, f, alive))
       } } : {}),
       ...(t.item ? {} : { goals: (a: Row) => goalTalk(seen, a) }),

@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Image, Pressable, View } from 'react-native'
 import { api, uuidv7 } from '../lib/api'
-import { angles, chosen, colors, cuts, feels, kinds, lights, moods, moves, paces, picture, places, poses, type Film, type Scene } from '../lib/film'
+import { angles, chosen, colors, cuts, feels, formHint, forms, kinds, lights, moods, moves, paces, picture, places, poses, type Film, type Scene } from '../lib/film'
 import { t } from '../lib/i18n'
 import { pickMedia } from '../lib/transfer'
 import { canFilm, manualStop, playBytes, record, stopListening } from '../lib/voice'
@@ -65,6 +65,10 @@ export function SceneCard({ film, id, s, n, own, image, looking, start, onLook, 
       {s.kind === 'mine' ? <>
         <Button kind="soft" icon="images" busy={busy === 'file'} disabled={!!busy} title={s.file ? t('غيّر الملف', 'Change the file') : t('اختار صورة أو فيديو', 'Choose a picture or a video')} onPress={act('file', async () => { const bad = await pickMedia(false, mine); if (bad.length) throw new Error(bad[0]) })} />
         {canFilm ? <Button kind="soft" icon="videocam" busy={busy === 'film'} disabled={!!busy} title={t('صوّر دلوقتي', 'Film it now')} onPress={act('film', async () => { const d = await record(true); await mine(d && { name: `clip-${uuidv7().slice(0, 8)}.mp4`, data: d }) })} /> : null}</> : null}
+      {s.kind === 'graphic' ? <>
+        {pick(t('شكل الجرافيك', 'Form'), s.form, forms(), form => set({ form }))}
+        <Field multiline label={t('اللي يظهر على الشاشة، كل عنصر في سطر', 'What is shown, one item on each line')} placeholder={formHint(s.form)} value={s.lines.join('\n')} onChangeText={v => set({ lines: v.split('\n').slice(0, 6).map(l => l.slice(0, 90)) })} maxLength={560} />
+        <T size={12} dim>{t(`الشكل: ${formHint(s.form).replace(/\n/g, '  /  ')}. العلامة | بتفصل العنوان عن التفاصيل. العنصر بيظهر لما الراوي يقوله.`, `Form: ${formHint(s.form).replace(/\n/g, '  /  ')}. The | sign splits a heading from its detail. An item appears as it is said.`)}</T></> : null}
       {s.kind === 'drawn' ? <>
         {pick(t('المكان', 'Place'), s.place, places(), place => set({ place }))}
         {pick(t('الشخص بيعمل إيه', 'What the person does'), who?.pose ?? 'talk', poses(), pose => person({ pose }))}
@@ -77,9 +81,9 @@ export function SceneCard({ film, id, s, n, own, image, looking, start, onLook, 
       </More>
       <More title={t('الإضاءة والكاميرا والانتقال', 'Light, camera and transition')}>
         {s.kind === 'drawn' ? pick(t('الإضاءة', 'Light'), s.light, lights(), light => set({ light })) : null}
-        {pick(t('الألوان', 'Colors'), s.color, colors(), color => set({ color }))}
+        {s.kind === 'graphic' ? null : pick(t('الألوان', 'Colors'), s.color, colors(), color => set({ color }))}
         {s.kind === 'drawn' ? pick(t('الكادر', 'Framing'), s.angle, angles(), angle => set({ angle })) : null}
-        {pick(t('حركة الكاميرا', 'Camera move'), s.move, moves(), move => set({ move }))}
+        {s.kind === 'graphic' ? null : pick(t('حركة الكاميرا', 'Camera move'), s.move, moves(), move => set({ move }))}
         {pick(t('الدخول على المشهد', 'How the scene comes in'), s.cut, cuts(), cut => set({ cut }))}
         <Field label={t('عنوان على الشاشة (اختياري)', 'Title on the screen (optional)')} value={s.title} onChangeText={title => set({ title })} maxLength={60} />
       </More>

@@ -12,7 +12,7 @@ import { Button, Card, Chips, Field, More, Note, Row, Screen, Skeleton, T } from
 import { Mic } from '../../components/voice'
 import { Watch } from '../../components/watch'
 import { api, uuidv7, useApi } from '../../lib/api'
-import { feels, hairs, half, musics, picture, seconds, shapes, spots, spread, subtitles, type Film, type Scene } from '../../lib/film'
+import { dress, faces, feels, hairs, looks, half, musics, picture, seconds, shapes, spots, spread, subtitles, type Film, type Scene } from '../../lib/film'
 import { t } from '../../lib/i18n'
 import { openFile, pickBytes, pickMedia } from '../../lib/transfer'
 import { playBytes } from '../../lib/voice'
@@ -37,7 +37,7 @@ export default function FilmScreen() {
   useEffect(() => () => { flush().catch(() => {}) }, [])
   const running = !!q.data?.task && BUSY.includes(q.data.task.status), task = useApi<{ status: string; work: Work | null; runs: { error: string | null }[] }>(q.data?.task ? `/tasks/${q.data.task.id}` : '/me', () => (running ? 1000 : false)).data
   const set = (n: number, p: Partial<Scene>) => change(o => ({ ...o, scenes: o.scenes.map((s, i) => (i === n ? { ...s, ...p } : s)) }))
-  const face = (s: Scene, o: Film) => JSON.stringify([s.kind, s.want, s.clip, s.file, s.from, s.place, s.light, s.color, s.angle, s.move, s.title, s.things, s.people, s.say, s.long, o.cast, o.shape, o.subs, o.spot, o.accent])
+  const face = (s: Scene, o: Film) => JSON.stringify([s.kind, s.want, s.clip, s.file, s.from, s.place, s.light, s.color, s.angle, s.move, s.title, s.things, s.form, s.lines, o.font, o.polish, s.people, s.say, s.long, o.cast, o.shape, o.subs, o.spot, o.accent])
   const look = async (s: Scene) => {
     const of = face(s, latest.current!); setLooking(s.id)
     try { await flush(); const r = await api<{ data: Uint8Array }>('POST', `/films/${id}/still`, { scene: s.id }); setSeen(o => ({ ...o, [s.id]: { of, uri: picture(r.data) } })) } finally { setLooking('') }
@@ -45,7 +45,7 @@ export default function FilmScreen() {
   // Drawn scenes and the person's own files cost nothing, so their pictures come by themselves, one after another. A file that does not open is told here, before the film is made.
   useEffect(() => {
     if (!f || looking || running) return
-    const s = f.scenes.find(x => (x.kind === 'drawn' || (x.kind === 'mine' && x.file)) && seen[x.id]?.of !== face(x, f) && !tried.current.has(x.id + face(x, f))); if (!s) return
+    const s = f.scenes.find(x => (x.kind === 'drawn' || x.kind === 'graphic' || (x.kind === 'mine' && x.file)) && seen[x.id]?.of !== face(x, f) && !tried.current.has(x.id + face(x, f))); if (!s) return
     const k = setTimeout(() => { tried.current.add(s.id + face(s, f)); look(s).then(() => setBroken(({ [s.id]: _, ...o }) => o), e => { if (s.kind === 'mine') setBroken(o => ({ ...o, [s.id]: (e as Error).message })) }) }, 900); return () => clearTimeout(k)
   }, [f, seen, looking, running])
   if (q.error) return <Screen back title={t('الفيديو', 'Video')}><Note bad text={(q.error as Error).message} /></Screen>
@@ -58,7 +58,7 @@ export default function FilmScreen() {
     const got: string[] = [], bad = await pickMedia(true, async d => { got.push((await api<{ id: string }>('POST', '/files', d)).id) })
     if (got.length) { last.current = 0; change(o => ({ ...o, scenes: spread(o, got, q.data?.own ?? [], uuidv7) })); setTold(t(`اتوزع ${got.length} من ملفاتك على المشاهد. غيّر ترتيبهم من الخط الزمني.`, `${got.length} of your files are on the scenes. Change their order on the timeline.`)) }
     if (bad.length) setError(t(`ملفات ما دخلتش: ${bad.join('، ')}`, `Files left out: ${bad.join(', ')}`))
-  }), lame = f.scenes.flatMap((s, i) => (broken[s.id] && s.kind === 'mine' ? [i + 1] : [])), empty = f.only ? f.scenes.filter(s => s.kind !== 'mine' || !s.file).length : 0
+  }), lame = f.scenes.flatMap((s, i) => (broken[s.id] && s.kind === 'mine' ? [i + 1] : [])), empty = f.only ? f.scenes.filter(s => s.kind !== 'graphic' && (s.kind !== 'mine' || !s.file)).length : 0
   const ask = act('ask', async () => { await flush(); const r = await api<{ film: Film; told: string }>('POST', `/films/${id}/change`, { want: want.trim() }); last.current = 0; change(() => r.film); setTold(r.told); setWant('') })
   const stop = act('stop', async () => { await api('PATCH', `/tasks/${q.data!.task!.id}`, { action: 'cancel' }); await q.refetch() })
   const file = q.data?.file, preview = !!file?.name.startsWith('معاينة'), failed = q.data?.task?.status === 'failed' ? task?.runs?.[0]?.error : null, real = f.scenes.some(s => s.kind === 'real' && !s.clip) && about && !about.stock.length, cast = (n: number, p: Partial<Film['cast'][number]>) => change(o => ({ ...o, cast: o.cast.map((c, i) => (i === n ? { ...c, ...p } : c)) }))
@@ -102,6 +102,9 @@ export default function FilmScreen() {
     <Button kind="soft" icon="headset" busy={busy === 'listen'} disabled={!!busy || running} title={t('اسمع الصوت كله قبل ما تعمل الفيديو', 'Hear all the sound before making the video')} onPress={act('listen', async () => { await flush(); await playBytes((await api<{ data: Uint8Array }>('POST', `/films/${id}/listen`, {})).data) })} />
     </> : null}
     {tab === 'look' ? <>
+      <T w={500} size={14}>{t('ستايل جاهز', 'Ready style')}</T><Chips value={looks().find(l => l.film.font === f.font && l.film.subs === f.subs && l.film.accent === f.accent)?.v ?? ''} onChange={v => { const l = looks().find(z => z.v === v); if (l) { last.current = 0; change(o => dress(o, l)) } }} items={looks()} /><T size={12} dim>{t('بيظبط الخط والألوان والموسيقى والانتقالات مرة واحدة. لو ما عجبكش دوس تراجع.', 'Sets the letters, colours, music and transitions at once. Undo takes it back.')}</T>
+      <T w={500} size={14}>{t('الخط', 'Letters')}</T><Chips value={f.font} onChange={font => change(o => ({ ...o, font }))} items={faces()} />
+      <T w={500} size={14}>{t('المونتاج', 'Editing')}</T><Chips value={f.polish ? 1 : 0} onChange={v => change(o => ({ ...o, polish: !!v }))} items={[{ v: 1, label: t('تلقائي: قطع ومؤثرات', 'Automatic: cuts and sounds') }, { v: 0, label: t('هادي من غير قطع', 'Plain, no cuts') }]} />
       <Field label={t('الاسم', 'Title')} value={f.title} onChangeText={title => { if (title.trim()) change(o => ({ ...o, title })) }} maxLength={100} />
       <T w={500} size={14}>{t('المقاس', 'Shape')}</T><Chips value={f.shape} onChange={shape => change(o => ({ ...o, shape }))} items={shapes()} />
       <T w={500} size={14}>{t('الجودة', 'Quality')}</T><Chips value={f.size} onChange={size => change(o => ({ ...o, size }))} items={[{ v: 720, label: t('720: أسرع', '720: faster') }, { v: 1080, label: t('1080: أوضح', '1080: sharper') }]} />
