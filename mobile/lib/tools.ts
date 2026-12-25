@@ -59,6 +59,7 @@ export const sections = (): Section[] => [
       ['swap-horizontal', t('ترجمة فورية بين اتنين', 'Live translation for two'), '/translate', 'مترجم صوت لغة محادثة سياحة interpreter translate voice'],
       ['mic', t('كلّمه بصوتك', 'Talk to it'), '/talk', 'صوت مكالمة محادثة صوتية أوامر اتكلم voice call speak command'],
       ['calendar', t('المواعيد والتذكير', 'Calendar and reminders'), '/events', 'تذكير تنبيه جدول ترتيب اليوم reminder plan'],
+      ['moon', t('مراجعة المساء', 'Evening wrap-up'), '/evening', 'خلص متأخر آخر اليوم ملخص نقل تأجيل evening late done postpone day'],
       ['wallet', t('المصاريف', 'Spending'), '/expenses', 'فلوس حساب صرفت ميزانية money budget'],
       ['bookmark', t('قائمتي الثابتة', 'My list'), '/saved', 'مهام متكررة محفوظة repeat saved'],
       ['git-network', t('مهام متسلسلة', 'Task chain'), '/flow', 'خطوات سلسلة steps'],
