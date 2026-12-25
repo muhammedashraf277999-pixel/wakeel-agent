@@ -137,8 +137,8 @@ async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDe
     if (modern && thoughts && [400, 404].includes(res.status) && /encrypted|reasoning.*item|item.*reasoning|rs_/i.test(why)) { refuses.add(`${lane}|thoughts`); return once(p, v, messages, tools, live) }
     if (modern && (res.status === 404 || res.status === 405) && !/model/i.test(why)) { refuses.add(`${lane}|responses`); return once(p, v, messages, tools, live) }
     if (!plain && tools.length && messages.length > 1 && [400, 404, 422].includes(res.status) && /tool|function/i.test(why)) { wordy.add(lane); return once(p, v, messages, tools, live) }
-    const after = Number(res.headers['retry-after']) * 1000 || undefined
-    throw Object.assign(new Error(told.message), { retry: res.status >= 500, code: told.code, why, after: res.status === 429 && /per[ _-]?day|daily/i.test(why) ? Math.max(after ?? 0, 3600_000) : after })
+    const after = Number(res.headers['retry-after']) * 1000 || undefined, daily = res.status === 429 && /per[ _-]?day|daily/i.test(why)
+    throw Object.assign(new Error(told.message), { retry: res.status >= 500, code: told.code, why, daily, after: daily ? renews(v.base_url) ?? after ?? 3600_000 : after })
   }
   const raw = text(res.body), whole = /^\s*[{[]/.test(raw), b = modern ? asChoice(v, whole ? [JSON.parse(raw)] : events(raw)) : whole ? JSON.parse(raw) : joined(events(raw)), m = b.choices?.[0]?.message // some servers ignore `stream`
   if (m?.content) m.content = answer(words(m.content))
@@ -149,6 +149,17 @@ async function once(p: Platform, v: Provider, messages: Message[], tools: ToolDe
   const daily = (k: string) => Number(res.headers[`x-ratelimit-${k}-requests-day`] ?? res.headers[`x-ratelimit-${k}-requests`]), limit = daily('limit'), left = daily('remaining')
   return { ...(limit > 0 && left >= 0 ? { quota: { limit, left } } : {}), tokens: Number(b.usage?.total_tokens) || (flow ? Math.ceil((body.length + (m.content?.length ?? 0)) / 4) : 0), // most leave the count out of a streamed answer
     message: { ...m, role: 'assistant', content: own.length || !calls.length ? m.content ?? null : null, tool_calls: calls.length ? calls : undefined } as Message, model: `${v.name} · ${res.headers['x-routed-via'] ?? b.model ?? v.model}` }
+}
+/** The day a provider counts by. Google starts it at midnight in California, which is 07:00 or 08:00 UTC: the later one is right all year. */
+const shift = (url: string) => (isGemini(url) ? 8 : /\/\/openrouter\.ai/.test(url) ? 0 : null)
+export function dayOf(url: string, now = Date.now()) {
+  const h = shift(url); return h === null ? new Date(now).toDateString() : new Date(now - h * 3600_000).toISOString().slice(0, 10)
+}
+/** How long until a spent daily share comes back, where the provider says when. Just after a renewal it is asked again in an hour, since some renew late. */
+export function renews(url: string, now = Date.now()) {
+  const h = shift(url); if (h === null) return undefined
+  const gone = (((now - h * 3600_000) % 86_400_000) + 86_400_000) % 86_400_000
+  return gone < 3 * 3600_000 ? 3600_000 : 86_400_000 - gone + 60_000
 }
 /** Tries each provider in turn, twice when it is down and nobody else is waiting to answer. */
 export async function chat(p: Platform, providers: Provider[], messages: Message[], tools: ToolDef[], pause = 1500, live?: Live) {

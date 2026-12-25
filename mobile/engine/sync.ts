@@ -1,12 +1,13 @@
 import { gcm } from '@noble/ciphers/aes.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { Db, Q } from './db'
+import { blend, keepLoser, oneConcept } from './merge'
 import { ApiError, bytes, hex, NetworkError, text, unhex, type Platform, type Row, type Val, type Wire } from './platform'
 
 /** Two devices of one person, over their own Wi-Fi, with no server between them. Everything after the first 37 bytes is sealed. */
 export const PORT = 47831
 // Parents before children, so a row never arrives before what it belongs to.
-const TABLES = ['setting', 'provider', 'agent', 'tool', 'space', 'chat', 'course', 'lesson', 'exam', 'deck', 'card', 'study', 'learner', 'concept', 'task', 'run', 'step', 'revision', 'file', 'memory', 'rule', 'saved', 'event', 'expense', 'bill', 'post'] as const
+const TABLES = ['setting', 'provider', 'agent', 'tool', 'space', 'chat', 'course', 'lesson', 'exam', 'deck', 'card', 'study', 'learner', 'concept', 'attempt', 'task', 'run', 'step', 'revision', 'file', 'memory', 'rule', 'memory_log', 'clash', 'saved', 'event', 'expense', 'bill', 'post'] as const
 type Table = (typeof TABLES)[number]
 const SHARED = ['tavily', 'cloudflare', 'notion', 'drive', 'weekly', 'image_public', 'goal', 'brand', 'learn_off', 'plan_off', 'second_off'], FILE_MAX = 25_000_000, FRAME = 40_000_000, HELLO = 'WKS1'
 export type Me = { id: string; name: string }
@@ -53,17 +54,20 @@ const outward = (t: Table, r: Row, me: string): Row => (t === 'task' ? { ...r, h
 /** Notes what changed here since the last look: new, edited and deleted rows. */
 async function scan(q: Q, me: string, now: number): Promise<Map<string, Mark>> {
   const known = new Map((await q.all<Mark>('select t, id, v, s, gone, h from sync_row')).map(m => [`${m.t}/${m.id}`, m])), first = !known.size, out = new Map<string, Mark>()
+  const touched = new Map((await q.all<{ t: string; id: string; at: number }>('select t, id, at from touched')).map(m => [`${m.t}/${m.id}`, m.at]))
+  /** The moment it was really changed, not the moment the devices met, so the later edit wins. */
+  const when = (k: string, over: number) => Math.max(Math.min(touched.get(k) ?? now, now), over)
   for (const t of TABLES) {
     const cols = await colsOf(q, t)
     for (const r of await q.all(`select ${cols.join(',')} from ${t}${t === 'setting' ? ` where k in (${SHARED.map(k => `'${k}'`).join(',')})` : ''}`)) {
       const id = String(r[keyOf(t)]), k = `${t}/${id}`, h = print(outward(t, r, me)), old = known.get(k)
       if (old && old.h === h && !old.gone) { out.set(k, old); continue }
-      const m: Mark = { t, id, h, gone: 0, v: first ? Number(r.updated_at ?? r.created_at ?? 1) : Math.max(now, (old?.v ?? 0) + 1) }
+      const m: Mark = { t, id, h, gone: 0, v: first ? Number(touched.get(k) ?? r.updated_at ?? r.created_at ?? 1) : when(k, (old?.v ?? 0) + 1) }
       await q.run('insert into sync_row (t, id, v, gone, h) values (?,?,?,0,?) on conflict (t, id) do update set v = excluded.v, gone = 0, h = excluded.h', t, id, m.v, h); out.set(k, m)
     }
   }
   for (const [k, m] of known) if (!out.has(k)) {
-    if (!m.gone) { m.v = Math.max(now, m.v + 1); m.gone = 1; await q.run('update sync_row set v = ?, gone = 1 where t = ? and id = ?', m.v, m.t, m.id) }
+    if (!m.gone) { m.v = when(k, m.v + 1); m.gone = 1; await q.run('update sync_row set v = ?, gone = 1 where t = ? and id = ?', m.v, m.t, m.id) }
     out.set(k, m)
   }
   return out
@@ -73,11 +77,13 @@ async function scan(q: Q, me: string, now: number): Promise<Map<string, Mark>> {
 async function take(db: Db, line: Line, mine: Map<string, Mark>, theirs: Mark[], me: string) {
   const want: Mark[] = []
   let skipped = 0, changed = 0
+  /** Both changed it since they last agreed. */
+  const both = (own: Mark | undefined, m: Mark) => !!own && !own.gone && !m.gone && own.h !== m.h && own.v !== own.s && m.v !== own.s
   for (const m of theirs) {
     const own = mine.get(`${m.t}/${m.id}`)
     if (!TABLES.includes(m.t) || (m.t === 'setting' && !SHARED.includes(m.id)) || (!own && m.gone)) continue
     if (own && own.gone === m.gone && (m.gone || own.h === m.h)) { if (m.v > own.v) await db.run('update sync_row set v = ? where t = ? and id = ?', m.v, m.t, m.id); continue }
-    if (own && (own.v > m.v || (own.v === m.v && own.h > m.h))) continue
+    if (own && !(m.t === 'concept' && both(own, m)) && (own.v > m.v || (own.v === m.v && own.h > m.h))) continue
     if (m.gone && own!.v !== own!.s) { await db.run('update sync_row set v = ? where t = ? and id = ?', m.v + 1, m.t, m.id); continue }
     want.push(m)
   }
@@ -88,14 +94,14 @@ async function take(db: Db, line: Line, mine: Map<string, Mark>, theirs: Mark[],
     if ((now_ ? print(outward(m.t, now_, me)) : '') !== (own && !own.gone ? own.h : '')) return // changed while we were talking: next time
     if (m.gone) await q.run(`delete from ${m.t} where ${key} = ?`, m.id)
     else {
-      const r: Row = { ...row, ...(blob ? { data: blob } : {}) }
+      let r: Row = { ...row, ...(blob ? { data: blob } : {}) }
       if (m.t === 'task' && r.home === me) r.home = null
-      // Marks earned on either device are kept.
-      if (m.t === 'lesson' && now_) { r.passed = Math.max(r.passed, now_.passed); r.tries = Math.max(r.tries, now_.tries) }
+      if (now_) { r = blend(m.t, now_, r, r); if (both(own, m)) await keepLoser(q, m.t, now_, r, own!.v) }
       const all = [...use, ...(blob ? ['data'] : [])]
       await q.run(`insert into ${m.t} (${all.join(',')}) values (${all.map(() => '?').join(',')}) on conflict (${key}) do update set ${all.filter(c => c !== key).map(c => `${c} = excluded.${c}`).join(', ')}`, ...all.map(c => (r[c] ?? null) as Val))
     }
-    await q.run('insert into sync_row (t, id, v, gone, h) values (?,?,?,?,?) on conflict (t, id) do update set v = excluded.v, gone = excluded.gone, h = excluded.h', m.t, m.id, m.v, m.gone, m.h); changed++
+    await q.run('insert into sync_row (t, id, v, gone, h) values (?,?,?,?,?) on conflict (t, id) do update set v = excluded.v, gone = excluded.gone, h = excluded.h', m.t, m.id, Math.max(m.v, own?.v ?? 0), m.gone, m.h); changed++
+    if (m.t !== 'setting') await q.run('insert into touched (t, id, at, gone) values (?,?,?,?) on conflict (t, id) do update set at = excluded.at, gone = excluded.gone', m.t, m.id, m.v, m.gone) // the time of the edit, not of its arrival
   }).catch(() => { skipped++ }) // its parent is gone, or another row holds its place: the rest still arrives
   for (const m of want.filter(x => x.gone).reverse()) await apply(m, null)
   const live = want.filter(x => !x.gone)
@@ -157,7 +163,8 @@ async function exchange(db: Db, line: Line, me: Me, first: boolean, heard?: any)
   return r
 }
 /** Both devices start with an assistant of their own, and often the same keys. The older of each pair stays, on both sides alike. */
-async function tidy(q: Q) {
+export async function tidy(q: Q) {
+  await oneConcept(q)
   for (const { id, twin } of await q.all<{ id: string; twin: string }>('select a.id, min(b.id) as twin from agent a join agent b on b.name = a.name and b.instructions = a.instructions and b.id < a.id group by a.id')) {
     for (const t of ['task', 'memory']) await q.run(`update ${t} set agent_id = ? where agent_id = ?`, twin, id)
     await q.run('delete from agent where id = ?', id)

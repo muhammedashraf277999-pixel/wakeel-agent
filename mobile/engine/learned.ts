@@ -58,8 +58,37 @@ export async function saveFact(q: Q, id: string, agent: string, body: string, sa
   if (all.length >= 100) return false // full: nothing older is erased without the person
   await q.run('insert into memory (id, agent_id, body, said) values (?,?,?,?)', id, agent, body, said)
 }
+type Kept = { t: 'memory' | 'rule'; id: string; body: string; said: string; keys: string; agent: string }
+/** Does something that may change the memory by itself, and writes down what changed, so each change can be taken back. */
+export async function logged<T>(q: Q, uid: () => string, task: string | null, fn: () => Promise<T>): Promise<T> {
+  const look = async () => new Map((await q.all<Kept>("select 'memory' as t, id, body, said, '' as keys, agent_id as agent from memory union all select 'rule', id, body, said, keys, '' from rule")).map(r => [`${r.t}/${r.id}`, r]))
+  const was = await look(), out = await fn(), now = await look()
+  for (const k of new Set([...was.keys(), ...now.keys()])) { const a = was.get(k), b = now.get(k); if (a?.body === b?.body && a?.keys === b?.keys) continue
+    await q.run('insert into memory_log (id, t, ref, was, now, task_id, at) values (?,?,?,?,?,?,?)', uid(), (a ?? b)!.t, (a ?? b)!.id, a ? JSON.stringify(a) : null, b ? JSON.stringify(b) : null, task, Date.now()) }
+  await q.run('delete from memory_log where id not in (select id from memory_log order by at desc, id desc limit 200)'); return out
+}
+export type Change = { id: string; t: 'memory' | 'rule'; was: string | null; now: string | null; at: number; undone: number; task: string | null; chat: string | null }
+export const changesOf = async (q: Q, task?: string): Promise<Change[]> => (await q.all(`select l.id, l.t, l.was, l.now, l.at, l.undone, l.task_id as task, (select chat_id from task where id = l.task_id) as chat from memory_log l ${task ? 'where l.task_id = ?' : ''} order by l.at desc, l.id desc limit 40`, ...(task ? [task] : []))).map(r => ({ ...r, was: r.was && JSON.parse(r.was).body, now: r.now && JSON.parse(r.now).body }) as Change)
+/** Puts back what stood before. Refused when the same thing was changed again since, so a later choice is never lost. */
+export async function undoChange(q: Q, id: string) {
+  const l = await q.one('select * from memory_log where id = ?', id); if (!l) throw new ApiError(404, 'غير موجود'); if (l.undone) throw new ApiError(409, 'اتراجعت عنها قبل كده')
+  const was = l.was ? JSON.parse(l.was) as Kept : null, now = l.now ? JSON.parse(l.now) as Kept : null, t = l.t === 'rule' ? 'rule' : 'memory', cur = await q.one<{ body: string }>(`select body from ${t} where id = ?`, l.ref)
+  if (cur?.body !== now?.body) throw new ApiError(409, 'المعلومة دي اتغيرت بعدها. عدّلها من "ذاكرتك"')
+  await q.run('update memory_log set undone = 1, was = null, now = null where id = ?', id)
+  if (!was) await q.run(`delete from ${t} where id = ?`, l.ref)
+  else if (cur) await q.run(`update ${t} set body = ?, said = ?${t === 'rule' ? ', keys = ?, updated_at = ?' : ''} where id = ?`, was.body, was.said, ...(t === 'rule' ? [was.keys, Date.now()] : []), l.ref)
+  else if (t === 'rule') await q.run('insert into rule (id, body, keys, said, created_at, updated_at) values (?,?,?,?,?,?)', was.id, was.body, was.keys, was.said, Date.now(), Date.now())
+  else await q.run('insert into memory (id, agent_id, body, said) values (?,?,?,?)', was.id, was.agent, was.body, was.said)
+}
+/** Something of the person's own that an answer was built on. */
+export type Cite = { kind: 'file' | 'chat' | 'task' | 'memory' | 'event'; id: string; title: string; at?: string }
+/** The ones the answer names, or the closest few when it names none. */
+export function citesOf(l: Cite[], out: string): Cite[] {
+  const text = flat(out), one = [...new Map(l.map(c => [`${c.kind}/${c.id}`, c])).values()], named = one.filter(c => text.includes(flat(c.title)) || text.includes(flat(c.title.replace(/\.\w{2,5}$/, ''))))
+  return (named.length ? named : one).slice(0, named.length ? 8 : 4)
+}
 /** What stands under a reply: the rules it followed (by id), what was learned from the message, and how new its sources are. */
-export type Notes = { used?: string[]; learned?: string[]; newest?: number; sites?: number; /** The models that worked on it together. */ ultra?: string[] }
+export type Notes = { used?: string[]; learned?: string[]; newest?: number; sites?: number; /** The models that worked on it together. */ ultra?: string[]; /** Files, chats and notes of the person it stands on. */ from?: Cite[]; /** Keys that could not answer, and who took over. */ moved?: { from: string; to: string; why: string }[] }
 export type Edit = { was: string; now: string; wish: string }
 const KEPT = 20
 /** Keeps what the person changed in a text that was written for them: only the lines that differ. The same place changed again before it is read is one change. */

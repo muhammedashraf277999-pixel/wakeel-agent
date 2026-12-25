@@ -1,9 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { router } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { Act, Acts, Button, Card, Chips, Empty, Field, Glyph, Note, Row, Screen, Skeleton, T } from '../components/ui'
 import { api, useApi, uuidv7 } from '../lib/api'
-import { t } from '../lib/i18n'
+import { t, when } from '../lib/i18n'
+import { ChangeLine, type Change } from '../components/notes'
 
 type Rule = { id: string; text: string; keys: string; said: string | null; times: number }
 /** What it worked out from the person's own replies and corrections. */
@@ -27,6 +29,23 @@ function Learned() {
     {d.rules.length ? null : <T size={14} dim>{d.on ? t('لسه ما اتعلمش حاجة. صححه أو قوله بتحب الشغل إزاي وهيفتكر.', 'Nothing learned yet. Correct it or say how you like the work, and it will remember.') : t('مقفول: مش هيتعلم حاجة جديدة، ومش هيستخدم اللي فات.', 'Off: nothing new is learned and the old is not used.')}</T>}
   </>
 }
+/** The same note changed on two devices: both are here until one is chosen. */
+function Clashes() {
+  const q = useApi<{ id: string; kind: string; here: string; other: string; at: number }[]>('/clashes'), client = useQueryClient(), [busy, setBusy] = useState(''), [error, setError] = useState('')
+  const pick = async (id: string, other: boolean) => { setBusy(id); setError(''); try { await api('POST', `/clashes/${id}`, { other }); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  if (!q.data?.length) return null
+  return <><T w={700}>{t('نسختين من نفس الملاحظة', 'Two versions of one note')}</T><T dim size={14}>{t('اتعدلت على جهازين قبل المزامنة. الاتنين محفوظين لحد ما تختار.', 'Changed on two devices before they synced. Both are kept until you choose.')}</T>{error ? <Note bad text={error} /> : null}
+    {q.data.map(x => <Card key={x.id} style={{ gap: 12 }}><Row><Glyph icon="git-compare" size={36} tone="warn" /><T w={700} style={{ flex: 1 }}>{x.kind === 'event' ? t('موعد', 'Appointment') : x.kind === 'rule' ? t('طريقة شغل', 'Way of working') : t('معلومة عنك', 'About you')}</T></Row>
+      <View><T size={13} dim>{t('الأحدث (المستخدمة دلوقتي)', 'Newer (used now)')}</T><T>{x.here}</T></View><View><T size={13} dim>{t('التانية', 'The other')} · {when(x.at)}</T><T>{x.other}</T></View>
+      <Acts><Act icon="checkmark" title={t('خلي الأحدث', 'Keep the newer')} disabled={!!busy} onPress={() => pick(x.id, false)} /><Act icon="swap-horizontal" title={t('خلي التانية', 'Use the other')} busy={busy === x.id} disabled={!!busy} onPress={() => pick(x.id, true)} /></Acts></Card>)}</>
+}
+/** What it changed in its memory by itself, newest first. */
+function Log() {
+  const q = useApi<Change[]>('/memory-log'), [all, setAll] = useState(false), l = q.data ?? []
+  if (!l.length) return null
+  return <><T w={700}>{t('آخر التعديلات في الذاكرة', 'Latest changes')}</T>{l.slice(0, all ? undefined : 5).map(m => <View key={m.id} style={{ gap: 4 }}><ChangeLine change={m} /><Row><T size={12} dim style={{ flex: 1 }}>{when(m.at)}</T>{m.chat || m.task ? <Act icon="chatbubble-outline" title={t('الرسالة', 'The message')} onPress={() => router.push(m.chat ? `/chat/${m.chat}` : `/task/${m.task}`)} /> : null}</Row></View>)}
+    {l.length > 5 && !all ? <Button kind="soft" title={t(`كل التعديلات (${l.length})`, `All changes (${l.length})`)} onPress={() => setAll(true)} /> : null}</>
+}
 /** Everything the agents know about the person, which they can add to, correct and erase. */
 export default function Memory() {
   const q = useApi<{ id: string; text: string; said: string }[]>('/memories'), [edit, setEdit] = useState<{ id: string; text: string } | null>(null), [sure, setSure] = useState(false), [one, setOne] = useState(''), [busy, setBusy] = useState(''), [error, setError] = useState('')
@@ -36,6 +55,8 @@ export default function Memory() {
     <T dim>{t('كل وكلائك بيشوفوا المعلومات دي في أي محادثة. اللي تمسحه من هنا بيتنسى فوراً.', 'All your agents see this in every chat. What you erase here is forgotten at once.')}</T>
     {error ? <Note bad text={error} /> : null}
     {edit ? <Field multiline autoFocus label={t('المعلومة', 'What to remember')} placeholder={t('مثال: بحب الردود قصيرة، وشغلي محاسب', 'Example: I like short answers and I work as an accountant')} value={edit.text} maxLength={500} onChangeText={text => setEdit({ ...edit, text })} /> : null}
+    <Clashes />
+    <Log />
     <Learned />
     <T w={700}>{t('معلومات عنك', 'About you')}</T>
     {q.isLoading ? <Skeleton /> : q.data?.length ? <>{q.data.map(m => <Card key={m.id}><Row style={{ alignItems: 'flex-start' }}><Glyph icon="person" size={36} /><View style={{ flex: 1 }}><T>{m.text}</T>{m.said ? <T size={13} dim lines={2}>{t('من كلامك', 'You said')}: "{m.said}"</T> : null}</View></Row>

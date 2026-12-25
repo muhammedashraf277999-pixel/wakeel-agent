@@ -1,4 +1,6 @@
+import { reasonOf, type Reason } from './args'
 import type { Q } from './db'
+import { afterMiss, met } from './learner'
 import { ApiError, type Platform, type Row } from './platform'
 import type { RunCtx, Tool } from './tools'
 import { DAY, GAPS, studied } from './study'
@@ -6,7 +8,7 @@ import { youtubeId } from './video'
 import { wasSeen } from './web'
 
 export const PASS = 70
-type Question = { q: string; options: string[]; answer: number; why: string; /** In a review: the lesson it came from. */ lesson?: string }
+type Question = { q: string; options: string[]; answer: number; why: string; /** In a review: the lesson it came from. */ lesson?: string; /** The idea it asks about. */ concept?: string; /** A light hint, then the rule. */ hints?: string[]; /** What choosing each wrong option says about the learner, by its words, since options are shuffled. */ traps?: Record<string, { reason: Reason; with?: string; compare?: string }> }
 const S = (description: string) => ({ type: 'string', description })
 const word = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
@@ -34,9 +36,9 @@ export function courseTools(x: RunCtx): Tool[] {
       return `اتحفظ ${list.length} درس${kept ? ` بعد ${kept} بدأهم قبل كده` : ''}.${lost ? ` ${lost} رابط اتشال لأنه ماظهرش في أي بحث.` : ''} قول لصاحبك يفتح صفحة الكورس ويبدأ الدرس الأول.`
     } },
     { title: 'تجهيز اختبار', def: { type: 'function', function: { name: 'make_quiz', description: 'Save a quiz: of a lesson you just taught, of a whole unit, or a level test before a course. The app shows it, marks it and explains the mistakes, so never write its questions or answers in your reply. 4 to 6 questions for a lesson, 8 to 10 for a unit exam (new questions, more of what they got wrong), 8 for a level test (from very easy to hard), that test understanding and use, not memory of words. Wrong options must be believable.', parameters: { type: 'object', required: ['questions'], properties: {
-      of: { type: 'string', enum: ['lesson', 'unit', 'level'] }, lesson: { type: 'integer', description: 'lesson number, for a lesson' }, unit: S('exact unit name, for a unit'), questions: { type: 'array', items: { type: 'object', required: ['q', 'options', 'answer', 'why'], properties: { q: S('question'), options: { type: 'array', items: { type: 'string' } }, answer: { type: 'integer', description: 'index of the right option, from 0' }, why: S('why it is right, without naming an option by letter or number') } } } } } } },
+      of: { type: 'string', enum: ['lesson', 'unit', 'level'] }, lesson: { type: 'integer', description: 'lesson number, for a lesson' }, unit: S('exact unit name, for a unit'), questions: { type: 'array', items: { type: 'object', required: ['q', 'options', 'answer', 'why'], properties: { q: S('question'), options: { type: 'array', items: { type: 'string' } }, answer: { type: 'integer', description: 'index of the right option, from 0' }, why: S('why it is right, explained step by step, without naming an option by letter or number'), concept: S('the one idea it asks about, short name, the same each time'), hints: { type: 'array', maxItems: 2, items: { type: 'string' }, description: 'first a light hint that points at what matters, then one that states the rule. Neither gives the answer.' }, wrong: { type: 'array', maxItems: 5, description: 'for each wrong option: what choosing it means', items: { type: 'object', required: ['option', 'reason'], properties: { option: { type: 'integer', description: 'index of the wrong option, from 0' }, reason: { type: 'string', enum: ['forget', 'confusion', 'careless'] }, mixed_with: S('for confusion: the other concept'), compare: S('for confusion: how the two differ, one or two short lines') } } } } } } } } } },
     run: async a => {
-      const all: Question[] = (Array.isArray(a.questions) ? a.questions as Row[] : []).slice(0, 12).map(z => ({ q: word(z?.q, 600), options: (Array.isArray(z?.options) ? z.options : []).map((o: unknown) => word(o, 300)).slice(0, 6), answer: Number(z?.answer), why: word(z?.why, 800) }))
+      const all: Question[] = (Array.isArray(a.questions) ? a.questions as Row[] : []).slice(0, 12).map(z => ({ q: word(z?.q, 600), options: (Array.isArray(z?.options) ? z.options : []).map((o: unknown) => word(o, 300)).slice(0, 6), answer: Number(z?.answer), why: word(z?.why, 800), ...extras(z) }))
       if (all.length < 3 || all.some(z => !z.q || z.options.length < 2 || z.options.some(o => !o) || new Set(z.options).size < z.options.length || !Number.isInteger(z.answer) || !z.options[z.answer])) throw new Error('محتاج 3 أسئلة على الأقل، لكل سؤال اختيارات مختلفة و answer رقم الاختيار الصح من 0')
       const mixed = mix(x.p, all), of = a.of === 'unit' || a.of === 'level' ? a.of : 'lesson', task = "(select task_id from run where id = ?)"
       if (of !== 'lesson') {
@@ -49,6 +51,20 @@ export function courseTools(x: RunCtx): Tool[] {
       return 'الاختبار جاهز تحت ردك. قول لصاحبك يدوس عليه لما يخلص قراية.'
     } },
   ]
+}
+/** The parts a quiz can do without: a model that leaves them out still makes a working quiz. */
+function extras(z: Row): Partial<Question> {
+  const options = Array.isArray(z?.options) ? z.options.map((o: unknown) => word(o, 300)) : [], hints = (Array.isArray(z?.hints) ? z.hints : []).map((h: unknown) => word(h, 400)).filter(Boolean).slice(0, 2), concept = word(z?.concept, 120)
+  const traps = Object.fromEntries((Array.isArray(z?.wrong) ? z.wrong as Row[] : []).slice(0, 6).flatMap(w => { const o = options[Number(w?.option)]; return o && Number(w.option) !== Number(z.answer) ? [[o, { reason: reasonOf(w.reason), ...(word(w.mixed_with, 120) ? { with: word(w.mixed_with, 120), compare: word(w.compare, 400) } : {}) }]] : [] }))
+  return { ...(concept ? { concept } : {}), ...(hints.length ? { hints } : {}), ...(Object.keys(traps).length ? { traps } : {}) }
+}
+/** Help with one question, a step at a time: a light hint, the rule, and the explained solution only when asked for. Older quizzes have no hints of their own, so wrong options are taken away instead. */
+export async function hintOf(q: Q, id: string, n: number, level: 1 | 2 | 3) {
+  const l = await quizOf(q, id), z = l && (JSON.parse(l.quiz) as Question[])[n]; if (!z) throw new ApiError(404, 'غير موجود')
+  if (level === 3) return { text: z.why || z.options[z.answer], answer: z.answer }
+  const own = z.hints?.[level - 1]; if (own) return { text: own }
+  const wrong = z.options.map((_, i) => i).filter(i => i !== z.answer), out = wrong.slice(0, Math.min(level, wrong.length - 1))
+  return out.length ? { text: `مش ${out.map(i => `"${z.options[i]}"`).join(' ولا ')}. فكر في الباقي.` } : { text: 'اقرا السؤال تاني كلمة كلمة، وجرّب كل اختيار فيه.' }
 }
 const mix = (p: Platform, l: Question[]) => l.map(z => { const right = z.options[z.answer], options = z.options.map(o => [p.random(1)[0], o] as const).sort((m, n) => m[0] - n[0]).map(o => o[1]); return { ...z, options, answer: options.indexOf(right) } })
 /** A lesson quiz and an exam open and are marked the same way. */
@@ -65,19 +81,24 @@ export async function reviewOf(q: Q, p: Platform, uid: () => string, course: str
   return id
 }
 /** Marks the answers here, not by a model, so a mark is always right and costs nothing. */
-export async function markQuiz(q: Q, uid: () => string, id: string, answers: number[], now = Date.now()) {
+export async function markQuiz(q: Q, uid: () => string, id: string, answers: number[], now = Date.now(), hints: number[] = []) {
   const l = await quizOf(q, id)
   if (!l) throw new ApiError(404, 'غير موجود')
   const quiz = JSON.parse(l.quiz) as Question[]
   if (answers.length !== quiz.length) throw new ApiError(400, 'جاوب على كل الأسئلة')
-  const results = quiz.map((z, i) => ({ right: z.answer, ok: answers[i] === z.answer, why: z.why })), score = Math.round(100 * results.filter(r => r.ok).length / quiz.length), passed = score >= PASS
+  const results = quiz.map((z, i) => { const ok = answers[i] === z.answer && (hints[i] ?? 0) < 3, trap = z.traps?.[z.options[answers[i]]]; return { right: z.answer, ok, why: z.why, ...(ok ? {} : { reason: trap?.reason ?? 'forget' as Reason, ...(trap?.with ? { mixed: { with: trap.with, compare: trap.compare ?? '' } } : {}) }) } }), score = Math.round(100 * results.filter(r => r.ok).length / quiz.length), passed = score >= PASS
   await q.run(`update ${l.kind === 'lesson' ? 'lesson' : 'exam'} set score = ?, passed = max(passed, ?), tries = tries + 1, weak = ? where id = ?`, score, passed ? 1 : 0, JSON.stringify(quiz.filter((_, i) => !results[i].ok).map(z => z.q)), id)
   await studied(q, uid(), l.kind, id, 5, score, now)
-  // Remembered: the next review is later. Forgotten: it comes back tomorrow. Only the first answer to a review counts.
+  // Each idea it asked about joins the learner's own list: a missed one always, a known one when it is already being followed.
+  const subject = (await q.one<{ title: string }>('select title from course where id = ?', l.course))?.title ?? 'امتحان تشخيصي'
+  if (!l.tries) for (const [i, z] of quiz.entries()) if (z.concept && (!results[i].ok || l.kind === 'level' || await q.one('select 1 from concept where name = ? and subject = ?', z.concept, subject)))
+    await met(q, uid, { subject, name: z.concept, knows: results[i].ok ? 'yes' : 'no', weak: results[i].ok ? '' : z.q.slice(0, 300), reason: results[i].reason, hints: hints[i] ?? 0, mixed: results[i].mixed }, now)
+  // Remembered: the next review is later. Missed: how far it falls back depends on why, and the worst reason counts. Only the first answer to a review counts.
   if (l.kind === 'lesson' && passed && !l.review_at) await q.run('update lesson set review_at = ?, review_step = 0 where id = ?', now + GAPS[0] * DAY, id)
   if (l.kind === 'review' && !l.tries) for (const from of new Set(quiz.map(z => z.lesson!))) {
-    const step = quiz.every((z, i) => z.lesson !== from || results[i].ok) ? Math.min((await q.one('select review_step as n from lesson where id = ?', from))!.n + 1, GAPS.length - 1) : 0
-    await q.run('update lesson set review_step = ?, review_at = ? where id = ?', step, now + GAPS[step] * DAY, from)
+    const old = (await q.one<{ n: number }>('select review_step as n from lesson where id = ?', from))?.n; if (old === undefined) continue
+    const missed = results.filter((r, i) => quiz[i].lesson === from && !r.ok).map(r => r.reason!), worst = (['forget', 'confusion', 'careless'] as const).find(r => missed.includes(r)), step = Math.min(old + 1, GAPS.length - 1), next = worst ? afterMiss(old, worst, now) : { step, due: now + GAPS[step] * DAY }
+    await q.run('update lesson set review_step = ?, review_at = ? where id = ?', next.step, next.due, from)
   }
   return { score, passed, results }
 }

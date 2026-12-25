@@ -1,4 +1,4 @@
-import { events, explain, getJson, post, refuses, type Live, type Message, type Provider, type ToolCall, type ToolDef } from './net'
+import { events, explain, getJson, post, refuses, renews, type Live, type Message, type Provider, type ToolCall, type ToolDef } from './net'
 import { ApiError, text, type Platform } from './platform'
 
 const ROOT = 'https://generativelanguage.googleapis.com'
@@ -59,7 +59,7 @@ export async function nativeChat(p: Platform, v: Provider, messages: Message[], 
   const partsOf = (e: any) => (e.candidates?.[0]?.content?.parts ?? []) as Said[]
   const r = await post(p, `${ROOT}/v1beta/models/${v.model}:${live ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, { method: 'POST', timeout: 120_000, max: 4_000_000, headers: { 'content-type': 'application/json', 'x-goog-api-key': v.api_key },
     body: JSON.stringify({ contents, ...think, ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}), ...(tools.length ? { tools: [{ functionDeclarations: tools.map(t => ({ name: t.function.name, description: t.function.description, ...(Object.keys((t.function.parameters as { properties?: object }).properties ?? {}).length ? { parametersJsonSchema: t.function.parameters } : {}) })) }] } : {}) }) }, live, e => (partsOf(e).length ? partsOf(e).filter(x => x.text && !x.thought).map(x => x.text).join('') : null))
-  if (r.status !== 200) { const why = text(r.body).slice(0, 4000), told = explain(v, r.status, why); if (r.status === 400 && 'generationConfig' in think && /think/i.test(why)) { refuses.add(still); return nativeChat(p, v, messages, tools, live) } throw Object.assign(new Error(told.message), { retry: r.status >= 500, code: told.code, why, after: r.status === 429 && /per ?day/i.test(why) ? 3600_000 : undefined }) }
+  if (r.status !== 200) { const why = text(r.body).slice(0, 4000), told = explain(v, r.status, why); if (r.status === 400 && 'generationConfig' in think && /think/i.test(why)) { refuses.add(still); return nativeChat(p, v, messages, tools, live) } throw Object.assign(new Error(told.message), { retry: r.status >= 500, code: told.code, why, daily: r.status === 429 && /per ?day/i.test(why), after: r.status === 429 && /per ?day/i.test(why) ? renews(ROOT) : undefined }) }
   const all = live ? events(text(r.body)) : [JSON.parse(text(r.body))], b = all.at(-1) ?? {}, parts = all.flatMap(partsOf)
   const calls: ToolCall[] = parts.filter(x => x.functionCall).map(x => ({ id: `g${Math.random().toString(36).slice(2, 10)}`, type: 'function', function: { name: x.functionCall!.name, arguments: JSON.stringify(x.functionCall!.args ?? {}) }, ...(x.thoughtSignature ? { extra_content: { google: { thought_signature: x.thoughtSignature } } } : {}) }))
   const content = parts.filter(x => x.text && !x.thought).map(x => x.text).join('') || null

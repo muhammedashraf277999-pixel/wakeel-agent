@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults: { run: { working-directory: new/mobile } }
-    env: { OLD: simple-3.8 }
+    env: { OLD: be7c8c143635ed989f12d0bb26f2cc6ecc340a6e }
     steps:
       - uses: actions/checkout@v4
         with: { path: new }

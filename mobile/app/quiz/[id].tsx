@@ -2,21 +2,24 @@ import { useQueryClient } from '@tanstack/react-query'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Pressable } from 'react-native'
-import { Button, Card, Icon, Note, Screen, Skeleton, T, useColors } from '../../components/ui'
+import { Act, Acts, Button, Card, Icon, Note, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { t } from '../../lib/i18n'
 
 /** Formulas and code keep their own direction inside an Arabic screen. */
 const plain = (s: string) => (/[\u0600-\u06ff]/.test(s) ? s : `\u2066${s}\u2069`)
-type Result = { score: number; passed: boolean; results: { right: number; ok: boolean; why: string }[] }
+type Result = { score: number; passed: boolean; results: { right: number; ok: boolean; why: string; reason?: 'forget' | 'confusion' | 'careless'; mixed?: { with: string; compare: string } }[] }
+type Hint = { text: string; answer?: number }
 
 export default function Quiz() {
   const { id } = useLocalSearchParams<{ id: string }>(), c = useColors(), client = useQueryClient(), q = useApi<{ course: string; kind: 'lesson' | 'unit' | 'level' | 'review'; pos: number | null; title: string; questions: { q: string; options: string[] }[] }>(`/lessons/${id}`), d = q.data
-  const [picked, setPicked] = useState<Record<number, number>>({}), [done, setDone] = useState<Result | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message] = useState(uuidv7)
+  const [picked, setPicked] = useState<Record<number, number>>({}), [done, setDone] = useState<Result | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message] = useState(uuidv7), [hints, setHints] = useState<Record<number, Hint[]>>({})
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy(false) }
   if (!d) return <Screen back title={t('اختبار', 'Quiz')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton />}</Screen>
   const left = d.questions.length - Object.keys(picked).length
-  const send = () => act(async () => { setDone(await api<Result>('POST', `/lessons/${id}`, { answers: d.questions.map((_, i) => picked[i]) })); client.invalidateQueries() })
+  const send = () => act(async () => { setDone(await api<Result>('POST', `/lessons/${id}`, { answers: d.questions.map((_, i) => picked[i]), hints: d.questions.map((_, i) => hints[i]?.length ?? 0) })); client.invalidateQueries() })
+  // Three steps: a light hint, the rule, and the explained solution, which is shown only when asked for and does not count as known.
+  const hint = (n: number) => act(async () => { const h = await api<Hint>('POST', `/lessons/${id}/hint`, { n, level: (hints[n]?.length ?? 0) + 1 }); setHints(o => ({ ...o, [n]: [...(o[n] ?? []), h] })); if (h.answer !== undefined) setPicked(o => ({ ...o, [n]: h.answer! })) })
   const name = { lesson: t(`اختبار الدرس ${d.pos}`, `Lesson ${d.pos} quiz`), unit: t('امتحان الوحدة', 'Unit exam'), level: t('اختبار تحديد المستوى', 'Level test'), review: t('مراجعة', 'Review') }[d.kind]
   const build = () => act(async () => {
     const list = (ok: boolean) => d.questions.filter((_, i) => done!.results[i].ok === ok).map(z => `- ${z.q}`).join('\n') || '-'
@@ -38,6 +41,9 @@ export default function Quiz() {
       {z.options.map((o, n) => { const on = picked[i] === n, r = done?.results[i], good = !!r && r.right === n, bad = !!r && on && !r.ok; return <Pressable key={n} accessibilityRole="radio" accessibilityState={{ checked: on, disabled: !!done }} accessibilityLabel={good ? `${o}، ${t('الإجابة الصح', 'the right answer')}` : o} disabled={!!done} onPress={() => setPicked(p => ({ ...p, [i]: n }))}
         style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, borderWidth: on || good ? 2 : 1, borderColor: bad ? c.bad : on || good ? c.accent : c.line, paddingHorizontal: 14, paddingVertical: 10 }}>
         <Icon name={good ? 'checkmark-circle' : bad ? 'close-circle' : on ? 'radio-button-on' : 'radio-button-off'} color={bad ? c.bad : on || good ? c.accent : c.dim} /><T style={{ flex: 1 }}>{plain(o)}</T></Pressable> })}
+      {done ? null : <>{hints[i]?.map((h, n) => <Note key={n} text={h.text} />)}{(hints[i]?.length ?? 0) < 3 ? <Acts><Act icon="bulb-outline" disabled={busy} title={[t('تلميح خفيف', 'A light hint'), t('اشرح القاعدة', 'Explain the rule'), t('وريني الحل بالشرح', 'Show the solution')][hints[i]?.length ?? 0]} onPress={() => hint(i)} /></Acts> : <T size={13} dim>{t('شفت الحل، فالسؤال ده هيرجعلك تاني.', 'You saw the solution, so this one will come back.')}</T>}</>}
+      {done && !done.results[i].ok ? <T size={14} w={500} color={c.warn}>{done.results[i].reason === 'careless' ? t('غلطة سرعة: مش هتأخرك كتير، بس راجع قبل ما تختار.', 'A slip: it costs little, just check before choosing.') : done.results[i].reason === 'confusion' ? t(`خلط ${done.results[i].mixed ? `بينه وبين ${done.results[i].mixed!.with}` : 'بين مفهومين'}: هيرجعلك قريب.`, `Mixed up${done.results[i].mixed ? ` with ${done.results[i].mixed!.with}` : ''}: it comes back soon.`) : t('محتاج تفتكرها: هترجعلك بكرة.', 'Forgotten: it comes back tomorrow.')}</T> : null}
+      {done?.results[i].mixed?.compare ? <Note text={done.results[i].mixed!.compare} /> : null}
       {done && done.results[i].why ? <T size={14} dim>{done.results[i].why}</T> : null}</Card>)}
   </Screen>
 }

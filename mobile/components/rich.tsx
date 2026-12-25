@@ -1,8 +1,21 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Linking, Platform, ScrollView, Text, View } from 'react-native'
-import { T, useColors } from './ui'
+import { router } from 'expo-router'
+import { openFile } from '../lib/transfer'
+import { t } from '../lib/i18n'
+import { Icon, Press, T, useColors, type IconName } from './ui'
 
 const inline = /(\*\*[^*\n]+\*\*|~~[^~\n]+~~|(?<![*\w])\*(?!\s)[^*\n]+(?<!\s)\*(?![*\w])|(?<![_\w])_(?!\s)[^_\n]+(?<!\s)_(?![_\w])|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()،؛]+)/g
+export type Source = { kind: 'file' | 'chat' | 'task' | 'memory' | 'event'; id: string; title: string; at?: string }
+const looks: Record<Source['kind'], IconName> = { file: 'document-text-outline', chat: 'chatbubble-outline', task: 'checkbox-outline', memory: 'bookmark-outline', event: 'calendar-outline' }
+/** What of the person's own an answer stands on. A tap opens the file or the chat. */
+export function Sources({ list }: { list: Source[] }) {
+  const c = useColors(), [gone, setGone] = useState('')
+  const open = (s: Source) => { if (s.kind === 'file') openFile(s.id).catch(e => setGone((e as Error).message)); else if (s.kind === 'chat') router.push(`/chat/${s.id}`); else if (s.kind === 'task') router.push(`/task/${s.id}`); else router.push(s.kind === 'event' ? '/events' : '/memory') }
+  if (!list.length) return null
+  return <View style={{ gap: 6 }}><T size={12} dim>{t('من حاجتك', 'From your own')}</T><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{list.map(s => <Press key={`${s.kind}${s.id}`} accessibilityRole="button" accessibilityLabel={`${t('المصدر', 'Source')}: ${s.title}`} hitSlop={6} onPress={() => open(s)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: 260, minHeight: 36, borderRadius: 18, borderWidth: 1, borderColor: c.line, paddingHorizontal: 12 }}>
+    <Icon name={looks[s.kind]} size={14} color={c.accent} /><T size={12} w={500} lines={1} style={{ flexShrink: 1 }}>{s.title}{s.at ? ` · ${s.at}` : ''}</T></Press>)}</View>{gone ? <T size={12} color={c.bad}>{gone}</T> : null}</View>
+}
 /** An answer with headings, lists, tables, code and links. Nothing in it can run or load by itself. */
 export function Rich({ text }: { text: string }) {
   const c = useColors(), mono = Platform.OS === 'web' ? 'Consolas, monospace' : 'monospace'

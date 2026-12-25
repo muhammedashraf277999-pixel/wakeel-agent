@@ -1,23 +1,26 @@
+import { z } from 'zod'
 import { docx, officeText, sheetsOf, translateOffice, type Sheet } from './office'
 import { brandOn, contact, lookOf } from './brand'
 import { THEMES } from './themes'
 import { calendarBetween } from './calendar'
 import { localText } from './cron'
-import type { Q } from './db'
+import type { Db, Q } from './db'
 import { hasGemini, native } from './gemini'
 import { isMedia, saveFile } from './files'
 import { b64 } from './mail'
 import { SEALED } from './page'
 import { COLOR, figureScript } from './picture'
 import { designScript, SHAPES, type Design } from './design'
-import { nextTime, parseLocal, type Repeat } from './planner'
+import { brief, finishEvent, nextTime, parseLocal, saveEvent, type Repeat } from './planner'
 import { layDay } from './offline'
-import { bytes, LockedError, StoppedByUser, text } from './platform'
+import { bytes, LockedError, StoppedByUser, text, type Row } from './platform'
 import { hasPack, readPicture } from './ocr'
 import { meant } from './meaning'
 import { hashOf } from './store'
 import { flat, near } from './find'
 import { library } from './study'
+import { logged } from './learned'
+import { MASK } from './veil'
 import type { RunCtx, Tool } from './tools'
 
 // Desk work on the person's own files and day: find, read, count, translate, plan. What can be computed is computed here, not by the model.
@@ -94,6 +97,7 @@ const search = tool('بحث في ملفاتك', 'search_files', "Find the answer
   }
   const hits = find(docs, query)
   if (x.meaning) for (const m of await meant(x.p, x.db, x.providers, docs, query).catch(() => [])) { const at = place(m.doc, m.page, m.doc.pages[m.page], m.at); if (hits.length < 12 && !hits.some(h => h.file === m.doc.name && h.at === at)) hits.push({ file: m.doc.name, at, text: m.text, score: 0 }) }
+  for (const h of hits) { const d = docs.find(d => d.name === h.file); if (d) x.cite?.({ kind: 'file', id: d.id, title: d.name, at: String(h.at) }) }
   return `${hits.map(h => `[${h.file}، ${h.at}]\n${h.text}`).join('\n\n') || 'مفيش جزء في الملفات فيه الكلام ده.'}${blind.length ? `\n\nصور وملفات ممسوحة لسه ما اتقرتش (افتحها بـ read_file لو ممكن تكون فيها الإجابة): ${blind.slice(0, 15).join('، ')}` : ''}`
 }, { resumes: true })
 
@@ -238,6 +242,62 @@ const plan = tool('ترتيب اليوم', 'plan_day', "Arrange the user's day. 
   return old.length ? `استبدال خطة ${word(a.date, 10)}. هيتحذف منها: ${old.map(e => e.title).join('، ').slice(0, 300)}` : false
 } })
 
+// ---- the two looks at a day. Counted from what is on the device, so they cost no model and work offline.
+/** What is waiting for review today and about how long it takes: a concept is a short talk, a card a few seconds, a lesson three questions. */
+export async function dueToday(q: Q, end = new Date().setHours(23, 59, 59, 999)) {
+  const n = async (sql: string) => (await q.one<{ n: number }>(sql, end))!.n, ideas = await q.all<{ name: string }>('select name from concept where due <= ? order by due limit 3', end)
+  const concepts = await n('select count(*) as n from concept where due <= ?'), cards = await n('select count(*) as n from card where due <= ?'), lessons = await n('select count(*) as n from lesson where review_at <= ?')
+  return { concepts, cards, lessons, names: ideas.map(i => i.name), minutes: Math.ceil(concepts * 2 + cards * 0.4 + lessons * 3) }
+}
+const reviewLine = (d: Awaited<ReturnType<typeof dueToday>>) => (d.minutes ? `للمراجعة (حوالي ${d.minutes} دقيقة):\n${[d.concepts ? `• ${d.concepts} مفهوم: ${d.names.join('، ')}${d.concepts > d.names.length ? '…' : ''}` : '', d.lessons ? `• ${d.lessons} درس` : '', d.cards ? `• ${d.cards} كارت` : ''].filter(Boolean).join('\n')}` : '')
+const lateItems = (q: Q, until: number) => q.all<{ id: string; title: string; at: number }>("select i.id, i.title, i.due as at from item i join project p on p.id = i.project_id where p.closed = 0 and i.who = 'me' and i.status <> 'done' and i.due <= ? order by i.due limit 30", until)
+/** The morning: appointments, what is late, and what to review. */
+export async function morning(q: Q, name: string) {
+  const late = await lateItems(q, new Date().setHours(23, 59, 59, 999))
+  return [await brief(q, name), late.length ? `خطوات في مشاريعك ميعادها جه:\n${late.slice(0, 5).map(i => `• ${i.title}`).join('\n')}` : '', reviewLine(await dueToday(q))].filter(Boolean).join('\n\n')
+}
+export type Left = { kind: 'event' | 'item'; id: string; title: string; at: number }
+/** The evening: what got done today, and what is left, each with a choice. */
+export async function evening(q: Q) {
+  const from = new Date().setHours(0, 0, 0, 0), now = Date.now()
+  const done = await q.all<{ title: string }>("select e.title from event e join touched t on t.t = 'event' and t.id = e.id where e.done = 1 and t.at >= ? union all select i.title from item i join touched t on t.t = 'item' and t.id = i.id where i.status = 'done' and t.at >= ? union all select title from task where status = 'done' and chat_id is null and updated_at >= ? limit 30", from, from, from)
+  const late: Left[] = [...(await q.all<Left>("select 'event' as kind, id, title, at from event where done = 0 and repeat = 'none' and at < ? order by at desc limit 30", now)), ...(await lateItems(q, new Date().setHours(23, 59, 59, 999))).map(i => ({ ...i, kind: 'item' as const }))].filter(l => l.title !== MASK)
+  const points = (await q.one<{ n: number }>('select coalesce(sum(points), 0) as n from study where at >= ?', from))!.n, due = await dueToday(q)
+  return { done: done.map(d => d.title), late, points, review: due }
+}
+export const eveningText = (e: Awaited<ReturnType<typeof evening>>) => [e.done.length ? `خلصت النهارده ${e.done.length}:\n${e.done.slice(0, 8).map(d => `• ${d}`).join('\n')}` : 'مفيش حاجة اتعلّم عليها إنها خلصت النهارده.', e.late.length ? `لسه مفتوح ${e.late.length}:\n${e.late.slice(0, 8).map(l => `• ${l.title}`).join('\n')}` : 'مفيش حاجة متأخرة.', e.points ? `ذاكرت بـ ${e.points} نقطة.` : '', reviewLine(e.review)].filter(Boolean).join('\n\n')
+export const moveShape = z.object({ kind: z.enum(['event', 'item']), id: z.string().min(1).max(60), to: z.enum(['done', 'tomorrow', 'week', 'at']), at: z.string().max(20).optional() })
+export type Move = z.infer<typeof moveShape>
+/** Every change worked out and checked against what is saved now, before any of them is made. */
+async function planned(q: Q, moves: Move[]) {
+  const seen = new Set<string>(), out: { m: Move; row: Row; at: number; say: string }[] = []
+  for (const m of moves) {
+    const k = `${m.kind}/${m.id}`; if (seen.has(k)) continue; seen.add(k)
+    const row = m.kind === 'event' ? await q.one("select id, title, note, at, before, repeat from event where id = ? and done = 0", m.id) : await q.one("select id, title, due as at from item where id = ? and who = 'me' and status <> 'done'", m.id)
+    if (!row || row.title === MASK) throw new Error('فيه حاجة في القايمة اتغيرت أو مش موجودة. افتح المراجعة من الأول')
+    if (m.kind === 'event' && row.repeat !== 'none' && m.to !== 'done') throw new Error(`"${row.title}" موعد بيتكرر، عدّله من المواعيد`)
+    const old = new Date(row.at ?? Date.now()), d = new Date(); d.setHours(old.getHours(), old.getMinutes(), 0, 0); d.setDate(d.getDate() + (m.to === 'week' ? 7 : 1)); const at = m.to === 'at' ? parseLocal(m.at) ?? 0 : +d
+    if (m.to !== 'done' && at <= Date.now()) throw new Error(`اكتب وقت جاي لـ "${row.title}"`)
+    out.push({ m, row, at, say: m.to === 'done' ? `خلص: ${row.title}` : `${row.title}: يتنقل لـ ${m.kind === 'item' ? localText(new Date(at)).slice(0, 10) : localText(new Date(at))}` })
+  }
+  return out
+}
+export const saidMoves = async (q: Q, moves: Move[]) => (await planned(q, moves)).map(p => p.say)
+/** All of them or none. */
+export const applyMoves = (db: Db, moves: Move[]) => db.tx(async q => {
+  const l = await planned(q, moves)
+  for (const { m, row, at } of l) {
+    if (m.kind === 'item') await (m.to === 'done' ? q.run("update item set status = 'done' where id = ?", m.id) : q.run('update item set due = ? where id = ?', at, m.id))
+    else if (m.to === 'done') await finishEvent(q, m.id)
+    else await saveEvent(q, { id: m.id, title: row.title, note: row.note, at, before: row.before, repeat: row.repeat })
+  }
+  return l.map(p => p.say)
+})
+const wrapUp = tool('مراجعة اليوم', 'review_day', "The evening look at the user's day: what got done, what is late, what to review. Call it with nothing to see it. Then, when the user says what to do with the late things, call it once with all the changes together: they see one card with every change and agree once.", { changes: { type: 'array', maxItems: 30, items: { type: 'object', required: ['kind', 'id', 'to'], properties: { kind: { type: 'string', enum: ['event', 'item'] }, id: S('exact id from the look'), to: { type: 'string', enum: ['done', 'tomorrow', 'week', 'at'] }, at: S('for at: YYYY-MM-DDTHH:mm') } } } }, [], async (a, x) => {
+  if (Array.isArray(a.changes) && a.changes.length) return `اتنفذ:\n${(await applyMoves(x.db, z.array(moveShape).max(30).parse(a.changes))).join('\n')}`
+  const e = await evening(x.db); return `${eveningText(e)}${e.late.length ? `\n\nids:\n${e.late.map(l => `${l.kind} ${l.id} ${l.title}`).join('\n')}` : ''}`
+}, { ask: async (a, x) => (Array.isArray(a.changes) && a.changes.length ? `تعديلات على يومك:\n${(await saidMoves(x.db, z.array(moveShape).max(30).parse(a.changes))).join('\n')}` : false) })
+
 // ---- what it remembers
 export async function remember(q: Q, uid: () => string, agent: string, fact: string) {
   const all = await q.all<{ body: string }>('select body from memory'); if (all.some(m => flat(m.body) === flat(fact))) return 'محفوظة من قبل'
@@ -247,10 +307,12 @@ export async function remember(q: Q, uid: () => string, agent: string, fact: str
 const forget = tool('نسيان معلومة', 'forget', 'Remove something you remember about the user, when they ask you to forget or correct it. To correct, forget it then remember the new fact.', { fact: S('the fact, in the words you were given') }, ['fact'], async (a, x) => {
   const want = flat(need(a, 'fact', 500)), all = await x.db.all<{ id: string; body: string }>('select id, body from memory'), same = all.filter(m => flat(m.body) === want), near = same.length ? same : all.filter(m => flat(m.body).includes(want) || want.includes(flat(m.body)))
   if (near.length !== 1 && !same.length) throw new Error(near.length ? `تقصد أنهي واحدة؟ ${near.map(m => m.body).join('؛ ')}` : 'مش فاكر حاجة زي دي')
-  for (const m of near) await x.db.run('delete from memory where id = ?', m.id); return `اتنست: ${near[0].body}`
+  await x.db.tx(q => logged(q, x.uid, x.taskId ?? null, async () => { for (const m of near) await q.run('delete from memory where id = ?', m.id) })); return `اتنست: ${near[0].body}`
 }, { ask: async a => `مسح من الذاكرة: ${need(a, 'fact', 500)}` })
 const recall = tool('بحث في محادثاتنا', 'search_chats', 'Search everything said and written before with this user: earlier chats and answers, what you remember about them, and their appointments. Use it when they point to something from before that is not in this conversation.', { query: S('a few words, in the language they were written in') }, ['query'], async (a, x) => {
   const find = need(a, 'query', 200), l = await library(x.db, find, 'all'), n = await library(x.db, find, 'notes')
+  for (const r of l.slice(0, 8)) x.cite?.(r.chat ? { kind: 'chat', id: r.chat, title: r.title } : { kind: 'task', id: r.task!, title: r.title })
+  for (const r of n.slice(0, 8)) x.cite?.({ kind: r.note!, id: r.id, title: r.title.slice(0, 80) })
   return [...n.slice(0, 8).map(r => `- ${r.note === 'memory' ? 'من الذاكرة' : `موعد ${localText(new Date(r.at!))}`}: ${r.title}${r.start ? ` | ${r.start.slice(0, 200)}` : ''}`), ...l.slice(0, 8).map(r => `- ${localText(new Date(r.at!)).slice(0, 10)} | ${r.title} | سأل: ${r.asked} | الرد: ${r.start.replace(/\s+/g, ' ')}`)].join('\n') || 'مفيش حاجة قديمة فيها الكلام ده'
 })
 /** A picture drawn by the device, saved as a file. */
@@ -276,4 +338,4 @@ const designTool = tool('تصميم', 'make_design', 'Make a finished design wit
   const brand = await brandOn(x.db)
   return drawn(x, designScript({ shape, title, subtitle: word(a.subtitle, 240), points: (Array.isArray(a.points) ? a.points : []).filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 6).map(s => s.trim().slice(0, 160)), badge: word(a.badge, 40), footer: word(a.footer, 160) || (brand ? contact(brand).slice(0, 160) : ''), theme: lookOf(a.theme, brand, !!x.runId), photo, ...(brand?.logo ? { logo: brand.logo } : {}) }), title)
 })
-export const deskTools: Tool[] = [chartTool, shapeTool, designTool, search, analyze, translate, plan, forget, recall]
+export const deskTools: Tool[] = [chartTool, shapeTool, designTool, search, analyze, translate, plan, wrapUp, forget, recall]

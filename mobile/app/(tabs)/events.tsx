@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { router } from 'expo-router'
 import { useState } from 'react'
 import { Button, Card, Chips, Empty, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, useApi, uuidv7 } from '../../lib/api'
@@ -13,8 +14,8 @@ const repeats = (): Record<Repeat, string> => ({ none: t('مرة واحدة', 'O
 const blank = () => ({ id: uuidv7(), title: '', note: '', time: '10:00', day: 0, date: '', before: 30, repeat: 'none' as Repeat })
 
 export default function Events() {
-  const c = useColors(), client = useQueryClient(), q = useApi<Event[]>('/events', 30_000), brief = useApi<{ time: string | null; text: string | null }>('/brief', 60_000)
-  const [f, set] = useState<ReturnType<typeof blank> | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [morning, setMorning] = useState('08:00'), [todo, setTodo] = useState(''), [ahead, setAhead] = useState(0), [sure, setSure] = useState('')
+  const c = useColors(), client = useQueryClient(), q = useApi<Event[]>('/events', 30_000), brief = useApi<{ time: string | null; text: string | null }>('/brief', 60_000), dusk = useApi<{ time: string | null; late: unknown[] }>('/evening', 60_000)
+  const [f, set] = useState<ReturnType<typeof blank> | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [morning, setMorning] = useState('08:00'), [night, setNight] = useState('21:00'), [todo, setTodo] = useState(''), [ahead, setAhead] = useState(0), [sure, setSure] = useState('')
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const save = () => {
     const hm = clock(f!.time), d = new Date(), date = f!.date.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
@@ -51,8 +52,13 @@ export default function Events() {
       {next.length ? <T w={700}>{t('الجاية', 'Upcoming')}</T> : !late.length && !f ? <Empty icon="calendar-outline" title={t('مفيش مواعيد', 'No events')} text={t('أضف موعد من هنا، أو قول للوكيل: "فكرني بكرة الساعة 5 أكلم أحمد".', 'Add one here, or tell the agent: "remind me tomorrow at 5 to call Ahmed".')} /> : null}{next.map(e => row(e))}
       {done.length ? <><T w={700}>{t('خلصت الأسبوع ده', 'Done this week')}</T>{done.slice(0, 10).map(e => <Row key={e.id}><Icon name="checkmark-circle" color={c.dim} /><T dim style={{ flex: 1 }}>{e.title}</T></Row>)}</> : null}</>}
     <T w={700}>{t('ملخص الصباح', 'Morning brief')}</T>
-    <Card style={{ gap: 12 }}><T dim>{t('مواعيدك ومهامك ومصاريف امبارح في رسالة واحدة كل يوم، من غير ما تستهلك من حصة النماذج.', 'Your events, tasks and yesterday\u2019s spending in one message each day, without using any model quota.')}</T>
+    <Card style={{ gap: 12 }}><T dim>{t('مواعيدك واللي متأخر والمفاهيم اللي عليها مراجعة ووقتها التقريبي في رسالة واحدة كل يوم، من غير ما تستهلك من حصة النماذج.', 'Your events, what is late, and what to review with the time it takes, in one message each day, without using any model quota.')}</T>
       {brief.data?.time ? <><T>{t('كل يوم الساعة', 'Every day at')} {brief.data.time}</T><Button kind="bad" busy={busy === 'brief'} title={t('وقّفه', 'Turn off')} onPress={() => act('brief', () => api('POST', '/brief', { time: null }))} /></>
         : <Row><View style={{ flex: 1 }}><TimeField label={t('الساعة', 'Time')} value={morning} onChange={setMorning} /></View><Button style={{ flex: 1, marginTop: 28 }} busy={busy === 'brief'} title={t('شغّله', 'Turn on')} onPress={() => { const hm = clock(morning); if (!hm) return setError(t('اكتب الوقت بالشكل 08:30', 'Write the time as 08:30')); act('brief', () => api('POST', '/brief', { time: hm.map(n => String(n).padStart(2, '0')).join(':') })) }} /></Row>}</Card>
+    <T w={700}>{t('مراجعة المساء', 'Evening wrap-up')}</T>
+    <Card style={{ gap: 12 }}><T dim>{t('اللي خلص واللي متأخر، وتنقل المتأخر أو تقفله كله بموافقة واحدة.', 'What got done and what is late, moved or closed together with one yes.')}</T>
+      <Button kind="soft" icon="moon" title={dusk.data?.late.length ? t(`راجع يومك (${dusk.data.late.length} مفتوح)`, `Wrap up the day (${dusk.data.late.length} open)`) : t('راجع يومك', 'Wrap up the day')} onPress={() => router.push('/evening')} />
+      {dusk.data?.time ? <><T>{t('تنبيه كل يوم الساعة', 'A reminder every day at')} {dusk.data.time}</T><Button kind="bad" busy={busy === 'dusk'} title={t('وقّف التنبيه', 'Turn off')} onPress={() => act('dusk', () => api('POST', '/evening', { time: null }))} /></>
+        : <Row><View style={{ flex: 1 }}><TimeField label={t('الساعة', 'Time')} value={night} onChange={setNight} /></View><Button style={{ flex: 1, marginTop: 28 }} busy={busy === 'dusk'} title={t('شغّله', 'Turn on')} onPress={() => { const hm = clock(night); if (!hm) return setError(t('اكتب الوقت بالشكل 08:30', 'Write the time as 08:30')); act('dusk', () => api('POST', '/evening', { time: hm.map(n => String(n).padStart(2, '0')).join(':') })) }} /></Row>}</Card>
   </Screen>
 }

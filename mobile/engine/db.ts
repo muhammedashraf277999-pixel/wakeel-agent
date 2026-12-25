@@ -178,6 +178,27 @@ ${indexed('memory', 'memory', 'body', '1', 'new.body')}
 ${indexed('event', 'event', 'title, note', '1', "new.title || ' ' || new.note")}
 pragma user_version = 17;`
 
+/** Everything that belongs to the person and moves with them, parents before children. Settings go with it too, but have no row of their own here. */
+export const KEPT = ['provider', 'agent', 'tool', 'space', 'chat', 'course', 'lesson', 'exam', 'deck', 'card', 'study', 'learner', 'concept', 'attempt', 'task', 'run', 'step', 'revision', 'file', 'memory', 'rule', 'memory_log', 'clash', 'saved', 'event', 'expense', 'bill', 'post', 'film', 'project', 'item'] as const
+// When each row was last changed or deleted, kept by triggers so no writer can forget it. A deleted row leaves its id and time, nothing else.
+const NOW = "cast(unixepoch('subsec') * 1000 as integer)"
+const stamp = (t: string) => ['insert', 'update', 'delete'].map(on => `create trigger touch_${t}_${on} after ${on} on ${t} begin insert into touched (t, id, at, gone) values ('${t}', ${on === 'delete' ? 'old' : 'new'}.id, ${NOW}, ${on === 'delete' ? 1 : 0}) on conflict (t, id) do update set at = excluded.at, gone = excluded.gone; end;`).join('\n')
+const V18 = `
+create table attempt (id text primary key, concept_id text not null, knows text not null, reason text, hints integer not null default 0, at integer not null);
+create index attempt_concept on attempt (concept_id, at);
+alter table concept add column reason text;
+alter table concept add column mixed text not null default '';
+alter table provider add column cap_tokens integer;
+alter table provider add column light text;
+alter table provider add column strong text;
+create table memory_log (id text primary key, t text not null, ref text not null, was text, now text, task_id text, at integer not null, undone integer not null default 0);
+create index memory_log_task on memory_log (task_id);
+create table clash (id text primary key, t text not null, ref text not null, body text not null, at integer not null);
+create table touched (t text not null, id text not null, at integer not null, gone integer not null default 0, primary key (t, id)) without rowid;
+${['memory', 'rule', 'event'].map(t => `create trigger ${t}_gone after delete on ${t} begin delete from clash where t = '${t}' and ref = old.id; delete from memory_log where t = '${t}' and ref = old.id and undone = 0; end;`).join('\n')}
+${KEPT.map(stamp).join('\n')}
+pragma user_version = 18;`
+
 export async function wrap(raw: RawDb): Promise<Db> {
   await raw.exec('pragma foreign_keys = on; pragma journal_mode = wal; pragma secure_delete = on;')
   const { user_version } = (await raw.all('pragma user_version', []))[0]
@@ -198,6 +219,7 @@ export async function wrap(raw: RawDb): Promise<Db> {
   if (user_version < 15) await raw.exec(`begin; ${V15} commit;`)
   if (user_version < 16) await raw.exec(`begin; ${V16} commit;`)
   if (user_version < 17) await raw.exec(`begin; ${V17} commit;`)
+  if (user_version < 18) await raw.exec(`begin; ${V18} commit;`)
   // One connection: statements and transactions take turns, so nothing slips into another caller's transaction.
   let tail: Promise<unknown> = Promise.resolve()
   const turn = <T>(fn: () => Promise<T>) => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p }
