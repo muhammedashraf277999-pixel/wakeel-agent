@@ -17,7 +17,7 @@ import { Wrong } from '../../components/wrong'
 import { Call, Mic, Speak, type Heed } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, t } from '../../lib/i18n'
-import { copyText, pickAndUpload, pickPhoto } from '../../lib/transfer'
+import { copyText, pickPhoto, pickToAsk } from '../../lib/transfer'
 
 type Mode = 'auto' | 'assistant' | 'teacher'
 type Message = { mode: 'assistant' | 'teacher' | null; id: string; prompt: string; status: string; images: number; quiz: string | null; result: string | null; error: string | null; notes: Notes; files: { id: string; name: string }[]; steps: { id: string; name: string; title: string; status: string; args: string | null }[] }
@@ -58,7 +58,7 @@ export default function Chat() {
   const photo = (camera: boolean) => act(async () => { const p = await pickPhoto(camera); if (p) setImages(a => [...a, p.id].slice(-5)); setAdds(false) })
   useEffect(() => { if (camera === '1') photo(Platform.OS !== 'web') }, [])
   const attach = <>
-    {tool('attach', t('أرفق ملف', 'Attach a file'), () => act(async () => { const name = await pickAndUpload(); if (name) setText(s => `${s}${s ? '\n' : ''}${t('الملف', 'File')}: ${name}`) }))}
+    {tool('attach', t('أرفق ملف', 'Attach a file'), () => act(async () => { const name = await pickToAsk(); if (name) setText(s => `${s}${s ? '\n' : ''}${t('الملف', 'File')}: ${name}`) }))}
     {tool('image-outline', t('أرفق صورة', 'Attach a picture'), () => photo(false))}
     {Platform.OS === 'web' ? null : tool('camera-outline', t('صوّر', 'Camera'), () => photo(true))}
   </>

@@ -24,7 +24,7 @@ import { oddNumbers, renumber } from '../../mobile/engine/research'
 import { createRouter, fit, kindOf } from '../../mobile/engine/route'
 import { flashModels } from '../../mobile/engine/gemini'
 import { needsYes } from '../../mobile/engine/tools'
-import { watchVideo, youtubeId } from '../../mobile/engine/video'
+import { nothingSent, onlySummary, toWatch, watchVideo, youtubeId } from '../../mobile/engine/video'
 import { closedSite, feedText, youtubeFeed, pageText, parseBing, parseDuck, parseNews, relevant, searchAll, searchWeb, wasSeen } from '../../mobile/engine/web'
 import { folder, guardedFetch, isPublicIp, nodePlatform } from '../platform'
 import { readIcal } from '../../mobile/engine/calendar'
@@ -346,11 +346,18 @@ assert.equal(youtubeId('https://evil.test/youtube.com/watch?v=dQw4w9WgXcQ'), nul
   }
   { const n = hits.length, r = await searchAll(p, ['خبر', 'news', 'خبر'], undefined, []); assert.equal(hits.slice(n).filter(h => h.includes('bing.com/search') && !h.includes('format=rss')).length, 4); assert.equal(r.match(/https:\/\/n\.test\S*/g)!.length, new Set(r.match(/https:\/\/n\.test\S*/g)).size); ok('one search asks in several wordings and lists each page once') }
   const G = [{ name: 'Gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', api_key: 'k', model: 'x', models: ['gemini-3.8-flash', 'gemini-2.5-flash'] }], Q = [{ name: 'Groq', base_url: 'https://api.groq.com/openai/v1', api_key: 'k', model: 'x' }]
-  const db = { one: async (_: string, name: string) => (name === 'v.mp4' ? { data: mp4 } : null) } as any, x = { p, db, providers: G, seen: ['https://youtu.be/dQw4w9WgXcQ https://c.test/a.mp4 https://www.tiktok.com/@a/video/1'], mediaMax: 1000 }
+  const db = { one: async (_: string, name: string) => (name === 'v.mp4' ? { name, data: mp4 } : null), all: async () => [] } as any, x = { p, db, providers: G, seen: ['https://youtu.be/dQw4w9WgXcQ https://c.test/a.mp4 https://www.tiktok.com/@a/video/1'], mediaMax: 1000 }
   assert.equal(await watchVideo(x, 'https://youtu.be/dQw4w9WgXcQ', 'لخص', 20, 40), 'SUMMARY'); assert.ok(hits.at(-1)!.includes('"start_offset":"1200s"') && hits.at(-1)!.includes('watch?v=dQw4w9WgXcQ')); assert.ok(!hits.join().includes('key='))
   hits.length = 0; assert.equal(await watchVideo(x, 'v.mp4', 'لخص'), 'SUMMARY'); assert.equal(await watchVideo(x, 'https://c.test/a.mp4', 'لخص'), 'SUMMARY'); assert.equal(hits.filter(h => h.startsWith('DELETE')).length, 2)
   assert.match(await watchVideo({ ...x, providers: Q }, 'v.mp4', 'لخص'), /\[1:05\] hello/)
   for (const [v, o] of [['https://youtu.be/dQw4w9WgXcQ', { providers: Q }], ['https://youtu.be/aaaaaaaaaaa', {}], ['https://www.tiktok.com/@a/video/1', {}], ['no.mp4', {}], ['https://evil.test/x.mp4', {}]] as const) await assert.rejects(watchVideo({ ...x, ...o }, v, 'x'), v)
+  { // Longer than one look: parts of an hour, until the video ends. A name written a little differently is still found, and with no key the device's own hearing is used.
+    const asked: any[] = [], long = { ...x, p: { fetch: async (u: string, r: any) => { if (!u.includes(':generateContent')) return R(404); const b = JSON.parse(r.body).contents[0].parts, m = b[0].video_metadata; asked.push(m); return !m.end_offset ? R(429, { error: { message: 'Quota exceeded: input_token_count per minute' } }) : R(200, { candidates: [{ content: { parts: [{ text: m.start_offset === '7200s' ? 'NOTHING_HERE' : `PART ${m.start_offset}` }] } }] }) } } as any }
+    const all = await watchVideo(long, 'https://youtu.be/dQw4w9WgXcQ', 'لخص', undefined, undefined, 1); assert.match(all, /الجزء من 0:00:\nPART undefined[^]*الجزء من 60:00:\nPART 3600s$/); assert.equal(asked[0].fps, 0.2)
+    const mine = { ...x, providers: [], db: { one: async (_: string, n: string) => (n === 'فيديو 1.mp4' ? { name: n, data: mp4 } : null), all: async () => [{ name: 'فيديو 1.mp4' }] } as any }; await assert.rejects(watchVideo(mine, 'فيديو_1.mp4', 'x'), /Gemini/); assert.match(await watchVideo({ ...mine, hear: async () => '[0:00] كلام' }, 'فيديو_1.mp4', 'x'), /^الصوت مكتوب[^]*كلام/)
+    assert.deepEqual(toWatch('لخصلي الفيديو ده: \nالملف: a b.mp4'), { source: 'a b.mp4', want: 'لخصلي الفيديو ده:', file: true }); assert.equal(toWatch('لخص https://youtu.be/dQw4w9WgXcQ?si=1')!.file, false); assert.equal(toWatch('شوف https://page.test/a'), null); assert.ok(nothingSent('لخصلي الفيديو ده في نقاط بتوقيتها، وقولي أهم اللي اتقال: '.replace('وقولي أهم اللي اتقال', 'من الفيديو'))); assert.ok(nothingSent('لخصلي الفيديو ده في نقاط بتوقيتها، وقولي أهم اللي اتقال: ')); assert.ok(!nothingSent('لخص الفيديو ده: https://x.test/a')); assert.ok(onlySummary('لخصلي الفيديو') && !onlySummary('لخصه في PDF'))
+    ok('a video over an hour is watched in parts, and a file is found and heard whatever is missing')
+  }
   assert.equal(detectMime('a.mp4', bytes('MZ not a video')), null); assert.equal(detectMime('a.mp3', bytes('ID3xxxxxxxxx')), 'audio/mpeg'); assert.equal(detectMime('a.constructor', bytes('x')), null); ok('video: YouTube, file, direct address, sound only')
 }
 
@@ -565,6 +572,15 @@ watched = 'price 12'; await again2(); await until('change', () => notices.some(x
   assert.match(await said([['make_flow', { title: 'من الشات', steps: ['a', 'b'], cron: '0 8 * * *' }]]), /سلسلة من 2/); assert.equal((await api('GET', '/tasks')).filter((x: any) => x.title.startsWith('من الشات')).length, 2)
   assert.deepEqual(await api('GET', '/draft/job'), { value: null }); await api('POST', '/draft/job', { value: { role: 'محاسب' } }); assert.equal((await api('GET', '/draft/job')).value.role, 'محاسب'); await refused(api('POST', '/draft/job', { value: { role: {} } }), 400)
   ok('a chain runs in order, reports once, starts once, and goes as a whole')
+}
+{
+  // A video that came with the request is opened before any model is asked, and what was not done is not called done.
+  const mp4 = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 109, 112, 52, 50, 0, 0, 0, 0]); await api('POST', '/files', { name: 'talk.mp4', data: mp4 })
+  const t = id(); await api('POST', '/tasks', { id: t, prompt: 'اعمل جدول بأهم اللي اتقال\nالملف: talk.mp4', telegram: false }); const d = await wait(t, 'failed'); assert.equal(d.steps[1].name, 'watch_video'); assert.match(d.runs[0].error, /فهم الصوت من غير نت/)
+  const n = id(); await api('POST', '/tasks', { id: n, prompt: 'لخصلي الفيديو ده في نقاط بتوقيتها، وقولي أهم اللي اتقال: ', telegram: false }); assert.match((await wait(n, 'failed')).runs[0].error, /مفيش فيديو/)
+  const y = id(); await api('POST', '/tasks', { id: y, prompt: 'لخص https://youtu.be/dQw4w9WgXcQ', telegram: false }); assert.match((await wait(y, 'failed')).runs[0].error, /مفتاح Gemini/)
+  const g = id(); await api('POST', '/tasks', { id: g, prompt: 'معلش الملف مش شغال', telegram: false }); await wait(g, 'failed')
+  ok('a video that came with a request is opened first, and what was not done says so')
 }
 {
   // Several things in one message: each a task of its own, once, and one job with steps stays one.

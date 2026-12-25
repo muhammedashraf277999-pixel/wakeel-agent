@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import Native from '../modules/wakeel-native'
 import { api } from './api'
+import { sheetOf } from '../engine/files'
 
 const shared = new Directory(Paths.cache, 'shared')
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -39,6 +40,17 @@ export async function pickMedia(many: boolean, take: (f: { name: string; data: U
     } catch (e) { bad.push(`${name}: ${(e as Error).message}`) }
   }
   return bad
+}
+/** For a question about a file. Of a large video only its sound and frames are kept, so it is ready in seconds and an hour of it fits. */
+export async function pickToAsk(): Promise<string | null> {
+  const r = await File.pickFileAsync(); if (r.canceled) return null
+  const f = r.result, name = await nameOf(f), size = f.size ?? 0, video = f.type?.startsWith('video/') || /\.(mp4|m4v|webm|mov|3gp|mkv|avi)$/i.test(name)
+  if (video && size > 15e6) {
+    const l = await Native.lightClip(f.uri)
+    if (l.sound) { const kept = (await api<{ name: string }>('POST', '/files', { name: `${name.replace(/\.\w+$/, '').slice(0, 80)}.m4a`, data: l.sound })).name; if (l.sheet) await api('POST', '/files', { name: sheetOf(kept), data: l.sheet }); return kept }
+  }
+  if (size > 60e6) throw new Error(video ? 'الفيديو كبير ومفيش فيه صوت أقدر أسمعه. قصّره أو قلل جودته.' : 'الملف أكبر من 60 ميجا.')
+  return (await api('POST', '/files', { name, data: await f.bytes() })).name
 }
 export async function pickAndUpload(space?: string): Promise<string | null> { const f = await pickBytes(); return f && (await api('POST', '/files', { ...f, space })).name }
 export const hasCamera = true

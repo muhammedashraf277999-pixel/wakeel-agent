@@ -20,17 +20,19 @@ object Gift {
   }
   fun read(c: Context, i: Intent): Map<String, Any?> {
     @Suppress("DEPRECATION") val uri = i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-    val out = mutableMapOf<String, Any?>("text" to listOfNotNull(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()).distinct().joinToString("\n").take(20_000), "name" to null, "mime" to null, "data" to null, "error" to null)
+    val out = mutableMapOf<String, Any?>("text" to listOfNotNull(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()).distinct().joinToString("\n").take(20_000), "name" to null, "mime" to null, "data" to null, "sheet" to null, "error" to null)
     if (uri == null) return out
     if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().substringAfterLast('@').startsWith(c.packageName)) return out.apply { put("error", "refused") }
+    val type = c.contentResolver.getType(uri) ?: i.type.orEmpty()
     try {
       val data = c.contentResolver.openInputStream(uri)?.use { s ->
         val all = ByteArrayOutputStream(); val buf = ByteArray(65536)
-        while (true) { val n = s.read(buf); if (n < 0) break; all.write(buf, 0, n); if (all.size() > MOST) return out.apply { put("error", "big") } }
+        while (true) { val n = s.read(buf); if (n < 0) break; all.write(buf, 0, n); if (all.size() > MOST) { out["error"] = "big"; return@use null } }
         all.toByteArray()
       }
-      out["name"] = nameOf(c, uri) ?: "shared"; out["mime"] = c.contentResolver.getType(uri) ?: i.type; out["data"] = data
-    } catch (e: Exception) { out["error"] = "read" }
+      if (data != null) { out["name"] = nameOf(c, uri) ?: "shared"; out["mime"] = c.contentResolver.getType(uri) ?: i.type; out["data"] = data }
+      if (data == null && out["error"] == "big" && type.startsWith("video/")) { val l = Clip.light(c, uri); val s = l["sound"]; if (s != null) { out["error"] = null; out["name"] = "${(nameOf(c, uri) ?: "video").substringBeforeLast('.').take(80)}.m4a"; out["mime"] = "audio/mp4"; out["data"] = s; out["sheet"] = l["sheet"] } }
+    } catch (e: ControlError) { out["error"] = "big" } catch (e: Exception) { out["error"] = "read" }
     return out
   }
 }

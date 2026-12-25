@@ -6,7 +6,8 @@ import { cleanCode, syncer, tidy } from './sync'
 import { choose } from './merge'
 import { applyMoves, evening, eveningText, morning, moveShape, remember, saidMoves } from './desk'
 import { localModels, localTag } from './local'
-import { detectMime, MAX_FILE, saveFile } from './files'
+import { detectMime, isMedia, MAX_FILE, saveFile } from './files'
+import { HEARD, nothingSent, onlySummary, toWatch } from './video'
 import { pdfPage, xlsx } from './office'
 import { exportAll, inside, importAll, LOCAL, lockWith, mergeAll, openBackup } from './backup'
 import { calendarBetween, entryText, isIcal, readIcal } from './calendar'
@@ -69,6 +70,10 @@ const picksTime = (args: string) => { try { return JSON.parse(args).pick_time ==
 /** Steps whose question already says in words everything that will be written. */
 const SAID = new Set(['notion_task', 'notion_edit'])
 /** Tools at hand in small talk, and the one that opens the others. */
+/** The step that opens what came with the request. */
+const CLIP = 'attached'
+const GAVE_UP = /(?<!\p{L})(مش (شغال|هعرف|هقدر|قادر|عارف)|م[اه]? ?[اأ]?قدرتش|ما ?عرفتش|مقدرش|ما ?[اأ]قدرش|لا أستطيع|لا يمكنني|لم أتمكن|لم أستطع)(?!\p{L})|\b(can ?not|can't|unable to|could ?n.t)\b/iu
+const gaveUp = (s: string) => s.length < 400 && GAVE_UP.test(s)
 const MORE = 'more_tools', TALK = new Set(['web_search', 'read_web', 'read_page', 'watch_video', 'remember', MORE])
 const WORK = /اعمل|ارسم|صمم|اكتب|ملف|فايل|ابعت|فكرني|ذكرني|احفظ|جدول|لخص|ترجم|حلل|رتب|فيديو|صور|موعد|مواعيد|ميعاد|[اإ]يميل|https?:|\b(pdf|word|excel|file|email|mail|remind|schedule|draw|send|make|create|write|build|translate|analy[sz]e|plan|summar\w*|video|picture|image|photo)\b/i
 /** Asks for something real, though none of the words above is in it. */
@@ -461,7 +466,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         await saveFilm(db, id, f); return told(f, await makeFilm({ ...s, runId: run.id, tick: (label, done, total) => tick(w, label, done, total, {}) }, id, f, alive))
       } } : {}),
       ...(t.item ? {} : { goals: (a: Row) => goalTalk(seen, a) }),
-      follow: a => followTalk(db, a, agent.id, run.id),
+      follow: a => followTalk(db, a, agent.id, run.id), hear: async d => (await ear.ready() ? ear.hear(d, true) : null),
       images: got.pictures, meaning: got.manner.meaning, providers: got.providers, uid, ask: async (kind, messages) => { const r = await router.chat(got.providers, kind, null, messages, []); const out = typeof r.message.content === 'string' ? r.message.content.trim() : ''; if (!out) throw new Error(SORRY); return out }, apps: got.apps, folder: got.folder, mail: got.mail, ical: got.ical, links: got.links,
       hold: async () => { for (let i = 0; phoneRun && phoneRun !== run.id; i++) { if (i > 240 || !x.live) throw new Error('مهمة تانية بتستخدم الموبايل'); await sleep(500) } phoneRun = run.id }, agentId: agent.id, runId: run.id, canSchedule: (!t.by_run || got.parted) && !t.cron && !t.item, seen: [t.prompt, ...got.past.filter(m => m.role === 'user').map(m => String(m.content))], said: [...(t.prompt.length < 200 ? got.past.filter(m => m.role === 'user').slice(-2).map(m => String(m.content)) : []), t.prompt].join('\n'),
       flow: async f => void await db.tx(q => createFlow(q, { id: uid(), telegram: !!t.telegram || !!t.chat_id, agentId: agent.id, ...f }, uid, run.id)),
@@ -546,6 +551,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     }
     const split = () => steps.find(st => st.kind === 'tool' && nameOf(st) === SPLIT)
     const finish = async (status: 'done' | 'failed', out: string) => {
+      // Words that say it was not done, with nothing done behind them, are not a success.
+      if (status === 'done' && !t.chat_id && !t.watch && !digest && !split() && !steps.some(st => st.kind === 'tool' && st.status === 'done' && nameOf(st) !== MORE) && gaveUp(out)) status = 'failed'
       if (status === 'done' && !t.digest && !split() && kind !== 'code') out = await delivered(out)
       out = plainWords(out, [...tools.values()].map(z => ({ name: z.def.function.name, title: z.title })))
       const same = !!t.watch && status === 'done' && out.trim().startsWith(SAME_MARK)
@@ -618,8 +625,18 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         if (l.length === 1) return await finish('done', all ? [parts(l[0].id), foot, silent(got1[0].missing)].filter(Boolean).join('\n\n') : `مفيش أخبار جديدة عن "${l[0].topic}" في المصادر اللي بتابعها. لو ده اتكرر، اكتب الموضوع بكلمات أبسط أو زوّد مواقع.${got1[0].missing.length ? `\n\nمصادر ما ردتش: ${got1[0].missing.join('، ')}` : ''}`)
         return await finish('done', [got1.map(z => `- **${z.x.topic}**: ${z.stories.length ? `${z.stories.length} جديد` : 'مفيش جديد'}`).join('\n'), ...got1.map(z => [`# ${z.x.topic}`, parts(z.x.id) || 'مفيش جديد النهارده في المصادر اللي بتابعها.', silent(z.missing)].filter(Boolean).join('\n\n')), foot].filter(Boolean).join('\n\n'))
       }
+      if (!steps.length && !t.film && !digest && !got.images.length && !got.past.length && nothingSent(t.prompt)) return await finish('failed', 'مفيش فيديو ولا ملف وصل مع الرسالة. ابعتها تاني ومعاها الرابط، أو ارفع الملف من علامة المشبك واستنى لحد ما اسمه يظهر.')
+      // A video or a recording that came with the request is opened first, whatever the model is.
+      const clip = !steps.length && !t.film && !digest && !t.item && !got.images.length && !got.course ? toWatch(t.prompt) : null
+      if (clip && (!clip.file || isMedia((await db.one<{ mime: string }>('select mime from file where name = ? order by created_at desc limit 1', clip.source))?.mime ?? ''))) {
+        const args = JSON.stringify({ source: clip.source, want: clip.want.slice(0, 2000) })
+        steps = await save(async q => {
+          await q.run("insert into step (id, run_id, seq, kind, model, output, status) values (?,?,0,'model','',?,'done')", uid(), run.id, JSON.stringify({ role: 'assistant', content: '', tool_calls: [{ id: CLIP, type: 'function', function: { name: 'watch_video', arguments: args } }] }))
+          await q.run("insert into step (id, run_id, seq, kind, input, status) values (?,?,1,'tool',?,'approved')", uid(), run.id, JSON.stringify({ callId: CLIP, name: 'watch_video', args, title: 'مشاهدة فيديو' })); return load(q)
+        })
+      }
       // Several separate things in one message become tasks of their own. Only the person's words are read here, before anything from outside.
-      if (!steps.length && !t.cron && !t.by_run && !t.item && !t.watch && !t.after && !got.images.length && !got.course && !got.role && !teach && !redo && !x.formed.has(taskId) && maySplit(t.prompt)) {
+      if (!steps.length && !t.cron && !t.by_run && !t.item && !t.watch && !t.after && !got.images.length && !got.course && !got.role && !teach && !redo && !clip && !x.formed.has(taskId) && maySplit(t.prompt)) {
         w.label = 'بيفهم الطلب'
         const parts = await router.chat(got.providers, 'fast', lane, [{ role: 'system', content: `${SPLIT_ASK}\nNow: ${nowText()}` }, { role: 'user', content: `${got.past.length ? `<earlier>\n${got.past.slice(-4).map(m => cut(String(m.content), 700)).join('\n')}\n</earlier>\n` : ''}<message>\n${t.prompt}\n</message>` }], []).then(r => partsFrom(String(r.message.content ?? ''))?.map(z => ({ ...z, ...timing(z) })), e => { if (e instanceof NetworkError || e instanceof QuotaError) throw e }).catch(e => { if (e instanceof NetworkError || e instanceof QuotaError) throw e }) // a time that cannot be: the message goes on whole
         if (parts) steps = await save(async q => {
@@ -659,7 +676,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
             // The very same question in one run has the same answer: nothing is searched or opened twice.
             st.output = same ? same.output! : (await tool.run(args, ctx)).slice(0, 15_000); st.status = 'done'; if (!w.stage?.whole) w.stage = undefined
           } catch (e) {
-            if (e instanceof LockedError || (tool?.resumes && (e instanceof NetworkError || e instanceof QuotaError))) { await save(q => q.run("update step set status = 'approved' where id = ?", st.id)); throw e }
+            if (e instanceof LockedError || ((tool?.resumes || JSON.parse(st.input!).callId === CLIP) && (e instanceof NetworkError || e instanceof QuotaError))) { await save(q => q.run("update step set status = 'approved' where id = ?", st.id)); throw e }
             if (e instanceof StoppedByUser) await db.run("update task set status = 'cancelled', next_run_at = null, updated_at = ? where id = ?", Date.now(), taskId)
             st.status = 'failed'; st.output = `خطأ: ${errorText(e)}`; if (st.output.includes(MISSHAPEN)) st.output += ' ما تناديش الأداة دي تاني، كمّل من غيرها وقول لصاحبك إيه اللي ما اتعملش.' }
           if (tool?.web && st.status === 'done') ctx.seen.push(st.output)
@@ -683,6 +700,11 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
           p.notify('الوكيل محتاج موافقتك', t.title)
           if (t.telegram) await askOnTelegram(x, t.title, steps.filter(st => st.status === 'waiting_approval'))
           return
+        }
+        if (steps.length === 2 && steps[1].kind === 'tool' && JSON.parse(steps[1].input!).callId === CLIP) {
+          const seen = steps[1], want = String(JSON.parse(JSON.parse(seen.input!).args).want)
+          if (seen.status === 'failed') return await finish('failed', String(seen.output).replace(/^خطأ: /, ''))
+          if (onlySummary(want) && !seen.output!.startsWith(HEARD) && seen.output!.length < 7000) return await finish('done', seen.output!)
         }
         const draft = () => { const i = steps.findIndex(z => z.kind === 'model' && z.seq >= run.since && JSON.parse(z.output!).role === 'user'); return i > 0 ? String(JSON.parse(steps[i - 1].output!).content) : '' }
         const failed = new Map<string, number>()
@@ -1106,11 +1128,11 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       const hit = open.find(st => { const i = JSON.parse(st.input); return ASKS.has(i.name) && replied.startsWith(bare(`${ASK} ${question(i.args)}`).slice(0, 3000).trim()) })
       if (hit) return void await x.db.tx(q => answer(q, hit.id, msg.slice(0, 4000)))
     }
-    const m = u.message ?? {}, photo = m.photo?.at(-1), voice = m.voice ?? m.audio
-    if (photo || voice || m.document) {
-      const f = photo ?? voice ?? m.document
-      if (f.file_size > MAX_FILE) return say(token, chatId, 'الملف أكبر من 10 ميجا.')
-      const { file_path } = await tg(token, 'getFile', { file_id: f.file_id }), r = await p.fetch(`${TG}/file/bot${token}/${file_path}`, { timeout: 60_000, max: MAX_FILE }, !!opt.telegram)
+    const m = u.message ?? {}, photo = m.photo?.at(-1), voice = m.voice ?? m.audio, film = m.video ?? m.video_note ?? (/^video\//.test(m.document?.mime_type ?? '') ? m.document : null), most = film ? 20_000_000 /* all that Telegram hands to a bot */ : MAX_FILE
+    if (photo || voice || film || m.document) {
+      const f = photo ?? voice ?? film ?? m.document
+      if (f.file_size > most) return say(token, chatId, film ? 'الفيديو أكبر من 20 ميجا، وده أقصى حاجة تيليجرام بيسمحلي أنزلها. ارفعه من التطبيق وهلخصه.' : 'الملف أكبر من 10 ميجا.')
+      const { file_path } = await tg(token, 'getFile', { file_id: f.file_id }), r = await p.fetch(`${TG}/file/bot${token}/${file_path}`, { timeout: film ? 300_000 : 60_000, max: most }, !!opt.telegram)
       if (r.status !== 200) throw new ApiError(502, 'معرفتش أنزل الملف من تيليجرام')
       if (voice) {
         const said = await heard(x.db, 'voice.ogg', r.body)
@@ -1118,8 +1140,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         await say(token, chatId, `سمعت: ${said}`)
         return void await x.db.tx(q => createTask(q, { id: fromUpdate(u.update_id, chat.id), prompt: said.slice(0, 20_000), telegram: true }))
       }
-      const fid = uid(), name = await saveFile(x.db, fid, photo ? `photo-${u.update_id}.jpg` : m.document.file_name ?? 'file.txt', r.body), image = /\.(jpe?g|png|webp)$/i.test(name), want = String(m.caption ?? '').trim()
-      return void await x.db.tx(q => createTask(q, { id: fromUpdate(u.update_id, chat.id), prompt: `${want || (image ? 'اشرح اللي في الصورة، ولو فاتورة أو مستند طلّع بياناته المهمة.' : 'لخص الملف ده.')}\nالملف: ${name}`, telegram: true, ...(image ? { images: [fid] } : {}) }))
+      const fid = uid(), name = await saveFile(x.db, fid, photo ? `photo-${u.update_id}.jpg` : film ? film.file_name ?? `video-${u.update_id}.mp4` : m.document.file_name ?? 'file.txt', r.body, null, film ? p.mediaMax : MAX_FILE), image = /\.(jpe?g|png|webp)$/i.test(name), want = String(m.caption ?? '').trim()
+      return void await x.db.tx(q => createTask(q, { id: fromUpdate(u.update_id, chat.id), prompt: `${want || (image ? 'اشرح اللي في الصورة، ولو فاتورة أو مستند طلّع بياناته المهمة.' : film ? 'لخص الفيديو ده في نقاط بتوقيتها، وقول أهم اللي اتقال.' : 'لخص الملف ده.')}\nالملف: ${name}`, telegram: true, ...(image ? { images: [fid] } : {}) }))
     }
     if (!msg) return say(token, chatId, 'ابعتلي المهمة مكتوبة أو رسالة صوتية أو صورة.')
     if (msg === '/start' || msg === '/help') return say(token, chatId, 'اكتب المهمة عادي وهنفذها، مثلاً: "كل يوم الساعة 8 الصبح ابعتلي ملخص أخبار التكنولوجيا".\n/tasks يعرض مهامك المفتوحة، و/list يعرض قائمتك الثابتة.')

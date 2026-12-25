@@ -1,6 +1,6 @@
 import Native from '../modules/wakeel-native'
 
-export type Gift = { text: string; name: string | null; mime: string | null; data: Uint8Array | null; error: 'refused' | 'big' | 'read' | null }
+export type Gift = { text: string; name: string | null; mime: string | null; data: Uint8Array | null; sheet?: Uint8Array | null; error: 'refused' | 'big' | 'read' | null }
 let held: Gift | null = null
 /** Calls `on` when something shared from another app is waiting, now or later. */
 export function onShared(on: () => void) {

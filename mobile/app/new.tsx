@@ -8,7 +8,7 @@ import { TimeField } from '../components/time'
 import { Mic } from '../components/voice'
 import { api, useApi, uuidv7 } from '../lib/api'
 import { dayName, t } from '../lib/i18n'
-import { pickAndUpload, pickPhoto } from '../lib/transfer'
+import { pickPhoto, pickToAsk } from '../lib/transfer'
 
 export default function New() {
   const client = useQueryClient()
@@ -41,7 +41,7 @@ export default function New() {
   }
   const attach = async () => {
     setBusy('file'); setError('')
-    try { const name = await pickAndUpload(); if (name) { setPrompt(p => `${p}${p ? '\n' : ''}${t('الملف', 'File')}: ${name}`); client.invalidateQueries({ queryKey: ['/files'] }) } } catch (e) { setError((e as Error).message) }
+    try { const name = await pickToAsk(); if (name) { setPrompt(p => `${p}${p ? '\n' : ''}${t('الملف', 'File')}: ${name}`); client.invalidateQueries({ queryKey: ['/files'] }) } } catch (e) { setError((e as Error).message) }
     setBusy(null)
   }
   const photo = async (camera: boolean) => {

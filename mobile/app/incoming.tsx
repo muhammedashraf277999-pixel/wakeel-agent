@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { useState } from 'react'
 import { Button, Card, Empty, Field, Icon, Note, Row, Screen, T, useColors, type IconName } from '../components/ui'
+import { sheetOf } from '../engine/files'
 import { api, uuidv7 } from '../lib/api'
 import { t } from '../lib/i18n'
 import { asPhoto, dropGift, gift } from '../lib/incoming'
@@ -12,7 +13,7 @@ export default function Incoming() {
   if (!g) return <Screen back title={t('اللي شاركته', 'Shared with me')}><Empty icon="share-social-outline" title={t('مفيش حاجة', 'Nothing here')} text={t('من أي تطبيق دوس مشاركة واختار وكيلي.', 'Tap share in any app and choose Wakeel.')} /></Screen>
   const link = g.text.match(/https?:\/\/\S+/)?.[0] ?? null, image = !!g.mime?.startsWith('image/'), media = /^(video|audio)\//.test(g.mime ?? ''), subject = (g.name ?? g.text.split('\n')[0]).slice(0, 80)
   const leave = () => { dropGift(); client.invalidateQueries() }
-  const save = async () => { const f = await api<{ id: string; name: string }>('POST', '/files', image ? { name: `photo-${Date.now()}.jpg`, data: await asPhoto(g.data!) } : { name: g.name, data: g.data }); return f }
+  const save = async () => { const f = await api<{ id: string; name: string }>('POST', '/files', image ? { name: `photo-${Date.now()}.jpg`, data: await asPhoto(g.data!) } : { name: g.name, data: g.data }); if (g.sheet) await api('POST', '/files', { name: sheetOf(f.name), data: g.sheet }); return f }
   const ask = async (k: string, what: string) => {
     setBusy(k); setError('')
     try {

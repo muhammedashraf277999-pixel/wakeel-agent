@@ -57,6 +57,8 @@ export type RunCtx = {
   meaning?: boolean
   /** One question to a model, outside the conversation. */
   ask: (kind: Kind, messages: Message[]) => Promise<string>
+  /** The words of a recording, written on the device itself. Null when that is not set up. */
+  hear?: (sound: Uint8Array) => Promise<string | null>
   /** The chat this work belongs to, where a course can live. */
   chatId?: string | null
   /** Sites that refused in this run, with the reason, so they are not asked again. */
@@ -123,7 +125,7 @@ const builtin: Tool[] = [
     return checkFacts(x.p, l, await tavilyKey(x), x.providers, s => void x.seen.push(s))
   } },
   { title: 'قراءة صفحة', web: true, def: def('read_page', 'Read a web page or online PDF, or list the newest videos of a YouTube playlist or channel. The address must come from the user, a search result or a page already read.', { url: S('full address') }), run: (a, x) => readPage(x, str(a, 'url', 2000)) },
-  { title: 'مشاهدة فيديو', web: true, def: def('watch_video', "Watch a video or listen to a recording and get its summary, key points with times and what is on screen. Takes a public YouTube address, a direct address of a video file, or the exact name of one of the user's files. For a video over 40 minutes call it once per part.", { source: S('address or file name'), want: S('what the user wants from it, in their words'), from_minute: { type: 'number' }, to_minute: { type: 'number' } }, ['source', 'want']), run: (a, x) => watchVideo({ ...x, mediaMax: x.p.mediaMax }, str(a, 'source', 2000).trim(), str(a, 'want', 2000), Number(a.from_minute) || undefined, Number(a.to_minute) || undefined) },
+  { title: 'مشاهدة فيديو', web: true, def: def('watch_video', "Watch a video or listen to a recording and get its summary, key points with times and what is on screen. Takes a public YouTube address, a direct address of a video file, or the exact name of one of the user's files. A video of any length is watched whole; give minutes only when they ask about one part.", { source: S('address or file name'), want: S('what the user wants from it, in their words'), from_minute: { type: 'number' }, to_minute: { type: 'number' } }, ['source', 'want']), run: (a, x) => watchVideo({ ...x, mediaMax: x.p.mediaMax }, str(a, 'source', 2000).trim(), str(a, 'want', 2000), Number(a.from_minute) || undefined, Number(a.to_minute) || undefined) },
   { title: 'حساب', def: def('calculate', 'Exact arithmetic with + - * / % ^ and parentheses.', { expression: S('e.g. (1200*14)/100') }), run: async a => String(calculate(str(a, 'expression', 1000))) },
   { title: 'عرض الملفات', def: def('list_files', "List the user's files.", {}), run: async (_, x) => (await x.db.all('select name, mime, size from file order by created_at desc limit 50')).map(f => `${f.name} (${f.mime}, ${f.size} bytes)`).join('\n') || 'لا توجد ملفات' },
   { title: 'قراءة ملف', def: def('read_file', 'Read the newest file with this exact name, with page numbers. Pictures and scanned pages are turned into text. Long files come in parts: go on with from_page. For a zip, its name lists the contents and name.zip/path reads one file inside.', { name: S('file name'), from_page: { type: 'integer' } }, ['name']), resumes: true, run: async (a, x) => {

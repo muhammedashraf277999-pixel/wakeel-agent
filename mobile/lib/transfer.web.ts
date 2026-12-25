@@ -15,6 +15,7 @@ export const pickBytes = (accept: string | number = '') => new Promise<{ name: s
   i.click()
 })
 export async function pickAndUpload(space?: string): Promise<string | null> { const f = await pickBytes(); return f && (await api('POST', '/files', { ...f, space })).name }
+export const pickToAsk = () => pickAndUpload()
 const lighter = async (d: Uint8Array) => {
   const pic = await createImageBitmap(new Blob([d as Uint8Array<ArrayBuffer>])).catch(() => { throw new Error('الملف ده مش صورة') }), s = Math.min(1, 1800 / Math.max(pic.width, pic.height))
   const c = new OffscreenCanvas(Math.round(pic.width * s), Math.round(pic.height * s))

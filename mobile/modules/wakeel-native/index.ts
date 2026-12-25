@@ -3,6 +3,8 @@ import { requireNativeModule } from 'expo-modules-core'
 export default requireNativeModule<{
   /** The real name of a picked file, or null when its app gives none. */
   nameOf(uri: string): Promise<string | null>
+  /** The sound of a long video and frames with their times on one picture. `sound` is null when none can be read. */
+  lightClip(uri: string): Promise<{ sound: Uint8Array | null; sheet: Uint8Array | null }>
   argon2(password: string, salt: Uint8Array): Promise<Uint8Array>
   fetch(url: string, method: string, headers: Record<string, string>, body: Uint8Array | null, timeout: number, max: number, loopback: boolean): Promise<{ status: number; headers: Record<string, string>; body: Uint8Array }>
   /** POST that also sends the answer as `said` events, line by line, while it arrives. */
@@ -36,7 +38,7 @@ export default requireNativeModule<{
   /** Plays a WAV recording. False when the phone could not. */
   play(sound: Uint8Array): Promise<boolean>
   speaking(): boolean
-  takeShared(): Promise<{ text: string; name: string | null; mime: string | null; data: Uint8Array | null; error: 'refused' | 'big' | 'read' | null } | null>
+  takeShared(): Promise<{ text: string; name: string | null; mime: string | null; data: Uint8Array | null; sheet?: Uint8Array | null; error: 'refused' | 'big' | 'read' | null } | null>
   stopSpeaking(): void
   widget(title: string, lines: string): void
   takePhoto(): Promise<Uint8Array | null>

@@ -11,6 +11,8 @@ const MEDIA: Record<string, [string, (h: string, d: Uint8Array) => boolean]> = {
   webm: ['video/webm', h => h.startsWith('\x1aE\xdf\xa3')], avi: ['video/avi', h => h.startsWith('RIFF') && h.slice(8, 11) === 'AVI'], wav: ['audio/wav', h => h.startsWith('RIFF') && h.slice(8, 12) === 'WAVE'],
   mp3: ['audio/mpeg', (h, d) => h.startsWith('ID3') || (d[0] === 0xff && (d[1] & 0xe0) === 0xe0)], ogg: ['audio/ogg', h => h.startsWith('OggS')], opus: ['audio/ogg', h => h.startsWith('OggS')],
 }
+/** The frames of a video that is kept as its sound only. */
+export const sheetOf = (sound: string) => `${sound.replace(/\.\w+$/, '')} - لقطات.jpg`
 export const isMedia = (mime: string) => /^(video|audio)\//.test(mime)
 /** The type comes from the bytes, not from the name alone. */
 export function detectMime(name: string, d: Uint8Array) {
