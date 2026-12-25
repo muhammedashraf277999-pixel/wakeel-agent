@@ -42,6 +42,20 @@ export function cell(v: Row): string {
 const idOf = (s: string) => { const m = s.replace(/-/g, '').match(/[0-9a-f]{32}(?=$|[?#])/i) ?? s.replace(/-/g, '').match(/[0-9a-f]{32}/i); if (!m) throw new Error('اكتب id من notion_search أو رابط الصفحة'); return m[0].toLowerCase().replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-') }
 export const notionName = async (p: Platform, token: string) => String((await notion(p, token, 'GET', 'users/me')).bot?.workspace_name ?? 'Notion').slice(0, 100)
 const isPage = (p: Platform, token: string, id: string) => notion(p, token, 'GET', `pages/${id}`).then(() => true, e => { if (/404|مش موجودة|400/.test((e as Error).message)) return false; throw e })
+export type NotionRow = { id: string; title: string; state: string; at: number }
+/** The tables a person may clear: the rows of one of them, and nothing outside it. */
+export const notionTables = async (p: Platform, token: string) => ((await notion(p, token, 'POST', 'search', { filter: { property: 'object', value: 'data_source' }, page_size: 100 })).results as Row[] ?? []).filter(o => !o.in_trash).map(o => ({ id: String(o.id), name: nameOf(o) }))
+export async function notionRows(p: Platform, token: string, table: string, from: number, to: number): Promise<{ rows: NotionRow[]; more: boolean }> {
+  const rows: NotionRow[] = [], day = (t: number) => new Date(t).toISOString(); let next: string | undefined
+  do {
+    const r = await notion(p, token, 'POST', `data_sources/${table}/query`, { page_size: 100, ...(next ? { start_cursor: next } : {}), sorts: [{ timestamp: 'created_time', direction: 'descending' }], ...(from ? { filter: { and: [{ timestamp: 'created_time', created_time: { on_or_after: day(from) } }, { timestamp: 'created_time', created_time: { before: day(to) } }] } } : { filter: { timestamp: 'created_time', created_time: { before: day(to) } } }) })
+    for (const o of r.results as Row[] ?? []) { const at = Date.parse(o.created_time), state = (Object.values(o.properties ?? {}) as Row[]).find(v => v?.type === 'status'); if (o.object === 'page' && !o.in_trash && at >= from && at < to) rows.push({ id: String(o.id), title: nameOf(o), state: state ? cell(state) : '', at }) }
+    next = r.has_more ? r.next_cursor : undefined
+  } while (next && rows.length < 1000)
+  return { rows, more: !!next }
+}
+/** Into Notion's own trash, where it can be taken back. */
+export const notionTrash = (p: Platform, token: string, id: string) => notion(p, token, 'PATCH', `pages/${id}`, { in_trash: true })
 /** The same word however it was typed. */
 const same = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\s_-]+/g, ' ')
 const DONE = /^(done|completed?|finished|yes|true|خلص|خلصت|تم|تمت|مكتمل|مكتمله|منتهي|منتهيه|نعم|اه)$/, DOING = /^(in progress|doing|started|شغال|جاري|جاريه|تحت التنفيذ|بدات)$/, TODO = /^(to ?do|not started|new|open|جديد|جديده|لسه|لم تبدا)$/

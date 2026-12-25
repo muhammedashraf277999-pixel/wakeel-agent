@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { router } from 'expo-router'
 import { useState } from 'react'
 import { Linking } from 'react-native'
 import { Choose } from '../components/free'
@@ -20,7 +21,7 @@ export default function Services() {
     {error || q.error ? <Note bad text={error || q.error!.message} /> : said ? <Note text={said} /> : null}
     {!d ? q.error ? null : <Skeleton rows={2} /> : <>
       <T w={700}>Notion</T>
-      <Card style={{ gap: 12 }}>{d.notion ? <><T>{t('مربوط:', 'Linked:')} {d.notion}</T><T dim size={14}>{t('بيشوف الصفحات اللي شاركتها معاه بس، وبيسألك قبل ما يضيف أو يعدل أي حاجة. تقدر تقوله: "أنشئ مهمة في نوشن: مكالمة العميل، ونبهني بكرة 5 العصر".', 'It sees only the pages you shared with it, and asks before it adds or changes anything. Try: "Create a Notion task: call the client, and alert me tomorrow at 5 pm".')}</T>{find('notion', 'Notion')}{off('notion')}</>
+      <Card style={{ gap: 12 }}>{d.notion ? <><T>{t('مربوط:', 'Linked:')} {d.notion}</T><T dim size={14}>{t('بيشوف الصفحات اللي شاركتها معاه بس، وبيسألك قبل ما يضيف أو يعدل أي حاجة. تقدر تقوله: "أنشئ مهمة في نوشن: مكالمة العميل، ونبهني بكرة 5 العصر".', 'It sees only the pages you shared with it, and asks before it adds or changes anything. Try: "Create a Notion task: call the client, and alert me tomorrow at 5 pm".')}</T>{find('notion', 'Notion')}<Button kind="soft" icon="trash-outline" title={t('امسح مهام من نوشن', 'Delete Notion tasks')} onPress={() => router.push('/notion')} />{off('notion')}</>
         : <><T dim>{t('1. افتح صفحة الربط، ودوس New connection واكتب اسم، واختار API token، وبعدها Create connection. لازم تكون صاحب مساحة العمل.\n2. من Configuration علّم على Read content وUpdate content وInsert content، واحفظ، وانسخ API token وحطه هنا.\n3. من Content access دوس Edit access واختار جدول المهام والصفحات اللي عايزه يشوفها.', '1. Open the page below, press New connection, give it a name, choose API token, then Create connection. You must own the workspace.\n2. Under Configuration tick Read, Update and Insert content, save, then copy the API token and paste it here.\n3. Under Content access press Edit access and choose the tasks table and the pages it may see.')}</T>
           <Button kind="soft" icon="open-outline" title={t('افتح صفحة الربط', 'Open the connections page')} onPress={() => { Linking.openURL('https://app.notion.com/developers/connections') }} />
           <Field ltr secureTextEntry autoCapitalize="none" label={t('مفتاح Notion', 'Notion token')} value={token} onChangeText={setToken} maxLength={200} />

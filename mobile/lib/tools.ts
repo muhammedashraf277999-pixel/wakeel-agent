@@ -94,6 +94,7 @@ export const setup = (): Tool[] => [
   ['image', t('إنشاء الصور', 'Making pictures'), '/images', 'صورة رسم cloudflare draw'],
   ['mail', t('Gmail وتقويم جوجل', 'Gmail and Calendar'), '/google', 'إيميل بريد جيميل email'],
   ['link', t('Notion وGoogle Drive', 'Notion and Google Drive'), '/services', 'نوشن درايف ربط ملفات notion drive connect'],
+  ['trash-outline', t('امسح مهام من نوشن', 'Delete Notion tasks'), '/notion', 'نوشن مسح حذف مهام notion delete tasks trash'],
   ['ear', t('فهم الصوت من غير نت', 'Speech without internet'), '/ear', 'اوفلاين كلام صوت ميداد تسجيل offline speech recognition voice'],
   ['bulb', t('ذاكرتك', 'What it remembers'), '/memory', 'فاكر معلومات تفضيلات memory'],
   ['sync', t('مزامنة الأجهزة', 'Device sync'), '/sync', 'موبايل كمبيوتر ربط phone computer'],

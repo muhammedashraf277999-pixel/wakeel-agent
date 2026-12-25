@@ -203,7 +203,7 @@ if 'app.wakeel.core.Widget' not in adb('shell', 'dumpsys', 'appwidget'): fail('t
 print('ok  home screen widget is offered')
 tap('المهام')
 for name, size in (('tablet-tall', '1600x2560'), ('tablet-wide', '2560x1600')):
-    adb('shell', 'wm', 'size', size); adb('shell', 'wm', 'density', '320'); time.sleep(6); find('مهمة جديدة'); shot(name)
+    adb('shell', 'wm', 'size', size); adb('shell', 'wm', 'density', '320'); time.sleep(8); tap('المهام'); find('مهمة جديدة'); shot(name)
 adb('shell', 'wm', 'size', 'reset'); adb('shell', 'wm', 'density', 'reset'); time.sleep(6); launch(); tap('المهام'); find('مهمة جديدة'); print('ok  tablet sizes')
 
 # Shared from another app: nothing starts until the person picks.
