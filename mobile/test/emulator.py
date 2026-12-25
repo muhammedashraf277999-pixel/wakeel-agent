@@ -339,7 +339,13 @@ adb('shell', 'am', 'force-stop', APP); time.sleep(2); adb(*SEND); find('أعمل
 def large(name, src):
     d = open(src, 'rb').read(); pad = 17_000_000; open('/tmp/' + name, 'wb').write(d + pad.to_bytes(4, 'big') + b'free' + bytes(pad - 8)); adb('push', '/tmp/' + name, '/sdcard/Download/' + name); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/' + name); time.sleep(3)
 def asked_about(name, wait):
-    adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8); tabs(); tap('المهام'); tap('مهمة جديدة'); type_in('عايز الوكيل يعمل إيه؟', 'sum%sthis%svideo'); began = time.time(); tap('ملف', scroll=True); tap(name + '.mp4', wait=60); find(name + '.m4a', wait=wait); print('ready in', round(time.time() - began), 's'); shot('attached')
+    adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8); tabs(); tap('المهام'); tap('مهمة جديدة'); type_in('عايز الوكيل يعمل إيه؟', 'sum%sthis%svideo'); tap('ملف', scroll=True)
+    for _ in range(6):
+        # The picker lists what was indexed when it opened.
+        time.sleep(5)
+        if any(name + '.mp4' in t for t, *_ in nodes()): break
+        adb('shell', 'input', 'keyevent', '4'); time.sleep(5); tap('ملف', scroll=True)
+    tap(name + '.mp4'); began = time.time(); find(name + '.m4a', wait=wait); print('ready in', round(time.time() - began), 's'); shot('attached')
     tap('نفّذ دلوقتي', scroll=True); tap('sum this video', scroll=True, wait=60); find('فشلت', wait=90); shot('nokey'); tool('ملفاتي'); tap(f'{name} - لقطات.jpg', scroll=True); time.sleep(6); shot('sheet-' + name)
 large('bigone.mp4', 'test/speech.mp4'); asked_about('bigone', 90); print('ok  a large video is made ready to be summed up, and a missing key is told')
 # The speech files come down whole, even with the connection cut on the way, and understand a recording.
