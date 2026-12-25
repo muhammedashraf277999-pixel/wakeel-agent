@@ -310,7 +310,7 @@ async function shoot(from=0){
   // The device's own encoder is often several times faster, and sometimes slower or broken. A few frames tell, once for the whole film.
   const nameOf=q=>q.codec+(q.hardwareAcceleration?'s':'');
   const trial=async q=>{const t0=performance.now();let n=0,e;try{return await Promise.race([(async()=>{const x=new VideoEncoder({output:()=>{n++},error:()=>{n=-99}});e=x;x.configure(q);for(let i=0;i<12;i++){const v=new VideoFrame(s.c,{timestamp:Math.round(i*1e6/fps)});x.encode(v,{keyFrame:!i});v.close()}await x.flush();return n===12?performance.now()-t0:1e9})(),new Promise(r=>setTimeout(()=>r(1e9),4000))])}catch{return 1e9}finally{try{e&&e.state!=='closed'&&e.close()}catch{}}};
-  if(D.enc)able.sort((a,b)=>(nameOf(b)===D.enc)-(nameOf(a)===D.enc));else{const own=able.find(q=>!q.hardwareAcceleration),soft=able.find(q=>q.hardwareAcceleration);if(own&&soft&&D.frames-from>90){await s.frame(from);if(await trial(own)*1.5<await trial(soft)){able.splice(able.indexOf(own),1);able.unshift(own)}}}
+  if(D.enc)able.sort((a,b)=>(nameOf(b)===D.enc)-(nameOf(a)===D.enc));else{const own=able.find(q=>!q.hardwareAcceleration),soft=able.find(q=>q.hardwareAcceleration);if(own&&soft&&D.frames-from>90){await s.frame(from);if(await trial(own)*1.15<await trial(soft)){able.splice(able.indexOf(own),1);able.unshift(own)}}}
   // Some phones list an encoder that then fails or never answers. The next one takes its place.
   for(const cfg of able)try{return await run(cfg)}catch(e){if(!e.encoder||cfg===able[able.length-1])throw e}
   async function run(cfg){

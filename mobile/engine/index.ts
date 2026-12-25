@@ -872,7 +872,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   const spoken = async (q: Q): Promise<SayAs> => JSON.parse(await setting(q, 'say_as') ?? '{}')
   const stockKeys = async (q: Q) => ({ pixabay: await setting(q, 'pixabay'), pexels: await setting(q, 'pexels') })
   const brandFor = async (q: Q): Promise<[string, string?]> => { const b = await brandOn(q); return b ? [[b.name, b.line, b.phone, b.site].filter(Boolean).join(', '), b.color] : [''] }
-  const studio = async (q: Q, providers: Provider[]): Promise<Studio> => ({ p, db: q as Db, providers, uid, runId: null, say: await spoken(q), logo: (await brandOn(q))?.logo || undefined, stock: await stockKeys(q), images: { cf: JSON.parse(await setting(q, 'cloudflare') ?? 'null'), agreed: !!await setting(q, 'image_public') } })
+  const studio = async (q: Q, providers: Provider[]): Promise<Studio> => ({ p, db: q as Db, providers, uid, runId: null, ...(canSee(providers as Source[]) ? { look: async (m: Message[]) => String((await router.chat(providers as Parameters<typeof router.chat>[0], 'see', null, m, [])).message.content ?? '') } : {}), say: await spoken(q), logo: (await brandOn(q))?.logo || undefined, stock: await stockKeys(q), images: { cf: JSON.parse(await setting(q, 'cloudflare') ?? 'null'), agreed: !!await setting(q, 'image_public') } })
   const keysOf = async (q: Q) => sources(await q.all('select * from provider order by pos')) as Provider[]
   const asking = async (q: Q, kind: 'deep' | 'fast') => {
     const all = await keysOf(q); if (!all.length) throw new ApiError(409, 'وصّل المساعد الأول من الإعدادات')
@@ -1665,7 +1665,7 @@ if (!await setting(q, 'learn_off') && safeRule(b.why)) await saveRule(q, b.memor
       if (!b.data) return void await db.run("delete from film_part where film_id = ? and scene = ? and kind = 'own'", m[1], b.scene)
       const d = await soundOf(p, b.data).catch(() => { throw new ApiError(400, 'الجهاز معرفش يقرا التسجيل ده') }); if (!d) throw new ApiError(400, 'التسجيل مفيهوش صوت مسموع'); await keep(db, m[1], b.scene, 'own', 'own', {}, d)
     })],
-    ['POST', /^\/films\/stock$/, on(z.object({ query: z.string().trim().min(2).max(200), shape: z.enum(SHAPES), size: z.union([z.literal(720), z.literal(1080)]).default(720) }).strict(), async (b, _m, { db }) => Promise.all((await stock(p, await stockKeys(db), b.query, b.shape, b.size)).slice(0, 12).map(async ({ image, ...s }) => {
+    ['POST', /^\/films\/stock$/, on(z.object({ query: z.string().trim().min(2).max(200), shape: z.enum(SHAPES), size: z.union([z.literal(720), z.literal(1080)]).default(720) }).strict(), async (b, _m, { db }) => Promise.all((await stock(p, await stockKeys(db), b.query, b.shape, b.size)).slice(0, 12).map(async ({ image, about: _about, ...s }) => {
       // Small pictures, fetched here so the screen itself never goes to the network.
       return { ...s, image: siteOf(image) ? await p.fetch(image, { timeout: 15_000, max: 300_000 }).then(r => (r.status === 200 ? r.body : null), () => null) : null }
     })))],

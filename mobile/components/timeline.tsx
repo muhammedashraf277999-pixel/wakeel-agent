@@ -9,7 +9,7 @@ const Tool = ({ icon, label, off, bad, onPress }: { icon: React.ComponentProps<t
 }
 /** Every scene in its place, as wide as it is long. The one pressed is the one the tools and the card below work on. */
 export function Timeline({ film, seen, at, onPick, onMove, onSplit, onCopy, onAdd, onRemove }: { film: Film; seen: Record<string, { uri: string }>; at: number; onPick: (n: number) => void; onMove: (by: number) => void; onSplit: (() => void) | null; onCopy: () => void; onAdd: () => void; onRemove: () => void }) {
-  const c = useColors(), full = film.scenes.length >= 24
+  const c = useColors(), full = film.scenes.length >= 64
   return <View style={{ gap: 6 }}>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 4 }}>
       {film.scenes.map((s, n) => { const long = lengthOf(s), on = n === at; return <Press key={s.id} accessibilityRole="button" accessibilityLabel={t(`مشهد ${n + 1} على الخط الزمني`, `Scene ${n + 1} on the timeline`)} accessibilityState={{ selected: on }} onPress={() => onPick(n)} style={{ width: Math.round(Math.max(60, Math.min(220, long * 16))), height: 92, borderRadius: 12, overflow: 'hidden', borderWidth: 3, borderColor: on ? c.accent : c.line, backgroundColor: c.soft, justifyContent: 'flex-end' }}>

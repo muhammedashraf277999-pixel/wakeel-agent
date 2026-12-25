@@ -21,8 +21,9 @@ export async function native(p: Platform, all: Provider[], body: object, timeout
       if (out) return { text: out, sources: ((c.groundingMetadata?.groundingChunks ?? []) as { web?: { uri: string; title: string } }[]).flatMap(x => (x.web ? [{ title: x.web.title, url: x.web.uri }] : [])) }
       last = new Error('Gemini رجّع رداً فارغاً'); continue
     }
-    last = Object.assign(new ApiError(502, `Gemini رد بخطأ ${r.status}`), { code: r.status, why: raw.slice(0, 2000) })
-    if ([400, 401, 403].includes(r.status)) break // the same answer from every model of this key
+    const e = Object.assign(new ApiError(502, `Gemini رد بخطأ ${r.status}`), { code: r.status, why: raw.slice(0, 2000) })
+    if (r.status !== 404 || !last) last = e // a model that is gone says nothing about the request
+    if (r.status === 401 || r.status === 403 || (r.status === 400 && /api.?key/i.test(raw))) break // the same answer from every model of this key
   }
   throw last ?? new Error('مفيش مفتاح Gemini')
 }

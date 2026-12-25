@@ -3,16 +3,31 @@ import { detectMime, isMedia, sheetOf } from './files'
 import { hasGemini, isGemini, lend, native } from './gemini'
 import { b64 } from './mail'
 import { canHear, transcribe, type Provider } from './net'
-import { ApiError, type Platform } from './platform'
+import { parse } from 'node-html-parser'
+import { ApiError, text, type Platform } from './platform'
 import { CLOSED, UA, wasSeen } from './web'
 
 export const youtubeId = (u: string) => u.match(/^(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/|embed\/))([\w-]{11})(?![\w-])/)?.[1] ?? null
-const SUM = /لخص|ملخص|اتقال|بيقول|فر[ّ]?غ|اشرح|[اأ]هم|نقاط|summar|key points|takeaways|transcri|explain/i, EMPTY = /(فيديو|ملف|تسجيل|video|file|recording)[^\n]*:\s*$/i
+const SUM = /لخ[يّ]?ص|خلاص[ةه]|اتقال|بيقول|بيتكلم|محتو[يى]|فر[ّ]?غ|اشرح|فه[ّ]?م|[اأ]هم|نقاط|summar|key points|takeaways|transcri|explain/i, FILM = /فيديو|مقطع|ريل|video|reel/i,
+  /** Something else is wanted with the video than to know what is in it. */ OTHER = /نز[ّ]?ل|حم[ّ]?ل|download|انشر|فك[ّ]?رني|نب[ّ]?هني/i, EMPTY = /(فيديو|ملف|تسجيل|video|file|recording)[^\n]*:\s*$/i
+const onVideoSite = (u: string) => { try { const h = new URL(u).hostname; return CLOSED.test(h) || /(^|\.)(vimeo\.com|dailymotion\.com|dai\.ly|drive\.google\.com|dropbox\.com|streamable\.com|ted\.com)$/.test(h) } catch { return false } }
+/** The file itself behind a shared link of Google Drive or Dropbox. */
+export const fileBehind = (u: string) => { const id = u.match(/^https:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]{20,})/)?.[1]; return id ? `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t` : /^https:\/\/(www\.)?dropbox\.com\//.test(u) ? u.replace(/([?&])dl=0/, '$1dl=1') : u }
+/** The video that a page shows: one of YouTube's, or a file it plays openly. */
+export function videoIn(html: string, page: string): string | null {
+  const d = parse(html), all = [...d.querySelectorAll('meta[property="og:video:secure_url"], meta[property="og:video:url"], meta[property="og:video"]').map(e => e.getAttribute('content')), ...d.querySelectorAll('video, video source').map(e => e.getAttribute('src')), ...d.querySelectorAll('iframe').map(e => e.getAttribute('src') ?? e.getAttribute('data-src'))]
+    .flatMap(v => { try { return v ? [new URL(v, page).href.replace(/^http:/, 'https:').replace('youtube-nocookie.com', 'youtube.com')] : [] } catch { return [] } })
+  return all.find(u => youtubeId(u)) ?? all.find(u => /\.(mp4|m4v|webm|mov)(\?|$)/i.test(u)) ?? null
+}
 /** The one video or recording that a request is about, so it is opened at once and not left for a model to think of. */
 export function toWatch(prompt: string): { source: string; want: string; file: boolean } | null {
   const files = [...prompt.matchAll(/(?:^|\n)\s*(?:الملف|File): "?([^\n"]+)"?/g)].map(m => m[1].trim()), links = [...new Set(prompt.match(/https?:\/\/[^\s<>"،]+/g) ?? [])], want = prompt.replace(/(?:^|\n)\s*(?:الملف|File): [^\n]+/g, '').trim() || 'لخص أهم اللي فيه بتوقيته'
   if (files.length === 1 && !links.length) return { source: files[0], want, file: true }
-  return !files.length && links.length === 1 && SUM.test(prompt) && (youtubeId(links[0]) || /\.(mp4|m4v|webm|mov|mp3|m4a|wav|ogg)(\?|$)/i.test(links[0])) ? { source: links[0], want, file: false } : null
+  if (files.length || links.length !== 1) return null
+  // A link sent alone is sent to know what is in it.
+  const link = links[0], yt = youtubeId(link), said = prompt.replace(link, '').trim()
+  if (!(yt ? !said || SUM.test(said) || !OTHER.test(said) : SUM.test(said) && (FILM.test(said) || onVideoSite(link) || /\.(mp4|m4v|webm|mov|mp3|m4a|wav|ogg)(\?|$)/i.test(link)))) return null
+  return { source: link, want: said ? want : `لخص أهم اللي فيه بتوقيته: ${link}`, file: false }
 }
 /** Only a summary is wanted, and what the watcher wrote is one already. */
 export const onlySummary = (want: string) => want.replace(/https?:\/\/\S+/g, '').length < 220 && /لخص|ملخص|summar|key points/i.test(want) && !/pdf|word|وورد|powerpoint|باور|[إاأ]كس[ي]?ل|excel|جدول|كروت|امتحان|اختبار|تي?ل[يي]?ج?ي?رام|نوشن|notion|ترجم|translat/i.test(want)
@@ -29,14 +44,14 @@ Say so where something is unclear. Never invent. Request: ${want}`
 
 /** The start of what a watched file gives when only its sound was understood. The model still has to write the answer from it. */
 export const HEARD = 'الصوت مكتوب'
-/** One part of a video that is too long to be watched at once, in minutes. */
-const PART = 60, MOST_PARTS = 6, PAST = 'NOTHING_HERE'
+/** One part of a video that is too long to be watched at once, in minutes. Half an hour fits the free minute even where every second is looked at. */
+const PART = 30, MOST_PARTS = 12, PAST = 'NOTHING_HERE'
 const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 const minutes = (n: number) => `${Math.floor(n)}:00`
 
 /** What a video or a recording says and shows. A video is watched by Gemini; without it, its sound is written out by a speech key or on the device. */
 export async function watchVideo(x: { p: Platform; db: Db; providers: Provider[]; seen: string[]; mediaMax: number; /** Written on the device itself. Null when it cannot. */ hear?: (d: Uint8Array) => Promise<string | null>; tick?: (label: string, done: number, total: number) => void }, source: string, want: string, from?: number, to?: number, pause = 60_000) {
-  const yt = youtubeId(source)
+  const yt = youtubeId(source); let name = ''
   const look = async (file: object, all: Provider[], o: { film: boolean; sheet?: Uint8Array; from?: number; to?: number; part?: boolean }) => {
     // One frame every five seconds is enough to follow a talk, quicker to read, and an hour of it fits the free minute.
     const meta = { ...(o.film ? { fps: 0.2 } : {}), ...(o.from ? { start_offset: `${Math.round(o.from * 60)}s` } : {}), ...(o.to ? { end_offset: `${Math.round(o.to * 60)}s` } : {}) }
@@ -51,16 +66,16 @@ export async function watchVideo(x: { p: Platform; db: Db; providers: Provider[]
   }
   const rest = () => new Promise(r => setTimeout(r, pause)), why = (e: unknown) => e as { code?: number; why?: string }
   const long = (e: unknown) => { const { code, why: w = '' } = why(e); return (code === 400 || code === 429) && /token/i.test(w) && !/per ?day/i.test(w) }
-  const busy = (e: unknown) => why(e).code === 429 && !/per ?day/i.test(why(e).why ?? '')
+  const busy = (e: unknown) => (why(e).code === 429 && !/per ?day/i.test(why(e).why ?? '')) || (why(e).code ?? 0) >= 500
   const patient = async (fn: () => Promise<string>) => { for (let i = 0; ; i++) try { return await fn() } catch (e) { if (i > 1 || !busy(e)) throw e; await rest() } }
-  /** Whole when it fits, and in parts of an hour when it does not. */
+  /** Whole when it fits, and in parts when it does not. */
   const view = async (file: object, all: Provider[], film: boolean, sheet?: Uint8Array) => {
     try {
       if (from || to) return await patient(() => look(file, all, { film, sheet, from, to }))
       try { return await look(file, all, { film, sheet }) } catch (e) { if (!long(e)) { if (!busy(e)) throw e; await rest(); return await patient(() => look(file, all, { film, sheet })) } }
       const parts: string[] = []
       for (let i = 0; i < MOST_PARTS; i++) {
-        await rest(); x.tick?.(`بيتفرج على الساعة ${i + 1} من الفيديو`, i, i + 1)
+        await rest(); x.tick?.(`بيتفرج على الفيديو من الدقيقة ${i * PART}`, i, i + 1)
         let said: string; try { said = await patient(() => look(file, all, { film, sheet, from: i * PART, to: (i + 1) * PART, part: true })) } catch (e) { if (i && why(e).code === 400) break; throw e }
         if (said.includes(PAST)) break
         parts.push(`الجزء من ${minutes(i * PART)}:\n${said}`)
@@ -68,29 +83,37 @@ export async function watchVideo(x: { p: Platform; db: Db; providers: Provider[]
       if (parts.length) return parts.join('\n\n')
       throw new Error('ماقدرتش أشوف الفيديو كله دلوقتي')
     } catch (e) {
-      const { code } = why(e)
+      const { code, why: w = '' } = why(e)
       if (code === 429) throw new Error('مفتاح Gemini خلص حصته المجانية دلوقتي. جرّب كمان شوية، أو ضيف مفتاح Gemini تاني.')
-      if (code === 403 || code === 400) throw new Error(yt ? 'Gemini مقدرش يفتح الفيديو. لازم يكون عام على يوتيوب، مش خاص ولا غير مدرج ولا بث شغال دلوقتي.' : 'Gemini رفض الملف أو المفتاح.')
+      if ((code ?? 0) >= 500) throw new Error('Gemini عليه ضغط دلوقتي ومردش بعد كذا محاولة. جرّب كمان شوية.')
+      if (code === 401 || /api.?key|has not been used|SERVICE_DISABLED/i.test(w)) throw new Error('مفتاح Gemini نفسه مش شغال. هات واحد جديد من aistudio.google.com وحطه في الإعدادات > إعدادات متقدمة.')
+      if (code === 403 || code === 400) throw new Error(film && !name ? 'Gemini مقدرش يفتح الفيديو. لازم يكون عام على يوتيوب، مش خاص ولا غير مدرج ولا بث شغال دلوقتي.' : 'Gemini رفض الملف أو المفتاح.')
       throw e
     }
   }
+  const youtube = (id: string) => { if (!hasGemini(x.providers)) throw new Error(NEED); return view({ file_uri: `https://www.youtube.com/watch?v=${id}` }, x.providers, true) }
   if (yt) {
     if (!x.seen.some(s => s.includes(yt))) throw new Error('حلل فقط فيديو المستخدم بعت رابطه أو ظهر في نتائج البحث.')
-    if (!hasGemini(x.providers)) throw new Error(NEED)
-    return view({ file_uri: `https://www.youtube.com/watch?v=${yt}` }, x.providers, true)
+    return youtube(yt)
   }
-  let name = source, data: Uint8Array | undefined
+  let data: Uint8Array | undefined
   if (/^https?:\/\//.test(source)) {
     if (!wasSeen(source, x.seen)) throw new Error('حلل فقط فيديو المستخدم بعت رابطه أو ظهر في نتائج البحث.')
     const u = new URL(source)
     if (CLOSED.test(u.hostname)) throw new Error('الموقع ده مش بيسمح للتطبيقات تفتح فيديوهاته. نزّل الفيديو على جهازك وارفعه كملف في المهمة.')
-    const r = await x.p.fetch(source.replace(/^http:/, 'https:'), { timeout: 600_000, max: x.mediaMax, headers: { 'user-agent': UA['user-agent'] } })
-    if (r.status !== 200) throw new ApiError(502, `الموقع رد بخطأ ${r.status}`)
-    name = decodeURIComponent(u.pathname.split('/').at(-1) || 'video'); data = r.body
+    const get = async (to: string) => { const r = await x.p.fetch(to, { timeout: 600_000, max: x.mediaMax, headers: { 'user-agent': UA['user-agent'] } }); if (r.status !== 200) throw new ApiError(502, `الموقع رد بخطأ ${r.status}`); return r }
+    let at = fileBehind(source.replace(/^http:/, 'https:')), r = await get(at)
+    if (/html/.test(r.headers['content-type'] ?? '')) {
+      const inside = at === source || !/drive|dropbox/.test(u.hostname) ? videoIn(text(r.body.subarray(0, 3_000_000)), at) : null, id = inside && youtubeId(inside)
+      if (id) return youtube(id)
+      if (!inside) throw new Error(/drive|dropbox/.test(u.hostname) ? 'اللينك ده مش مفتوح للكل. افتح المشاركة وخليها "أي حد معاه اللينك"، أو ارفع الفيديو نفسه.' : 'الصفحة دي مفيهاش فيديو أقدر أفتحه. نزّل الفيديو وارفعه من علامة المشبك، أو ابعت لينكه على يوتيوب.')
+      at = inside; r = await get(at)
+    }
+    name = decodeURIComponent(new URL(at).pathname.split('/').at(-1) || 'video'); data = r.body
     const kind = r.headers['content-type'] ?? ''
-    if (!isMedia(detectMime(name, data) ?? '') && /^(video|audio)\/(mp4|webm|mpeg|ogg|wav)/.test(kind)) name += `.${kind.includes('mpeg') && kind.startsWith('audio') ? 'mp3' : kind.split('/')[1].split(';')[0]}`
+    if (!isMedia(detectMime(name, data) ?? '') && /^(video|audio)\/(mp4|webm|mpeg|ogg|wav|quicktime)/.test(kind)) name += `.${kind.includes('mpeg') && kind.startsWith('audio') ? 'mp3' : kind.split('/')[1].split(';')[0].replace('quicktime', 'mov')}`
   } else {
-    const file = (n: string) => x.db.one<{ name: string; data: Uint8Array }>('select name, data from file where name = ? order by created_at desc limit 1', n)
+    name = source; const file = (n: string) => x.db.one<{ name: string; data: Uint8Array }>('select name, data from file where name = ? order by created_at desc limit 1', n)
     let f = await file(source)
     // Models often write a long name a little differently.
     if (!f) { const near = (await x.db.all<{ name: string }>("select name from file where mime like 'video/%' or mime like 'audio/%' order by created_at desc limit 100")).find(z => plain(z.name) === plain(source) || plain(z.name.replace(/\.\w+$/, '')) === plain(source.replace(/\.\w+$/, ''))); if (near) f = await file(near.name) }
