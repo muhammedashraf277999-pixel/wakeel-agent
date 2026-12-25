@@ -22,6 +22,7 @@ export interface Platform {
   mediaMax: number
   /** Pages end with a form feed. */ pdfText(data: Uint8Array): Promise<string>
   notify(title: string, text: string): void
+  /** Has the device wake this program at that time, null for never. Absent where the program never sleeps. */ wakeAt?(at: number | null): void
   /** Loads `html` in a hidden page with no network and no files, and gives the text that the promise in `script` ends with. */
   runPage?(html: string, script: string, /** How long it may take. */ seconds?: number, /** The page keeps what it stores for the next time. On a phone it always does. */ keep?: boolean): Promise<string>
   /** Part of a large public file. `total` is the size of the whole. */

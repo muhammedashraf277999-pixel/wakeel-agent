@@ -25,7 +25,7 @@ object Background {
   fun isOn(c: Context) = c.getSharedPreferences(PREFS, 0).getBoolean("on", false)
   fun set(c: Context, on: Boolean) {
     c.getSharedPreferences(PREFS, 0).edit().putBoolean("on", on).apply()
-    if (on) start(c) else { alarm(c).cancel(wake(c)); c.stopService(Intent(c, AgentService::class.java)) }
+    if (on) start(c) else { alarm(c).cancel(wake(c)); alarm(c).cancel(wake(c, 2)); c.stopService(Intent(c, AgentService::class.java)) }
   }
   fun start(c: Context) {
     watch(c)
@@ -33,9 +33,18 @@ object Background {
     try { ContextCompat.startForegroundService(c, Intent(c, AgentService::class.java)) } catch (e: RuntimeException) { Log.w("wakeel", "background start refused") }
   }
   private fun alarm(c: Context) = c.getSystemService(AlarmManager::class.java)
-  private fun wake(c: Context) = PendingIntent.getBroadcast(c, 1, Intent(c, WakeReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+  private fun wake(c: Context, id: Int = 1) = PendingIntent.getBroadcast(c, id, Intent(c, WakeReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   /** Brings the service back within minutes if the system stopped it, also while the phone sleeps. */
   fun watch(c: Context) = alarm(c).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 10 * 60_000, wake(c))
+
+  fun canBeExact(c: Context) = Build.VERSION.SDK_INT < 31 || alarm(c).canScheduleExactAlarms()
+  /** Wakes the phone for the next thing that has a time. To the minute when the person allowed it, else when Android next lets it. */
+  fun wakeAt(c: Context, at: Long?) {
+    val w = wake(c, 2)
+    if (at == null || !isOn(c)) return alarm(c).cancel(w)
+    try { if (canBeExact(c)) return alarm(c).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, w) } catch (e: SecurityException) { Log.w("wakeel", "exact alarm refused") } // taken back in this very moment
+    alarm(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, w)
+  }
 
   fun notice(c: Context, channel: String, title: String, text: String?): Notification {
     val m = c.getSystemService(NotificationManager::class.java)

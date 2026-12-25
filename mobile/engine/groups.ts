@@ -17,7 +17,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/مشروع|مشاريع|هدف|خطوات|لوحدك|من [اأ]ول|تابع معايا|عليّ?ا|اجتماع|project|goal|meeting|by yourself|task/i, ['projects']],
   [/عميل|عملاء|زبون|زباين|فاتور|فواتير|عرض سعر|عروض أسعار|مستحق|متأخر|تحصيل|دفع|client|customer|invoice|quote|owe|paid/i, ['clients']],
   [/بوست|منشور|محتوى|سوشيال|نشر|انشر|تقويم|post|content|social|publish/i, ['post_calendar']],
-  [/نوشن|notion/i, ['notion_search', 'notion_read', 'notion_add']],
+  [/نوشن|notion/i, ['notion_task', 'notion_edit', 'notion_search', 'notion_read', 'notion_add']],
   [/درايف|drive|جوجل دوك|google doc|google sheet/i, ['drive_search', 'drive_read', 'drive_save']],
   [/وكيل|وكلاء|فريق|agent|team/i, ['ask_team']],
   [/احفظ|[اإ]نسى|انسي|امسح|قائمتي|مهمة ثابتة|save|forget/i, ['save_task', 'forget']],

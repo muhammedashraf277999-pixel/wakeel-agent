@@ -58,6 +58,10 @@ export default requireNativeModule<{
   copy(text: string): void
   stayAwake?(on: boolean): Promise<void>
   notify(title: string, text: string): void
+  wakeAt(at: number | null): void
+  /** Whether Android lets reminders come at their very minute. */
+  canBeExact(): boolean
+  askExact(): boolean
   setBackground(on: boolean): void
   unrestricted(): boolean
   askUnrestricted(): boolean

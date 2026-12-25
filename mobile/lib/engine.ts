@@ -55,7 +55,7 @@ export const engine = createEngine({
     return { exec: s => d.execAsync(s), run: async (s, p) => (await d.runAsync(s, p)).changes, all: (s, p) => d.getAllAsync(s, p), close: () => d.closeAsync() }
   },
   deleteDb: name => SQLite.deleteDatabaseAsync(name),
-  argon2: Native.argon2, random: n => Crypto.getRandomBytes(n), mediaMax: 60_000_000, finger: true, pdfText: Native.pdfText, notify: Native.notify,
+  argon2: Native.argon2, random: n => Crypto.getRandomBytes(n), mediaMax: 60_000_000, finger: true, pdfText: Native.pdfText, notify: Native.notify, wakeAt: at => Native.wakeAt(at),
   getSecret: k => getSecret(k), setSecret, delSecret,
   // React Native's own request, which keeps the range when the site sends it elsewhere. Used for fixed public addresses only.
   slice: (url, from, size) => new Promise((ok, no) => {

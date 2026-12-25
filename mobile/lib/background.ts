@@ -23,6 +23,11 @@ export function holdSecret() {
 }
 export const pickTime = (h: number, m: number) => Native.pickTime(h, m)
 export const unrestricted = () => Native.unrestricted()
+export const canBeExact = () => Native.canBeExact()
+/** Opens Android's own switch for alerts at their minute. */
+export const askExact = () => { Native.askExact() }
+/** Once, at the first reminder. After that a card on the calendar screen offers it. */
+export async function askExactOnce() { if (Native.canBeExact() || await getSecret('exact_asked')) return; await setSecret('exact_asked', '1'); Native.askExact() }
 export const openControlSettings = () => { Native.openControlSettings() }
 export const openAppInfo = () => { Native.openAppInfo() }
 export const openMakerSettings = () => { Native.openMakerSettings() }

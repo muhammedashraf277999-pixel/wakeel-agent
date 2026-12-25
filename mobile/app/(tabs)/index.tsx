@@ -2,21 +2,22 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { Platform, TextInput, View } from 'react-native'
 import { Button, Card, Glyph, Icon, Note, Press, Row, Screen, T, useColors, type IconName } from '../../components/ui'
+import { OnTime } from '../../components/ontime'
 import { Mic } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, t } from '../../lib/i18n'
 import { pickPhoto } from '../../lib/transfer'
 
 type Mode = 'auto' | 'assistant' | 'teacher'
-/** One light card, only when it is time for it: the morning brief, or the evening wrap-up. */
+/** One light card, only when it is time for it: the morning brief, the evening wrap-up, or the switch that keeps reminders on time. */
 function Now({ ready }: { ready?: boolean }) {
-  const c = useColors(), brief = useApi<{ text: string | null }>('/brief', 60_000).data, dusk = useApi<{ time: string | null; late: unknown[] }>('/evening', 60_000).data, d = new Date(), clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const c = useColors(), brief = useApi<{ text: string | null }>('/brief', 60_000).data, dusk = useApi<{ time: string | null; late: unknown[] }>('/evening', 60_000).data, waits = useApi<{ at: number; done: number }[]>('/events', 60_000).data?.some(e => !e.done && e.at > Date.now()), d = new Date(), clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
   const card = (icon: IconName, title: string, text: string, to: '/provider' | '/events' | '/evening') => <Card label={title} onPress={() => router.push(to)}><Row style={{ gap: 12 }}><Glyph icon={icon} size={40} /><View style={{ flex: 1 }}><T w={700}>{title}</T><T size={14} dim lines={3}>{text}</T></View><Icon name={getLang() === 'ar' ? 'chevron-back' : 'chevron-forward'} color={c.dim} /></Row></Card>
   // Nothing works before this, so it takes the card's place until it is done.
   if (ready === false) return card('sparkles', t('وصّل المساعد الأول', 'Connect the assistant first'), t('مجاني، بالخطوات، وفي دقيقتين.', 'Free, step by step, in two minutes.'), '/provider')
   if (dusk?.time && clock >= dusk.time) return card('moon', t('مراجعة المساء', 'Evening wrap-up'), dusk.late.length ? t(`${dusk.late.length} حاجة لسه مفتوحة. اقفل يومك في دقيقة.`, `${dusk.late.length} still open. Close your day in a minute.`) : t('شوف خلصت إيه النهارده.', 'See what you got done today.'), '/evening')
   if (brief?.text && d.getHours() < 13) return card('sunny', t('ملخص الصباح', 'Morning brief'), brief.text, '/events')
-  return null
+  return waits ? <OnTime /> : null
 }
 /** The home screen: a box to write, say or show, the way of answering, and nothing else to read. */
 export default function Home() {

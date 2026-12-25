@@ -6,6 +6,9 @@ export const hideRecents = async (_: boolean) => {}
 export const holdSecret = () => () => {}
 export const pickTime = async (_h: number, _m: number): Promise<string | null> => null
 export const unrestricted = () => true
+export const canBeExact = () => true
+export const askExact = () => {}
+export const askExactOnce = async () => {}
 export const openControlSettings = () => {}
 export const openAppInfo = () => {}
 export const openMakerSettings = () => {}

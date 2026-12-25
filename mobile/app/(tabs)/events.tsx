@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { Button, Card, Chips, Empty, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { View } from 'react-native'
+import { askExactOnce } from '../../lib/background'
+import { OnTime } from '../../components/ontime'
 import { startChat } from '../../lib/ask'
 import { TimeField } from '../../components/time'
 import { clock, dayName, t, when } from '../../lib/i18n'
@@ -23,7 +25,7 @@ export default function Events() {
     if (f!.day === 9 && !date) return setError(t('اكتب التاريخ بالشكل 2027-01-31', 'Write the date as 2027-01-31'))
     if (date && f!.day === 9) d.setFullYear(+date[1], +date[2] - 1, +date[3]); else d.setDate(d.getDate() + f!.day)
     d.setHours(hm[0], hm[1], 0, 0)
-    act('save', async () => { await api('POST', '/events', { id: f!.id, title: f!.title.trim(), note: f!.note.trim(), at: +d, before: f!.before, repeat: f!.repeat }); set(null) })
+    act('save', async () => { await api('POST', '/events', { id: f!.id, title: f!.title.trim(), note: f!.note.trim(), at: +d, before: f!.before, repeat: f!.repeat }); set(null); await askExactOnce() })
   }
   const edit = (e: Event) => { const d = new Date(e.at), p = (n: number) => String(n).padStart(2, '0'); set({ id: e.id, title: e.title, note: e.note, time: `${p(d.getHours())}:${p(d.getMinutes())}`, day: 9, date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, before: e.before, repeat: e.repeat }) }
   const open = q.data?.filter(e => !e.done) ?? [], late = open.filter(e => e.at < Date.now()), next = open.filter(e => e.at >= Date.now()), done = q.data?.filter(e => e.done) ?? []
@@ -42,6 +44,7 @@ export default function Events() {
       <T w={500} size={14}>{t('نبّهني قبلها بـ', 'Warn me before')}</T><Chips value={f.before} onChange={before => set({ ...f, before })} items={[{ v: 0, label: t('في وقتها بس', 'Only on time') }, { v: 10, label: t('10 دقايق', '10 min') }, { v: 30, label: t('نص ساعة', '30 min') }, { v: 60, label: t('ساعة', '1 hour') }, { v: 1440, label: t('يوم', '1 day') }]} />
       <T w={500} size={14}>{t('التكرار', 'Repeat')}</T><Chips value={f.repeat} onChange={repeat => set({ ...f, repeat })} items={(Object.keys(repeats()) as Repeat[]).map(v => ({ v, label: repeats()[v] }))} />
       <Field multiline label={t('ملاحظات', 'Notes')} maxLength={2000} value={f.note} onChangeText={note => set({ ...f, note })} /></Card> : null}
+    {next.length && !f ? <OnTime /> : null}
     {brief.data?.text ? <Card style={{ backgroundColor: c.soft }}><T selectable>{brief.data.text}</T></Card> : null}
     {f ? null : <Card style={{ gap: 12 }}><T w={700}>{t('رتب يومي', 'Plan my day')}</T>
       <Field multiline label={t('عايز تعمل إيه؟', 'What do you want to get done?')} placeholder={t('مذاكرة ساعتين، جيم، أكلم المحاسب', 'Study two hours, gym, call the accountant')} value={todo} onChangeText={setTodo} maxLength={2000} />

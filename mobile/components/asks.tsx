@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 import { api } from '../lib/api'
-import { t } from '../lib/i18n'
+import { clock, dayName, t } from '../lib/i18n'
+import { TimeField } from './time'
 import { Button, Card, Chips, Field, Icon, Note, Row, T, useColors } from './ui'
 
 type Step = { id: string; name: string | null; status: string; title: string | null; args: string | null }
@@ -41,6 +42,31 @@ function FolderCard({ title, folders, busy, onYes, onNo }: { title: string; fold
 }
 const planOf = (s: string | null): Plan | null => { try { const p = JSON.parse(s ?? ''); return Array.isArray(p.steps) && Array.isArray(p.questions) ? p : null } catch { return null } }
 
+const picksTime = (s: string | null) => { try { return JSON.parse(s ?? '').pick_time === true } catch { return false } }
+/** Steps whose title already says everything that will be written. */
+const SAID = ['notion_task', 'notion_edit']
+/** A day and an hour to choose, for a question about when. */
+function WhenCard({ ask, busy, onDone, onSkip }: { ask: string; busy: '' | 'yes' | 'other'; onDone: (text: string) => void; onSkip: () => void }) {
+  const c = useColors(), [day, setDay] = useState(0), [date, setDate] = useState(''), [time, setTime] = useState('10:00'), [error, setError] = useState('')
+  const send = () => {
+    const hm = clock(time), d = new Date(), o = date.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/), p = (n: number) => String(n).padStart(2, '0')
+    if (!hm) return setError(t('اكتب الوقت بالشكل 08:30', 'Write the time as 08:30'))
+    if (day === 99 && !o) return setError(t('اكتب التاريخ بالشكل 2027-01-31', 'Write the date as 2027-01-31'))
+    if (day === 99) d.setFullYear(+o![1], +o![2] - 1, +o![3]); else d.setDate(d.getDate() + day)
+    d.setHours(hm[0], hm[1], 0, 0)
+    if (+d <= Date.now()) return setError(t('الميعاد ده فات، اختار غيره', 'That time has passed, choose another'))
+    setError(''); onDone(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(hm[0])}:${p(hm[1])}`)
+  }
+  return <Card style={{ borderColor: c.accent, borderWidth: 1.5, gap: 12 }}>
+    <Row><Icon name="calendar" color={c.accent} /><T w={700} style={{ flex: 1 }}>{ask}</T></Row>
+    <Chips value={day} onChange={setDay} items={[...Array.from({ length: 7 }, (_, i) => ({ v: i, label: i === 0 ? t('النهارده', 'Today') : i === 1 ? t('بكرة', 'Tomorrow') : dayName((new Date().getDay() + i) % 7) })), { v: 99, label: t('تاريخ تاني', 'Other date') }]} />
+    {day === 99 ? <Field ltr label={t('التاريخ', 'Date')} placeholder="2027-01-31" value={date} onChangeText={setDate} /> : null}
+    <TimeField label={t('الساعة', 'Time')} value={time} onChange={setTime} />
+    {error ? <Note bad text={error} /> : null}
+    <Row><Button style={{ flex: 1 }} icon="checkmark" title={t('أكّد الميعاد', 'Confirm time')} busy={busy === 'yes'} disabled={!!busy} onPress={send} /><Button style={{ flex: 1 }} kind="soft" title={t('كمّل من غيري', 'Decide for me')} disabled={!!busy} onPress={onSkip} /></Row>
+  </Card>
+}
+
 /** What the agent is waiting for: a question to answer, or a step to allow. */
 export function Asks({ steps, onDone }: { steps: Step[]; onDone: () => Promise<unknown> }) {
   const c = useColors(), [busy, setBusy] = useState(''), [reply, setReply] = useState(''), [error, setError] = useState('')
@@ -50,15 +76,16 @@ export function Asks({ steps, onDone }: { steps: Step[]; onDone: () => Promise<u
     setBusy('')
   }
   return <>{steps.filter(s => s.status === 'waiting_approval').map(s => s.name === 'agree_plan' && planOf(s.args) ? <PlanCard key={s.id} plan={planOf(s.args)!} busy={busy === s.id ? 'start' : busy === `${s.id}s` ? 'skip' : busy ? 'other' : ''}
-    onStart={text => act(s.id, `/steps/${s.id}/answer`, { text })} onSkip={() => act(`${s.id}s`, `/steps/${s.id}`, { approve: true })} /> : asksWords(s.name) ? <Card key={s.id} style={{ borderColor: c.accent, borderWidth: 1.5, gap: 12 }}>
+    onStart={text => act(s.id, `/steps/${s.id}/answer`, { text })} onSkip={() => act(`${s.id}s`, `/steps/${s.id}`, { approve: true })} /> : s.name === 'ask_user' && picksTime(s.args) ? <WhenCard key={s.id} ask={question(s.args)} busy={busy === s.id ? 'yes' : busy ? 'other' : ''} onDone={text => act(s.id, `/steps/${s.id}/answer`, { text })} onSkip={() => act(`${s.id}s`, `/steps/${s.id}`, { approve: true })} />
+    : asksWords(s.name) ? <Card key={s.id} style={{ borderColor: c.accent, borderWidth: 1.5, gap: 12 }}>
     <Row><Icon name="chatbubble-ellipses" color={c.accent} /><T w={700} style={{ flex: 1 }}>{question(s.args)}</T></Row>
     <Field label={t('ردك', 'Your answer')} multiline maxLength={4000} value={reply} onChangeText={setReply} />
     <Row><Button style={{ flex: 1 }} title={t('ابعت الرد', 'Send answer')} busy={busy === s.id} disabled={!!busy || !reply.trim()} onPress={() => act(s.id, `/steps/${s.id}/answer`, { text: reply.trim() })} />
       <Button style={{ flex: 1 }} kind="soft" title={t('كمّل من غيري', 'Decide for me')} disabled={!!busy} onPress={() => act(`${s.id}s`, `/steps/${s.id}`, { approve: true })} /></Row>
   </Card> : s.name === 'sort_email' && foldersIn(s.args) ? <FolderCard key={s.id} title={s.title ?? ''} folders={foldersIn(s.args)!} busy={busy === s.id ? 'yes' : busy === `${s.id}n` ? 'no' : busy ? 'other' : ''}
     onYes={names => act(s.id, `/steps/${s.id}`, { approve: true, names })} onNo={() => act(`${s.id}n`, `/steps/${s.id}`, { approve: false })} /> : <Card key={s.id} style={{ borderColor: c.warn, borderWidth: 1.5 }}>
-    <T w={700}>{t('الوكيل عايز يستخدم', 'The agent wants to use')}: {s.title}</T>
-    <T dim selectable>{pretty(s.args)}</T>
+    {SAID.includes(s.name ?? '') ? <T selectable>{s.title}</T> : <><T w={700}>{t('الوكيل عايز يستخدم', 'The agent wants to use')}: {s.title}</T>
+    <T dim selectable>{pretty(s.args)}</T></>}
     <Row><Button style={{ flex: 1 }} title={t('موافق', 'Allow')} busy={busy === s.id} disabled={!!busy} onPress={() => act(s.id, `/steps/${s.id}`, { approve: true })} />
       <Button style={{ flex: 1 }} kind="bad" title={t('ارفض', 'Refuse')} disabled={!!busy} onPress={() => act(`${s.id}n`, `/steps/${s.id}`, { approve: false })} /></Row>
   </Card>)}{error ? <Note bad text={error} /> : null}</>

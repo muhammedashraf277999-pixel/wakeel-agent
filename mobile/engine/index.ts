@@ -43,6 +43,7 @@ import { draftGadget, filled, gadget, runGadget, saveGadget, values } from './ga
 import { plainWords } from './picture'
 import { cleanScript, getPack, hasPack, PACK_SIZE, readPicture, tableFrom, tableIn, numberOf } from './ocr'
 import { createEar } from './ear'
+import { readPress, TIME_PRESS, timeForm, timeText } from './when'
 import { drive as askDrive, driveScript, DRIVE_URL, NOTION_KEY, notionName, toDrive, type Links } from './links'
 import { answerQuote, billOf, bills, busyWeek, duePosts, lateBills, paper, pay, PLACES, saveBill, savePost, unpay, week, weekText } from './business'
 import { mergePdf } from './pdf'
@@ -63,6 +64,9 @@ const SAME = 'مفيش جديد من آخر مرة', SAME_MARK = 'NO_CHANGE', AS
 /** Steps that wait for words, not for a yes. */
 const ASKS = new Set(['ask_user', PLAN])
 const question = (args: string) => { try { const a = JSON.parse(args); return a.steps ? planText(a).slice(0, 3000) : String(a.question ?? '').slice(0, 1000) } catch { return '' } }
+const picksTime = (args: string) => { try { return JSON.parse(args).pick_time === true } catch { return false } }
+/** Steps whose question already says in words everything that will be written. */
+const SAID = new Set(['notion_task', 'notion_edit'])
 /** Tools at hand in small talk, and the one that opens the others. */
 const MORE = 'more_tools', TALK = new Set(['web_search', 'read_web', 'read_page', 'watch_video', 'remember', MORE])
 const WORK = /اعمل|ارسم|صمم|اكتب|ملف|فايل|ابعت|فكرني|ذكرني|احفظ|جدول|لخص|ترجم|حلل|رتب|فيديو|صور|موعد|مواعيد|ميعاد|[اإ]يميل|https?:|\b(pdf|word|excel|file|email|mail|remind|schedule|draw|send|make|create|write|build|translate|analy[sz]e|plan|summar\w*|video|picture|image|photo)\b/i
@@ -882,12 +886,20 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     }
   }
   // ---------- alerts and the morning brief
+  let waking: { at: number | null; told: number } = { at: null, told: 0 }
   async function remind(x: Session) {
     const list = await veil(x.db, await shutRooms(x.db)).tx(q => dueEvents(q)), l = await linked(x.db)
     for (const { e, text } of list) {
       p.notify(text, e.note)
-      if (l) await say(l.token, l.chat, `${text}${e.note ? `\n${e.note}` : ''}`, { reply_markup: { inline_keyboard: [[{ text: 'تم ✅', callback_data: `ev:0:${e.id}` }, { text: 'بعد 10 دقايق', callback_data: `ev:10:${e.id}` }, { text: 'بعد ساعة', callback_data: `ev:60:${e.id}` }]] } }).catch(() => {})
+      // With no connection it waits, up to ten minutes, before anything has gone out, so it is said once.
+      if (l) void (async () => {
+        for (let i = 0; i < 40 && x.live; i++) try { await tg(l.token, 'getMe'); break } catch (e) { if (!(e instanceof NetworkError)) return; await sleep(15_000) }
+        if (x.live) await say(l.token, l.chat, `${text}${e.note ? `\n${e.note}` : ''}`, { reply_markup: { inline_keyboard: [[{ text: 'تم ✅', callback_data: `ev:0:${e.id}` }, { text: 'بعد 10 دقايق', callback_data: `ev:10:${e.id}` }, { text: 'بعد ساعة', callback_data: `ev:60:${e.id}` }]] } })
+      })().catch(() => {})
     }
+    // Told again each minute, for the permission may have been given since.
+    const next = p.wakeAt ? (await x.db.one<{ at: number | null }>("select min(at) as at from (select min(alert_at) as at from event where done = 0 and alert_at > ? union all select min(next_run_at) from task where status = 'scheduled' and home is null and next_run_at > ? union all select min(at) from post where done = 0 and at > ?)", Date.now(), Date.now(), Date.now()))!.at : null
+    if (p.wakeAt && (next !== waking.at || Date.now() - waking.told > 60_000)) { p.wakeAt(next); waking = { at: next, told: Date.now() } }
     await glance(x).catch(() => {}); await autoBackup(x)
     const hour = new Date().getHours(), today = new Date().toDateString()
     if (hour >= 10 && hour < 22 && await setting(x.db, 'review_day') !== today) {
@@ -963,8 +975,9 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     const l = await linked(x.db)
     if (l) for (const st of waiting) {
       const i = JSON.parse(st.input!)
+      if (i.name === 'ask_user' && picksTime(i.args)) { await say(l.token, l.chat, `${ASK} ${question(i.args)}\n\nاختار اليوم والساعة من الأزرار، أو رد على الرسالة دي بالميعاد.`, { reply_markup: timeForm(st.id, 'd', new Date()) }).catch(() => {}); continue }
       if (ASKS.has(i.name)) { await say(l.token, l.chat, `${ASK} ${question(i.args)}\n\nرد على الرسالة دي بإجابتك.`, { reply_markup: { force_reply: true } }).catch(() => {}); continue }
-      await say(l.token, l.chat, `محتاج موافقتك في مهمة "${title}"\n\nالأداة: ${i.title}\nالبيانات: ${String(i.args).slice(0, 1500)}`, { reply_markup: { inline_keyboard: [[{ text: 'موافق ✅', callback_data: `ap:${st.id}` }, { text: 'ارفض ❌', callback_data: `no:${st.id}` }]] } }).catch(() => {})
+      await say(l.token, l.chat, `محتاج موافقتك في مهمة "${title}"\n\n${SAID.has(i.name) ? i.title : `الأداة: ${i.title}\nالبيانات: ${String(i.args).slice(0, 1500)}`}`, { reply_markup: { inline_keyboard: [[{ text: 'موافق ✅', callback_data: `ap:${st.id}` }, { text: 'ارفض ❌', callback_data: `no:${st.id}` }]] } }).catch(() => {})
     }
   }
   async function deliver(x: Session) {
@@ -1035,6 +1048,15 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       if (again) {
         await x.db.tx(q => runSaved(q, again, () => fromUpdate(u.update_id, chat.id)))
         return tg(token, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'بدأت ✅' }).catch(() => {})
+      }
+      const pick = String(cb.data).match(TIME_PRESS)
+      if (pick) {
+        const at = readPress(pick[3]), note = (text?: string) => tg(token, 'answerCallbackQuery', { callback_query_id: cb.id, ...(text ? { text } : {}) }).catch(() => {}), show = (reply_markup: object) => tg(token, 'editMessageReplyMarkup', { chat_id: chatId, message_id: cb.message.message_id, reply_markup }).catch(() => {})
+        if (!at) return note()
+        if ('co'.includes(pick[2]) && +at <= Date.now()) { await show(timeForm(pick[1], 'd', new Date())); return note('الميعاد ده فات، اختار غيره') }
+        if (pick[2] !== 'o') { await show(timeForm(pick[1], pick[2], at)); return note() }
+        try { await x.db.tx(q => answer(q, pick[1], localText(at).replace(' ', 'T'))) } catch (e) { await note('الفورم ده اترد عليه قبل كده'); if (e instanceof ApiError) return; throw e }
+        await show({ inline_keyboard: [[{ text: `${timeText(at)} ✅`, callback_data: 'x' }]] }); return note('تمام ✅')
       }
       const m = String(cb.data).match(/^(ap|no):([0-9a-f-]{36})$/)
       try { if (m) { await x.db.tx(q => decide(q, m[2], m[1] === 'ap')); await tg(token, 'editMessageReplyMarkup', { chat_id: chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [[{ text: m[1] === 'ap' ? 'تمت الموافقة ✅' : 'تم الرفض ❌', callback_data: 'x' }]] } }) } } finally { await tg(token, 'answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {}) }

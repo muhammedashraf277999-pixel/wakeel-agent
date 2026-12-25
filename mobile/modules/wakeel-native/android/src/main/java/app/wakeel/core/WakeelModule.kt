@@ -187,6 +187,9 @@ class WakeelModule : Module() {
     Function("askUnrestricted") {
       open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) || open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
+    Function("wakeAt") { at: Double? -> Background.wakeAt(context.applicationContext, at?.toLong()) }
+    Function("canBeExact") { Background.canBeExact(context) }
+    Function("askExact") { if (Build.VERSION.SDK_INT >= 31) open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))) else false }
     // Some makers add their own switch for starting in the background.
     Function("openMakerSettings") {
       listOf("com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity", "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
