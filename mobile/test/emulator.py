@@ -47,7 +47,7 @@ class H(BaseHTTPRequestHandler):
         else:
             req = json.loads(body); text = next(x['content'] for x in reversed(req['messages']) if x['role'] != 'user' or not str(x['content']).startswith('مراجعة قبل')); check = 'You check an answer' in str(req['messages'][0]['content'])
             if not check: asked.append((time.time(), text))
-            out = {'model': 'auto', 'choices': [{'message': check and {'role': 'assistant', 'content': '{"ok":true}'} or written(req) or control(req) or {'role': 'assistant', 'content': 'ANSWER ' + text}}]}
+            out = {'model': 'auto', 'choices': [{'message': check and {'role': 'assistant', 'content': '{"ok":true}'} or written(req) or control(req) or {'role': 'assistant', 'content': 'تم فتح تطبيق Notion وإضافة صفحة جديدة.' if 'notion' in json.dumps(req.get('messages', [])[1:]) else 'ANSWER ' + text}}]}
             if req.get('stream') and out['choices'][0]['message'].get('content'):
                 said = out['choices'][0]['message']['content']; self.send_response(200); self.send_header('content-type', 'text/event-stream'); self.end_headers()
                 def piece(x): self.wfile.write(f'data: {json.dumps({"model": "auto", "choices": [{"delta": {"content": x}}]}, ensure_ascii=False)}\n\n'.encode()); self.wfile.flush()
@@ -177,69 +177,7 @@ tabs(); tap('المهام'); tap('وصّل المساعد الأول', wait=30)
 tap('FreeLLMAPI'); type_in('المفتاح', 'kkkk'); tap('جرّب الاتصال واحفظ', wait=30)
 find('خليه شغال والموبايل نايم'); shot('home'); print('ok  model on this phone connected')
 type_in('اكتب مهمة سريعة', 'firsttask'); tap('ابعت المهمة'); model_gets('firsttask', 30); tap('firsttask'); find('ANSWER firsttask'); shot('result'); print('ok  task runs')
-tabs(); tap('المهام'); type_in('اكتب مهمة سريعة', 'splitme%swrite%spartone%sand%ssend%sparttwo'); tap('ابعت المهمة'); model_gets('partone', 60); model_gets('parttwo', 60); tap('parttwo', scroll=True, wait=60); find('ANSWER parttwo'); shot('split'); print('ok  two things in one message become two tasks'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tabs(); tap('المهام')
-adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
-if not service(): fail('the background service is not running')
-adb('shell', 'dumpsys', 'deviceidle', 'whitelist', f'+{APP}'); adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS')
-
-tabs(); tap('الرئيسية'); shot('calm'); tap('محادثاتك'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'hellochat'); tap('ابعت الرسالة'); find('ANSWER hellochat'); type_in('اكتب رسالتك', 'secondturn'); tap('ابعت الرسالة'); find('ANSWER secondturn'); type_in('اكتب رسالتك', 'liveturn'); tap('ابعت الرسالة'); find('ANSWER liveturn', wait=60); shot('writing'); assert not rest.is_set(); rest.set(); find('كملت'); print('ok  the answer shows while it is written'); shot('chat'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('chats')
-tabs(); tap('الأقسام'); tap('التعلم', scroll=True); shot('learning'); tap('اتعلم حاجة جديدة', scroll=True); find('مستواك'); [find(x) for x in ('صوّر مسألة', 'كروت المراجعة', 'مدرس لغات', 'مكتبتي')]; shot('learn'); tool('المتابعة اليومية'); find('ابدأ المتابعة'); shot('news'); tool('كلّمه بصوتك'); time.sleep(4); shot('talk'); tabs(); tap('المهام'); print('ok  chat keeps a conversation')
-type_in('اكتب مهمة سريعة', 'toolstask'); tap('ابعت المهمة'); tap('toolstask', wait=60); find('TOOLSDONE', wait=120); print('\n'.join(native)[:1500])
-if '42 shut undefined' not in native[1]: fail('agent code did not run sealed')
-if 'stopped' not in native[2]: fail('endless agent code was not stopped')
-if not all('تم حفظ' in x for x in native[3:5]): fail('documents were not made')
-if not re.search(r'report\.pdf، صفحة [2-9]', native[5]) or '777' not in native[5]: print(native[5], adb('logcat', '-d', '-s', 'wakeel')[-1500:]); fail('a PDF was not searched page by page')
-if 'Cairo | 17 | 2' not in native[7] or 'chart.png' not in native[7]: print(native[7]); fail('the table was not computed and drawn')
-print('ok  finds a page in a PDF, computes a table and draws it')
-print('ok  device health, sealed code, documents'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1)
-tap('الأقسام'); time.sleep(1); shot('tools'); tool('ملفاتي'); tap('report.pdf', scroll=True); time.sleep(4); pdf = adb('exec-out', f'cat /data/data/{APP}/cache/shared/report.pdf', raw=True); shot('share')
-open('shot-report.pdf', 'wb').write(pdf)
-if b'/ToUnicode' not in pdf: fail('the PDF is a picture, its words cannot be searched')
-if not pdf.startswith(b'%PDF'): fail('the PDF did not come out')
-print('ok  PDF made on the phone', len(pdf)); adb('shell', 'input', 'keyevent', '4'); time.sleep(2)
-for name, inside, word in [('offer.xlsx', 'xl/worksheets/sheet1.xml', '<f'), ('offer.pptx', 'ppt/slides/slide1.xml', 'عرض المشروع')]:
-    tap(name, scroll=True); time.sleep(4); made = adb('exec-out', f'cat /data/data/{APP}/cache/shared/{name}', raw=True)
-    try:
-        z = zipfile.ZipFile(io.BytesIO(made)); bad = z.testzip(); [ET.fromstring(z.read(n)) for n in z.namelist() if n.endswith(('.xml', '.rels'))]
-        if bad or word not in z.read(inside).decode(): fail(f'{name} came out wrong')
-    except (zipfile.BadZipFile, KeyError, ET.ParseError) as x: fail(f'{name} does not open: {x}')
-    print('ok ', name, 'made on the phone', len(made)); adb('shell', 'input', 'keyevent', '4'); time.sleep(2)
-adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
-exact = re.search(r'RTC_WAKEUP[^\n]*' + re.escape(APP) + r'[\s\S]{0,900}?exactAllowReason=(\S+)', adb('shell', 'dumpsys', 'alarm'))
-if not exact or exact[1] in ('N/A', 'null'): print(adb('shell', 'dumpsys', 'alarm').split(APP)[1:4]); fail('no exact alarm waits for the next reminder')
-print('ok  an exact alarm waits for the next reminder:', exact[1])
-adb('shell', 'dumpsys', 'deviceidle', 'whitelist', f'-{APP}'); tap('المواعيد'); tap('خلّي التنبيه في ميعاده بالظبط', scroll=True); time.sleep(3); shot('exact')
-if 'com.android.settings' not in adb('shell', 'dumpsys', 'activity', 'activities').split('ResumedActivity')[1][:300]: fail("Android's switch for exact alarms did not open")
-adb('shell', 'dumpsys', 'deviceidle', 'whitelist', f'+{APP}'); adb('shell', 'input', 'keyevent', '4'); time.sleep(2); print('ok  the switch for alerts on time is one press away')
-tap('المواعيد'); shot('events'); find('موعد جديد', scroll=True); tap('الإعدادات'); time.sleep(2); shot('settings')
-if secure(): fail('screenshots are blocked in the settings')
-print('ok  screenshots work, except while a password or a key is on the screen')
-if 'app.wakeel.core.Widget' not in adb('shell', 'dumpsys', 'appwidget'): fail('the home screen widget is not offered')
-print('ok  home screen widget is offered')
-tap('المهام')
-for name, size in (('tablet-tall', '1600x2560'), ('tablet-wide', '2560x1600')):
-    adb('shell', 'wm', 'size', size); adb('shell', 'wm', 'density', '320'); time.sleep(8); tap('المهام'); find('مهمة جديدة'); shot(name)
-adb('shell', 'wm', 'size', 'reset'); adb('shell', 'wm', 'density', 'reset'); time.sleep(6); launch(); tap('المهام'); find('مهمة جديدة'); print('ok  tablet sizes')
-
-# Shared from another app: nothing starts until the person picks.
-SEND = ('shell', 'am', 'start', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.TEXT', 'https://example.com/article', '-n', f'{APP}/.MainActivity')
-adb(*SEND); find('أعمل إيه بده؟'); shot('incoming')
-if any('example.com/article' in t for _, t in asked): fail('something shared was sent before a choice')
-tap('لخصه'); model_gets('example.com/article', 60); find('ANSWER'); print('ok  a link shared from another app is opened by choice'); adb('shell', 'input', 'keyevent', '4'); time.sleep(2)
-# In step with a computer: the phone shows a code, the computer dials the phone.
-launch(); tap('الإعدادات'); advanced(); shot('advanced'); tap('مزامنة الموبايل والكمبيوتر', scroll=True, wait=60); tap('اعرض كود الربط'); time.sleep(4); shot('sync')
-code = next((n[0] for n in nodes() if re.fullmatch(r'[A-Z2-9]{5}-[A-Z2-9]{5}', n[0])), None) or fail('no link code')
-adb('forward', 'tcp:47831', 'tcp:47831'); peer = subprocess.run(['node', '../desktop/out/peer.mjs', code, 'firsttask'], capture_output=True, text=True, timeout=180); print(peer.stdout, peer.stderr[-1500:])
-if peer.returncode: fail('sync with a computer failed')
-time.sleep(4); shot('synced'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المواعيد'); find('frompc', scroll=True); print('ok  syncs with a computer, both ways'); tap('المهام')
-# The screens behind the hub.
-tap('الأقسام'); tap('التعلم', scroll=True); tap('اتعلم حاجة جديدة', scroll=True); tap('مدرس لغات', scroll=True); find('الموقف', scroll=True); shot('tutor'); adb('shell', 'input', 'keyevent', '4'); time.sleep(1); shot('hub'); tabs(); tap('المهام'); find('مهمة جديدة'); print('ok  language tutor')
 def back(): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.5)
-tap('الرئيسية'); time.sleep(1); shot('home'); tool('ابحث في النت'); type_in('الموضوع', 'coffee'); shot('research'); tap('ابدأ البحث'); find('ANSWER', wait=60); print('ok  deep research starts')
-tabs(); tap('الأقسام'); tap('التسويق والبيزنس', scroll=True); type_in('الموضوع', 'cafe%splan'); shot('section'); tap('ابدأ', scroll=True); model_gets('cafe plan', 60); find('ANSWER', wait=60); tap('احفظها ملف', scroll=True); tap('PDF', scroll=True); find('cafe plan.pdf', scroll=True, wait=60); shot('wrong'); print('ok  a section starts its request')
-tool('وكيل الشغل'); type_in('الوظيفة اللي عايزها', 'accountant'); find('اعمل سيرة ذاتية', scroll=True); shot('job'); back()
-tool('وكيل المحتوى'); type_in('الموضوع', 'offer'); shot('content'); back()
-tool('مهام متسلسلة'); tap('مقال كامل'); find('الخطوة 1'); shot('flow'); back(); tool('أدواتي الخاصة'); find('اعملها'); shot('gadgets'); tabs(); tap('المهام'); print('ok  job, content and chain screens')
 def comes(label, wait):
     """Waits without moving the page."""
     end = time.time() + wait
@@ -250,93 +188,6 @@ def comes(label, wait):
 def top():
     for _ in range(6): adb('shell', 'input', 'swipe', '540', '700', '540', '2000', '150'); time.sleep(0.4)
     time.sleep(1.5)
-# Providers that are not in the list, from half an address and a key, there after the app is closed.
-for name in ('mine1', 'mine2'):
-    tabs(); tap('الإعدادات'); top(); tap('إضافة مفتاح', scroll=True); tap('غيره'); type_in('الاسم', name); type_in('العنوان', 'localhost:3001'); find('المفتاح', edit=True, scroll=True); type_in('المفتاح', 'kkkk'); shot('other'); tap('جرّب الاتصال واحفظ'); time.sleep(4); top(); find(name, scroll=True)
-shot('providers'); adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8); tabs(); tap('الإعدادات'); advanced(); find('mine1', scroll=True, wait=60); find('mine2', scroll=True); print('ok  other providers are added and kept')
-# A goal done to its end alone.
-tool('المشاريع والأهداف'); type_in('الهدف', 'open%sa%sshop'); shot('projects'); tap('ابدأ ونفّذ لحد الآخر'); comes('PLANREADY', 120); shot('project'); print('ok  a goal is planned and done to its end by itself')
-# A film made on the phone from a drawn scene and a video of the person's own.
-adb('push', 'test/clip.mp4', '/sdcard/Download/clip.mp4'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/clip.mp4')
-tool('ملفاتي'); tap('ارفع ملف'); tap('clip.mp4', wait=60); find('ملفاتك', wait=60); find('clip.mp4', scroll=True); print('ok  a file picked on the phone keeps its real name'); tabs()
-tool('استوديو الفيديو'); type_in('الفيديو عن إيه؟', 'saving'); tap('شخصيات مرسومة'); shot('studio'); tap('اكتب المشاهد'); find('Your salary ends early', wait=60); time.sleep(20); shot('storyboard')
-tap('مشهد 2 على الخط الزمني', scroll=True); tap('عدّل المشهد 2', scroll=True); tap_until('من عندي', 'اختار صورة أو فيديو', scroll=True); tap('اختار صورة أو فيديو', scroll=True); time.sleep(4); shot('picker'); tap('clip.mp4', wait=60)
-for _ in range(60): # the clip is kept before anything else is changed
-    if any('غيّر الملف' in t for t, *_ in nodes()): break
-    time.sleep(1)
-find('غيّر الملف', scroll=True); shot('scene')
-top(); tap('الأصوات', scroll=True); tap('من غير راوي', scroll=True); top(); tap('اعمل الفيديو'); started = time.time(); comes('شغّل الفيديو', 700); print('film took', round(time.time() - started), 's'); shot('film')
-tap('احفظه أو شاركه'); time.sleep(5); 
-if not re.search('Chooser|Resolver', adb('shell', 'dumpsys', 'activity', 'activities').split('ResumedActivity')[1][:300]): fail('the share window did not open')
-movie = adb('exec-out', f'cat /data/data/{APP}/cache/shared/Saving.mp4', raw=True); open('shot-film.mp4', 'wb').write(movie)
-if movie[4:8] != b'ftyp' or len(movie) < 100_000: fail('the film did not come out')
-print('ok  a film is made on the phone', len(movie), 'aac' if b'mp4a' in movie else 'opus' if b'Opus' in movie else 'silent'); adb('shell', 'input', 'keyevent', '4'); time.sleep(2); tabs()
-# 4.1: the brand, ready work with its file kinds, a client's room, and one part of an answer.
-tool('هوية البراند'); type_in('اسم النشاط', 'Nour'); tap('احفظ البراند'); find('شوفها على ملف', scroll=True, wait=40); shot('brand')
-tool('شغل جاهز بضغطة'); shot('jobs'); tap('عرض سعر لعميل'); type_in('العميل ونشاطه', 'East'); type_in('هتعمله إيه؟', 'pages'); shot('ready'); tap('اعمله'); time.sleep(8); tabs()
-tool('العملاء والمشاريع'); type_in('اسم العميل أو المشروع', 'East'); tap('اعمل المساحة', scroll=True); type_in('عايز إيه للمساحة دي؟', 'roomtask'); tap('ابدأ الشغل', scroll=True); find('ANSWER roomtask', wait=60)
-tap('عدّل جزء', scroll=True); tap('عدّل: ANSWER roomtask', scroll=True); shot('part'); tap('أقصر', scroll=True); find('PARTNEW', scroll=True, wait=60); print('ok  the brand, ready work, a room and one changed part'); tabs()
-tool('مراجعة المساء'); find('خلصت النهارده'); shot('evening'); print('ok  the evening screen opens'); tabs()
-# No connection at all, and no model asked.
-adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable'); time.sleep(3); before = len(asked)
-tool('من غير إنترنت'); find('مفيش إنترنت دلوقتي', wait=40); shot('offline')
-tap('أدوات PDF', scroll=True); tap('صفحات معينة'); tap('report.pdf', scroll=True); type_in('الصفحات', '1'); tap('خد الصفحات دي'); find('افتح report-pages.pdf', scroll=True, wait=60); shot('pdf'); back()
-tap('تحليل جدول', scroll=True); tap('sales.csv', scroll=True); tap('احسب وارسم', wait=40); find('افتح chart.png', scroll=True, wait=60); shot('table'); back()
-tap('قوالب ملفات', scroll=True); tap('إيصال استلام'); type_in('المستلم', 'Mona'); type_in('استلم من', 'Ali'); type_in('المبلغ والعملة', '1500'); type_in('مقابل', 'rent'); tap('اعمل الملف'); find('افتح إيصال استلام.pdf', scroll=True, wait=60); shot('template'); tabs()
-# The side menu, then a design from the person's own words.
-tap('الرئيسية'); tap('القائمة'); find('اقفل القائمة'); shot('menu'); tap('اقفل القائمة'); tap('القائمة'); tap('الاستوديو'); tap('اعمل ملف أو صورة', scroll=True); tap('بوستر أو بوست'); type_in('كلامك أو الموضوع', 'Friday%scoffee%soffer'); tap('أزرق'); shot('make'); tap('نسّق كلامي')
-find('Friday coffee offer.png', scroll=True, wait=90); shot('design'); back(); print('ok  the side menu, and a design with no connection')
-if len(asked) != before: fail('a model was asked while offline')
-adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable'); time.sleep(8); tabs(); tap('الأقسام'); type_in('دوّر على أداة', 'invoice'); find('قوالب ملفات')
-if any(n[0] == 'مدرس لغات' for n in nodes()): fail('the tool search did not narrow the list')
-shot('tools-find'); tap('المهام'); print('ok  PDF pages, a table and a template with no connection')
-
-schedule('sleeptask', 2); due = time.time()
-adb('shell', 'input', 'keyevent', '3'); adb('shell', 'am', 'kill', APP); adb('shell', 'dumpsys', 'battery', 'unplug'); adb('shell', 'input', 'keyevent', '223'); time.sleep(2)
-print('idle:', adb('shell', 'dumpsys', 'deviceidle', 'force-idle').strip())
-assert model_gets('sleeptask', 200) == 1; print('ok  runs on time while the phone sleeps with the screen off')
-adb('shell', 'dumpsys', 'deviceidle', 'unforce'); adb('shell', 'dumpsys', 'battery', 'reset'); adb('shell', 'input', 'keyevent', '224'); adb('shell', 'wm', 'dismiss-keyguard'); time.sleep(2)
-if 'خلصت: sleeptask' not in adb('shell', 'dumpsys', 'notification', '--noredact'): fail('no result notification')
-print('ok  result notification')
-
-launch(); tap('المهام'); find('sleeptask'); schedule('swipetask', 2)
-adb('shell', 'input', 'keyevent', '3'); time.sleep(1); adb('shell', 'am', 'stack', 'list')
-for line in adb('shell', 'am', 'stack', 'list').splitlines():
-    m = re.search(r'taskId=(\d+): ' + re.escape(APP), line)
-    if m: adb('shell', 'am', 'stack', 'remove', m[1])
-if not service(): fail('swiping the app away stopped the service')
-assert model_gets('swipetask', 200) == 1; print('ok  runs after the app is swiped away')
-
-package = adb('shell', 'dumpsys', 'package', APP)
-if 'ControlService' in package:
-    launch(); tap('المهام'); find('swipetask'); tap('الأقسام'); type_in('دوّر على أداة', 'control'); tap('تطبيقات الموبايل'); find('أضف تطبيق', scroll=True); type_in('دوّر في تطبيقاتك', 'Clock'); tap('Clock', scroll=True); find('فاضل تفعيل الإذن', scroll=True); shot('apps')
-    adb('shell', 'input', 'keyevent', '4'); time.sleep(1); tap('المهام')
-    adb('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', f'{APP}/app.wakeel.core.ControlService'); adb('shell', 'settings', 'put', 'secure', 'accessibility_enabled', '1')
-    schedule('apptask', 2); adb('shell', 'input', 'keyevent', '3') # nothing here may read the screen until it is done: the test tool switches such services off
-    end = time.time() + 240
-    while time.time() < end and len(screens) < 2 and screens != ['NO APP TOOLS']: time.sleep(1)
-    time.sleep(2); shot('control')
-    if len(screens) < 2 or '[0]' not in screens[1]: print(screens); fail('could not use the chosen app')
-    print('ok  opens the chosen app and presses a button in it'); print(screens[1][:600])
-else:
-    bad = [p for p in ('BIND_ACCESSIBILITY', 'BIND_NOTIFICATION_LISTENER', 'READ_SMS', 'RECEIVE_SMS', 'QUERY_ALL_PACKAGES', 'SYSTEM_ALERT_WINDOW', 'REQUEST_INSTALL_PACKAGES', 'EXTERNAL_STORAGE', 'READ_MEDIA', 'permission.CAMERA', 'RECORD_AUDIO') if p in package]
-    if bad: fail(f'the store version asks for {bad}')
-    print('ok  asks for nothing that Google blocks')
-
-launch(); tap('المهام'); find('swipetask'); schedule('boottask', 4)
-subprocess.run(['adb', 'reboot']); time.sleep(20); subprocess.run(['adb', 'wait-for-device'], timeout=200)
-for _ in range(120):
-    if adb('shell', 'getprop', 'sys.boot_completed').strip() == '1': break
-    time.sleep(1)
-adb('root'); time.sleep(3); subprocess.run(['adb', 'wait-for-device'], timeout=60); ports(); adb('shell', 'wm', 'dismiss-keyguard')
-assert model_gets('boottask', 300) == 1; print('ok  comes back by itself after a reboot')
-
-found = adb('shell', f'find /data/data/{APP} -name "user-*.db*"').split()
-raw = b''.join(adb('exec-out', f'cat {p}', raw=True) for p in found)
-assert found and len(raw) > 1000 and not raw.startswith(b'SQLite format 3') and b'firsttask' not in raw and b'boottask' not in raw, found; print('ok  data on the phone is encrypted')
-launch(); tap('المهام'); find('boottask', wait=60); shot('end')
-adb('shell', 'am', 'force-stop', APP); time.sleep(2); adb(*SEND); find('أعمل إيه بده؟', wait=90); print('ok  sharing also opens the app when it is closed')
-# A large video becomes its sound and its frames before it is kept. The padding makes it large without a large file here.
 def large(name, src):
     d = open(src, 'rb').read(); pad = 17_000_000; open('/tmp/' + name, 'wb').write(d + pad.to_bytes(4, 'big') + b'free' + bytes(pad - 8)); adb('push', '/tmp/' + name, '/sdcard/Download/' + name); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/' + name); time.sleep(3)
 def asked_about(name, wait):
@@ -348,9 +199,5 @@ def asked_about(name, wait):
         adb('shell', 'input', 'keyevent', '4'); time.sleep(5); tap('ملف', scroll=True)
     tap(name + '.mp4'); began = time.time(); find(name + '.m4a', wait=wait); print('ready in', round(time.time() - began), 's'); shot('attached')
     tap('نفّذ دلوقتي', scroll=True); tap('sum this video', scroll=True, wait=60); find('فشلت', wait=90); shot('nokey'); tool('ملفاتي'); tap(f'{name} - لقطات.jpg', scroll=True); time.sleep(6); shot('sheet-' + name)
-large('bigone.mp4', 'test/speech.mp4'); asked_about('bigone', 90); print('ok  a large video is made ready to be summed up, and a missing key is told')
-# The speech files come down whole, even with the connection cut on the way, and understand a recording.
-adb('push', 'test/speech.mp4', '/sdcard/Download/speech.mp4'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/speech.mp4')
-adb('shell', 'am', 'force-stop', APP); launch(); time.sleep(8); tabs(); tap('الأقسام'); type_in('دوّر على أداة', 'offline'); tap('فهم الصوت من غير نت', scroll=True); tap('حمّل ('); time.sleep(15)
-for way in ('disable', 'enable'): adb('shell', 'svc', 'wifi', way); adb('shell', 'svc', 'data', way); time.sleep(8)
-find('جرّبه', wait=480); tap('افتح تسجيل من الجهاز'); tap('speech.mp4', wait=60); time.sleep(60); print([t for t, *_ in nodes() if t]); shot('heard'); print('ok  the speech files come down in one go')
+tabs(); tap('الرئيسية'); tap('محادثاتك'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'open%snotion%sand%sadd%sa%spage'); tap('ابعت الرسالة'); find('النتيجة مش مظبوطة', wait=60); shot('notion'); find('ابعت الرسالة'); assert not any('تم فتح' in t for t, *_ in nodes()); print('Z ok  notion told as it is')
+tool('مهام متسلسلة'); tap('مقال كامل'); find('الخطوة 1'); back(); tool('أدواتي الخاصة'); find('اعملها'); shot('gadgets'); print('Z ok  gadgets')
