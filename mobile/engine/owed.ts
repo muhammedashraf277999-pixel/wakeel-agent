@@ -27,5 +27,10 @@ const SAYS_DONE = /(?<!\p{L})و?تم(?:ت)?\s+(?:ال)?(?:فتح|[إاأ]ضاف|
 const SAYS_BROKEN = /(?:حصل|حدث|ظهر|فيه|واجهت|واجهتني)[^\n.؟?]{0,12}(?:خط[أا]|مشكل)|تعذ[ّ]?ر|(?<!\p{L})(?:م[اه]? ?[اأ]?قدرتش|ما ?عرفتش|لم أتمكن|لم أستطع)|\b(?:an error|something went wrong|could ?n.t)\b/iu
 export const saysDone = (out: string) => out.length < 700 && SAYS_DONE.test(out), saysBroken = (out: string) => out.length < 700 && SAYS_BROKEN.test(out)
 /** The real cause of a failed step, in words for the person. Null when it only speaks to the model. */
-export const causeOf = (output: string) => { const s = output.replace(/^خطأ: /, '').split('\n')[0].trim(); return !s || s.length > 300 || /\b(id|table|args|jobs|find|\w+_\w+)\b|اسأل المستخدم|الأداة/.test(s) ? null : s }
+export const causeOf = (output: string) => {
+  const s = output.replace(/^خطأ: /, '').split('\n')[0].trim(), names = s.startsWith('فيه أكتر من جدول') ? [...output.matchAll(/^[0-9a-f-]{32,36} \| (.+)$/gm)].map(m => m[1]) : []
+  if (names.length) return `عندك أكتر من جدول في نوشن: ${names.join('، ')}. قولي أضيفها في أنهي واحد.`
+  if (/^Notion رد بخطأ/.test(s)) return s
+  return !s || s.length > 300 || /\b(id|table|args|jobs|find|\w+_\w+)\b|اسأل المستخدم|الأداة/.test(s) ? null : s
+}
 export const UNDONE = 'مراجعة قبل التسليم (مش كلام صاحبك): مفيش أي خطوة اتنفذت في الطلب ده'
