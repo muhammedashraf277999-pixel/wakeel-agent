@@ -76,16 +76,32 @@ async function open(x: RunCtx, a: Record<string, unknown>) {
   return { said, photos }
 }
 
+const pick = (all: Said[], a: Record<string, unknown>) => {
+  if (!all.length) throw new Error('ملقتش رسايل واتساب هنا. من الجروب: القايمة، المزيد، تصدير الدردشة مع الوسائط، واختار وكيلي. لو دي صورة فاتورة لوحدها اقراها بـ read_file.')
+  const from = str(a.from, 10), to = str(a.to, 10); for (const d of [from, to]) if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('اكتب التاريخ بالشكل YYYY-MM-DD')
+  return all.filter(m => (!from || day(m.at) >= from) && (!to || day(m.at) <= to))
+}
+const WHERE = { file: S('exact name of the exported chat file'), text: S('copied messages, when there is no file, exactly as they are'), from: S('YYYY-MM-DD, only from this day'), to: S('YYYY-MM-DD, only up to this day') }
+/** The newest messages come first in parts, since a summary of a long chat is about what is new in it. */
+export const chatTool: Tool = {
+  title: 'قراءة محادثة واتساب', resumes: true,
+  def: { type: 'function', function: { name: 'read_chat', description: "Read an exported WhatsApp chat (.txt or .zip) or copied messages, to summarize it or answer from it. Gives the newest part first, in order, with day, time and sender. Older parts with part 2, 3. In a summary: what matters, decisions with who said them, dates, open questions, and what is asked from the user. For money use shared_expenses.", parameters: { type: 'object', required: [], properties: { ...WHERE, part: { type: 'integer' } } } } },
+  run: async (a, x) => {
+    const l = pick((await open(x, a)).said, a); if (!l.length) return 'مفيش رسايل في الأيام دي.'
+    const parts: string[][] = [[]]; let size = 0
+    for (const m of [...l].reverse()) { const d = new Date(m.at), s = `${day(m.at)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} [${m.who}]: ${m.text.slice(0, 2000)}`; if (size + s.length > 9500 && parts.at(-1)!.length) { parts.push([]); size = 0 } parts.at(-1)!.unshift(s); size += s.length + 1 }
+    const n = Math.min(Math.max(1, Math.round(Number(a.part)) || 1), parts.length)
+    return `${l.length} رسالة، من ${day(l[0].at)} لـ ${day(l.at(-1)!.at)}. الجزء ${n} من ${parts.length}${n < parts.length ? `، والأقدم منه part = ${n + 1}` : ''}\n\n${parts[n - 1].join('\n')}`
+  },
+}
 export const sharedTool: Tool = {
   title: 'حساب المصاريف المشتركة', resumes: true,
   def: { type: 'function', function: { name: 'shared_expenses', description: "Shared costs of a group from their WhatsApp chat: who paid how much by name, the total, each one's share and who owes whom. Reads amounts in messages and in photos of receipts. Give the exact name of the exported chat file (.txt or .zip), or the copied messages as text. Give its numbers exactly as they come, never add them up again, and pass on what it says needs checking.", parameters: { type: 'object', required: [], properties: {
-    file: S('exact name of the exported chat file'), text: S('copied messages, when there is no file, exactly as they are'), from: S('YYYY-MM-DD, only from this day'), to: S('YYYY-MM-DD, only up to this day'),
+    ...WHERE,
     people: { type: 'array', items: { type: 'string' }, description: 'everyone who shares the costs, only when the user named them' }, about: S('only the costs of this, like "the trip", when the user limits it') } } } },
   run: async (a, x) => {
     const { said: all, photos } = await open(x, a)
-    if (!all.length) throw new Error('ملقتش رسايل واتساب هنا. من الجروب: القايمة، المزيد، تصدير الدردشة مع الوسائط، واختار وكيلي. لو دي صورة فاتورة لوحدها اقراها بـ read_file.')
-    const from = str(a.from, 10), to = str(a.to, 10); for (const d of [from, to]) if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('اكتب التاريخ بالشكل YYYY-MM-DD')
-    const inside = all.filter(m => (!from || day(m.at) >= from) && (!to || day(m.at) <= to))
+    const inside = pick(all, a)
     // Only messages that could hold money go out, with the ones around them that say what it was for.
     const has = inside.map(m => !!m.photo || amountsIn(m.text).length > 0), near = inside.filter((_, i) => has[i] || has[i - 1] || has[i + 1]), l = near.slice(-MOST)
     if (!has.some(Boolean)) return 'مفيش أي مبالغ ولا صور فواتير في الرسايل دي.'
