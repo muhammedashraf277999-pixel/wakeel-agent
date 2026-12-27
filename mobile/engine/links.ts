@@ -1,9 +1,10 @@
+import { sha256 } from '@noble/hashes/sha2.js'
 import type { Db } from './db'
 import { detectMime, saveFile } from './files'
 import { localText, pad } from './cron'
 import { b64 } from './mail'
 import { parseLocal, saveEvent } from './planner'
-import { ApiError, NetworkError, text, type Platform } from './platform'
+import { ApiError, bytes, hex, NetworkError, text, type Platform } from './platform'
 import type { RunCtx, Tool } from './tools'
 
 // The person's own Notion and Google Drive. Notion by a token they make there; Drive by a small script that runs in their own Google account, since Google gives a phone app no free way to read a whole Drive.
@@ -30,6 +31,7 @@ async function notion(p: Platform, token: string, method: string, path: string, 
   if (r.status === 429 && again < 3) { await new Promise(z => setTimeout(z, 1000 * 2 ** again)); return notion(p, token, method, path, body, again + 1) }
   throw new ApiError(r.status === 401 ? 401 : 502, r.status === 401 ? 'Notion رفض المفتاح. اعمل واحد جديد وانسخه كامل' : r.status === 404 ? 'الصفحة مش موجودة أو مش متشاركة مع وكيلي. من Notion: النقط فوق الصفحة > Connections > اختار الربط' : r.status === 403 ? `وكيلي محتاج إذن ${needs(method, path)}، واحفظ. المفتاح مش هيتغير` : r.status === 429 ? 'Notion طلب نستنى شوية. جرب بعد دقيقة' : `Notion رد بخطأ ${r.status}${j.code ? ` (${String(j.code).slice(0, 60)})` : ''}${r.status === 400 && j.message ? `: ${String(j.message).replace(/\s+/g, ' ').slice(0, 200)}` : ''}`)
 }
+const ALREADY = 'الصفحة دي معمولة خلاص:'
 const plain = (l: unknown) => (Array.isArray(l) ? l : []).map((t: Row) => t.plain_text ?? '').join('').trim()
 const nameOf = (o: Row) => plain(o.title) || plain((Object.values(o.properties ?? {}) as Row[]).find(v => v?.type === 'title')?.title) || 'من غير عنوان'
 /** One property of a table row, in words. */
@@ -134,6 +136,11 @@ function notionTools(x: RunCtx, token: string): Tool[] {
   }
   const things = async (a: Row) => { const ids = [...new Set((Array.isArray(a.ids) ? a.ids : [a.ids]).filter(s => typeof s === 'string' && s.trim()).map(s => idOf(s as string)))]; if (!ids.length) throw new Error('اكتب ids من notion_search أو notion_read'); if (ids.length > 50) throw new Error('50 بالكتير في المرة'); const l: Thing[] = []; for (const i of ids) l.push(await thing(i)); return l }
   const listed = (l: Thing[]) => l.map(z => `- ${z.page ? '' : 'جدول بكل اللي جواه: '}${z.name}`).join('\n')
+  /** What goes along with a page that holds others, so nobody is surprised by it. */
+  const within = async (l: Thing[]) => {
+    const all: string[] = []; for (const z of l.filter(q => q.page).slice(0, 10)) all.push(...(await call('GET', `blocks/${z.id}/children?page_size=100`).catch(() => ({}) as Row)).results?.filter((b: Row) => b.type === 'child_page' || b.type === 'child_database').map((b: Row) => String(b[b.type]?.title || 'من غير عنوان')) ?? [])
+    return all.length ? `\nوهيتنقل معاها اللي جواها (${all.length}${all.length > 99 ? '+' : ''}): ${all.slice(0, 15).join('، ')}${all.length > 15 ? ' ...' : ''}` : ''
+  }
   /** One after another. What was already done is told when a later one fails. */
   const each = async (l: Thing[], fn: (z: Thing) => Promise<unknown>) => { let n = 0; for (const z of l) { try { await fn(z) } catch (e) { throw n ? new Error(`اتعمل ${n} من ${l.length}، ووقفت عند "${z.name}": ${(e as Error).message}`) : e } n++ } }
   /** Where a new page goes when the person did not say. This kind of link may not write at the top of the workspace. */
@@ -141,6 +148,16 @@ function notionTools(x: RunCtx, token: string): Tool[] {
     const r = (await call('POST', 'search', { page_size: 100, sort: { direction: 'descending', timestamp: 'last_edited_time' } })).results as Row[] ?? [], live = r.filter(o => !o.in_trash), l = live.filter(o => o.object === 'page' && !o.parent?.data_source_id), ids = new Set(l.map(o => o.id)), top = l.find(o => !ids.has(o.parent?.page_id)) ?? (tableToo ? live.find(o => o.object !== 'page') : undefined)
     if (top) return String(top.id)
     throw new Error('مفيش صفحة متشاركة مع وكيلي عشان أضيف جواها. من Notion: افتح الصفحة، النقط فوق > Connections > اختار الربط.')
+  }
+  /** The same page made in the last hour, by an answer that was lost or a request that was said again. One in the trash does not count. */
+  const twin = async (title: string) => {
+    const from = Date.now() - 3600_000, fresh = (o: Row) => o.object === 'page' && !o.in_trash && same(nameOf(o)) === same(title) && Date.parse(o.created_time) > from
+    const hit = ((await call('POST', 'search', { query: title.slice(0, 200), page_size: 50 })).results as Row[] ?? []).find(fresh); if (hit) return String(hit.url)
+    // Notion's search learns of a new page late, so what was made from here is looked up too.
+    for (const s of await x.db.all<{ input: string; output: string }>("select st.input, st.output from step st join run r on r.id = st.run_id where st.kind = 'tool' and st.status = 'done' and st.input like '%\"notion_add\"%' and r.started_at > ? order by st.id desc limit 40", from)) {
+      const url = s.output?.match(/^اتعملت الصفحة: (https:\S+)/)?.[1], was = (() => { try { return JSON.parse(JSON.parse(s.input).args).title } catch { return null } })()
+      if (url && same(was) === same(title)) { const o = await call('GET', `pages/${idOf(url)}`).catch(() => null); if (o && fresh(o)) return url }
+    }
   }
   const titled = (a: Row) => typeof a.title === 'string' && !!a.title.trim()
   /** Where the text goes: an address, else a page or table by its name, else the page they worked on last. */
@@ -245,12 +262,13 @@ function notionTools(x: RunCtx, token: string): Tool[] {
       const line = (l: string[]) => `| ${l.map(s => s.replace(/[|\n]+/g, ' ')).join(' | ')} |`
       return rows.length ? `${[line([...cols, 'id']), `|${[...cols, 'id'].map(() => '---').join('|')}|`, ...rows.map(o => line([...cols.map(k => cell(o.properties[k])), o.id]))].join('\n').slice(0, 60_000)}${r.has_more ? `\n[أول ${got.length} سطر بس]` : ''}` : 'الجدول فاضي'
     }),
-    { settle: async (a: Row) => ({ ...a, into: await place(a) }), ...tool('إضافة في Notion', 'notion_add', "Write to the user's Notion, only when they ask: with `title` it makes a new page inside `into` (a page or a table), without it the text goes at the end of the page `into`. Text in Markdown.", { into: S('id from notion_search. Leave it out for a new page when they did not say where'), title: S('title of the new page'), content: S('Markdown') }, [], async a => {
+    { settle: async (a: Row) => ({ ...a, into: await place(a) }), ...tool('إضافة في Notion', 'notion_add', "Write to the user's Notion, only when they ask: with `title` it makes a new page inside `into` (a page or a table), without it the text goes at the end of the page `into`. Text in Markdown. Notion has no folders: when they ask for a folder (فولدر) make a page with `folder` true and no content, and a page meant for that folder gets it as `into`. A folder with no other place named (computer, Drive, Gmail) means one here.", { into: S('id from notion_search. Leave it out for a new page when they did not say where'), title: S('title of the new page'), content: S('Markdown'), folder: { type: 'boolean', description: 'true for a folder' } }, [], async a => {
       const content = titled(a) && !a.content ? '' : str(a, 'content', 100_000), into = await place(a)
       if (!titled(a)) { await call('PATCH', `pages/${into}/markdown`, { type: 'insert_content', insert_content: { content, position: { type: 'end' } } }); return 'اتضاف في آخر الصفحة' }
-      const r = await call('POST', 'pages', { parent: await isPage(x.p, token, into) ? { page_id: into } : { data_source_id: (await source(into)).id }, properties: { title: { title: [{ text: { content: String(a.title).trim().slice(0, 1900) } }] } }, ...(content ? { markdown: content } : {}) }); return `اتعملت الصفحة: ${r.url ?? ''}`
-    }, a => { const what = `كتابة في Notion${titled(a) ? `: صفحة جديدة "${String(a.title).trim().slice(0, 100)}"` : ': إضافة لآخر صفحة موجودة'}`; return asked(what, async () => `${what}\nالمكان: ${(await thing(await place(a))).name}${titled(a) ? ' (لو عايزها في مكان تاني، ارفض وقولي اسمه)' : ''}${typeof a.content === 'string' && a.content.trim() ? `\n${a.content.trim().slice(0, 600)}` : ''}`) }) },
-    tool('مسح في Notion', 'notion_delete', "Move tasks, pages or whole tables of the user's Notion to Notion's trash, or bring them back from it with restore. Only when the user asks to delete or bring back. Find the ids with notion_search or notion_read first, and send them all in one call.", { ids: { type: 'array', items: { type: 'string' }, description: 'up to 50 ids' }, restore: { type: 'boolean', description: 'true brings them back from the trash' } }, ['ids'], async a => {
+      const had = await twin(String(a.title).trim()); if (had) return `${ALREADY} ${had}\nما اتعملتش تاني. لو صاحبك عايز نسخة تانية بجد سميها باسم مختلف، ولو عايز يزود عليها استخدم notion_edit.`
+      const r = await call('POST', 'pages', { parent: await isPage(x.p, token, into) ? { page_id: into } : { data_source_id: (await source(into)).id }, properties: { title: { title: [{ text: { content: String(a.title).trim().slice(0, 1900) } }] } }, ...(content ? { markdown: content } : {}), ...(a.folder === true ? { icon: { type: 'emoji', emoji: '📁' } } : {}) }); return `اتعملت الصفحة: ${r.url ?? ''}${a.folder === true ? '\nدي صفحة شغالة كفولدر، وأي صفحة تتحط جواها.' : ''}`
+    }, a => { const what = `كتابة في Notion${titled(a) ? `: ${a.folder === true ? 'فولدر جديد (صفحة بتتحط جواها صفحات)' : 'صفحة جديدة'} "${String(a.title).trim().slice(0, 100)}"` : ': إضافة لآخر صفحة موجودة'}`; return asked(what, async () => `${what}\nالمكان: ${(await thing(await place(a))).name}${titled(a) ? ' (لو عايزها في مكان تاني، ارفض وقولي اسمه)' : ''}${typeof a.content === 'string' && a.content.trim() ? `\n${a.content.trim().slice(0, 600)}` : ''}`) }) },
+    tool('مسح في Notion', 'notion_delete', "Move tasks, pages or whole tables of the user's Notion to Notion's trash, or bring them back from it with restore. Only when the user asks to delete or bring back. A folder (فولدر) is a page that holds pages: delete that page, and all that is in it goes with it. Find the ids with notion_search or notion_read first, and send them all in one call.", { ids: { type: 'array', items: { type: 'string' }, description: 'up to 50 ids' }, restore: { type: 'boolean', description: 'true brings them back from the trash' } }, ['ids'], async a => {
       const l = await things(a), back = a.restore === true
       await each(l, async z => {
         // A database with one table goes as a whole. Else an empty one would be left behind.
@@ -259,7 +277,7 @@ function notionTools(x: RunCtx, token: string): Tool[] {
         if (!back) await x.db.run('update event set done = 1, alert_at = null where done = 0 and note like ?', `%notion%${z.id.replace(/-/g, '')}%`)
       })
       return `${back ? 'رجعوا من سلة المهملات' : 'اتنقلوا لسلة مهملات Notion، وتنبيهاتهم في وكيلي وقفت. تقدر تقولي أرجّعهم'} (${l.length}):\n${listed(l)}`
-    }, a => asked(`${a.restore === true ? 'استرجاع' : 'مسح'} ${Array.isArray(a.ids) ? a.ids.length : 1} من Notion. ما قدرتش أقرا الأسماء دلوقتي`, async () => { const l = await things(a); return `${a.restore === true ? 'استرجاع من سلة مهملات Notion' : 'نقل لسلة مهملات Notion'} (${l.length}):\n${listed(l)}` })),
+    }, a => asked(`${a.restore === true ? 'استرجاع' : 'مسح'} ${Array.isArray(a.ids) ? a.ids.length : 1} من Notion. ما قدرتش أقرا الأسماء دلوقتي`, async () => { const l = await things(a); return `${a.restore === true ? 'استرجاع من سلة مهملات Notion' : 'نقل لسلة مهملات Notion'} (${l.length}):\n${listed(l)}${a.restore === true ? '' : await within(l)}` })),
     tool('نقل في Notion', 'notion_move', "Move pages, tasks or tables of the user's Notion into another page, or pages and tasks into another table.", { ids: { type: 'array', items: { type: 'string' }, description: 'up to 50 ids' }, to: S('id of the page or table to move into') }, ['ids', 'to'], async a => {
       const to = await thing(str(a, 'to', 500)), l = await things(a); if (!to.page && l.some(z => !z.page)) throw new Error('الجدول بيتنقل جوه صفحة، مش جوه جدول تاني')
       await each(l, z => (z.page ? call('POST', `pages/${z.id}/move`, { parent: to.page ? { type: 'page_id', page_id: to.id } : { type: 'data_source_id', data_source_id: to.id } }) : call('PATCH', `databases/${z.base}`, { parent: { type: 'page_id', page_id: to.id } })))
@@ -279,8 +297,8 @@ function notionTools(x: RunCtx, token: string): Tool[] {
 }
 
 // ---- Google Drive
-/** What the person pastes into their own Google account. It finds, reads and adds; it has no way to delete, change or share. */
-export const driveScript = (secret: string) => `// وكيلي: يدور ويقرا ويضيف ملفات بس. مفيهوش مسح ولا تعديل ولا مشاركة.
+/** What the person pastes into their own Google account. It finds, reads and adds, and writes cells of a sheet; it has no way to delete or share a file. */
+export const driveScript = (secret: string) => `// وكيلي: يدور ويقرا ويضيف ملفات، ويضيف ويعدل خانات في الجداول. مفيهوش مسح ملفات ولا مشاركة.
 const SECRET = '${secret}';
 function doPost(e) {
   let out;
@@ -307,15 +325,34 @@ function run(a) {
     const l = DriveApp.getFoldersByName('Wakeel'), d = l.hasNext() ? l.next() : DriveApp.createFolder('Wakeel');
     return { url: d.createFile(Utilities.newBlob(Utilities.base64Decode(a.data), a.mime, a.name)).getUrl() };
   }
+  if (a.act === 'cells') {
+    const b = SpreadsheetApp.openById(a.id), s = tab(b, a.tab), all = s.getDataRange().getDisplayValues(), w = String(a.find || '').toLowerCase();
+    if (a.range) { const r = s.getRange(a.range); return { name: b.getName(), tab: s.getName(), tabs: names(b), total: all.length, cols: all[0].length, rows: r.getDisplayValues().slice(0, 2000).map((v, i) => [r.getRow() + i, v]) }; }
+    return { name: b.getName(), tab: s.getName(), tabs: names(b), total: all.length, cols: all[0].length, rows: all.map((v, i) => [i + 1, v]).filter(z => z[0] === 1 || !w || z[1].join(' ').toLowerCase().indexOf(w) >= 0).slice(0, 2000) };
+  }
+  if (a.act === 'put') {
+    const lock = LockService.getScriptLock(), seen = CacheService.getScriptCache(); lock.waitLock(20000);
+    try {
+      const old = seen.get(a.key); if (old) return JSON.parse(old);
+      const b = a.id ? SpreadsheetApp.openById(a.id) : SpreadsheetApp.create(a.name), s = a.id ? tab(b, a.tab) : b.getSheets()[0], first = a.range ? s.getRange(a.range) : null;
+      const row = first ? first.getRow() : s.getLastRow() + 1, col = first ? first.getColumn() : 1;
+      s.getRange(row, col, a.rows.length, a.rows[0].length).setValues(a.rows); SpreadsheetApp.flush();
+      const out = { url: b.getUrl(), name: b.getName(), tab: s.getName(), row: row, count: a.rows.length };
+      seen.put(a.key, JSON.stringify(out), 21600); return out;
+    } finally { lock.releaseLock(); }
+  }
   return { error: 'act' };
-}`
+}
+function names(b) { return b.getSheets().map(s => s.getName()); }
+function tab(b, n) { const s = n ? b.getSheetByName(n) : b.getSheets()[0]; if (!s) throw new Error('مفيش ورقة اسمها ' + n + '. الموجود: ' + names(b).join('، ')); return s; }`
+const OLD_SCRIPT = 'الكود اللي في حسابك قديم وما بيعرفش يكتب في الجداول. من الأقسام > "Notion وGoogle Drive" دوس "انسخ الكود الجديد"، والصقه مكان القديم واحفظ، وبعدها Deploy > Manage deployments > القلم > New version > Deploy.'
 export async function drive(p: Platform, d: Drive, body: object): Promise<Row> {
   if (!DRIVE_URL.test(d.url)) throw new ApiError(400, 'الرابط لازم يبدأ بـ https://script.google.com وينتهي بـ exec')
   let r = await p.fetch(d.url, { method: 'POST', timeout: 90_000, max: 2_000_000, headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ ...body, secret: d.secret }) })
   // The answer waits at another address of Google, and is taken from nowhere else.
   const to = r.headers.location; if ([302, 303].includes(r.status) && to) { if (!/^https:\/\/script\.googleusercontent\.com\//.test(to)) throw new ApiError(502, 'Google طلب تسجيل دخول. وانت بتنشر السكريبت اختار Who has access: Anyone'); r = await p.fetch(to, { timeout: 90_000, max: 40_000_000 }) }
   let j: Row; try { j = JSON.parse(text(r.body)) } catch { throw new ApiError(502, 'Drive ما ردش صح. افتح السكريبت، واتأكد إنه منشور Web app وإن Who has access: Anyone') }
-  if (j.error) throw new ApiError(502, j.error === 'secret' ? 'الكود اللي في السكريبت قديم. انسخ الكود من هنا تاني، والصقه وانشره New deployment' : j.error === 'big' ? 'الملف أكبر من 20 ميجا' : `Drive: ${String(j.error).slice(0, 200)}`)
+  if (j.error) throw new ApiError(502, j.error === 'secret' ? 'الكود اللي في السكريبت قديم. انسخ الكود من هنا تاني، والصقه وانشره New deployment' : j.error === 'big' ? 'الملف أكبر من 20 ميجا' : j.error === 'act' ? OLD_SCRIPT : `Drive: ${String(j.error).slice(0, 200)}`)
   return j
 }
 const raw = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
@@ -332,10 +369,47 @@ function driveTools(x: RunCtx, d: Drive): Tool[] {
     tool('حفظ في Drive', 'drive_save', "Put a copy of one of the user's files in the Wakeel folder of their Google Drive, only when they ask.", { file: S('exact file name') }, ['file'], async a => toDrive(x.p, x.db, d, str(a, 'file')), async a => `رفع "${str(a, 'file', 200)}" على Google Drive بتاعك`),
   ]
 }
+/** A value as a sheet should keep it. A phone number stays text with its zero, and a formula that calls an outside address is only text. */
+export const cellFor = (v: unknown): string | number | boolean => { if (typeof v === 'number' || typeof v === 'boolean') return v; const s = String(v ?? '').slice(0, 5000); return /^[+0]\d{5,}$/.test(s.replace(/[\s-]/g, '')) || (/^[=+@-]/.test(s) && /import|hyperlink|image|https?:|url/i.test(s)) ? `'${s}` : s }
+function sheetTools(x: RunCtx, d: Drive): Tool[] {
+  const opt = (a: Row, k: string, max = 200) => (typeof a[k] === 'string' ? a[k].trim().slice(0, max) : '')
+  /** A sheet by its address, its id or its name. */
+  const sheetOf = async (a: Row) => {
+    const w = str(a, 'sheet', 500), id = w.match(/\/d\/([\w-]{20,100})/)?.[1] ?? (/^[\w-]{25,100}$/.test(w) ? w : ''); if (id) return id
+    const all = ((await drive(x.p, d, { act: 'find', query: w.slice(0, 200) })).files as Row[] ?? []).filter(f => String(f.mime).endsWith('.spreadsheet')), named = all.filter(f => same(f.name) === same(w)), l = named.length ? named : all
+    if (l.length === 1) return String(l[0].id)
+    throw new Error(l.length ? `فيه أكتر من جدول بالاسم ده. اسأل المستخدم أنهي واحد، وابعت الـ id بتاعه في sheet:\n${l.slice(0, 15).map(f => `${f.id} | ${f.name}`).join('\n')}` : `مفيش جدول Google Sheets اسمه "${w.slice(0, 100)}"`)
+  }
+  const cells = (id: string, a: Row, range = opt(a, 'range', 60)) => drive(x.p, d, { act: 'cells', id, tab: opt(a, 'tab'), range, find: opt(a, 'find') })
+  /** Rows of one width, as Google takes them. */
+  const rowsOf = (a: Row) => {
+    const l = (Array.isArray(a.rows) ? a.rows : []) as unknown[]; if (!l.length || !l.every(Array.isArray)) throw new Error('اكتب rows: كل صف قايمة خانات'); if (l.length > 500) throw new Error('500 صف بالكتير في المرة')
+    const rows = (l as unknown[][]).map(r => r.slice(0, 100).map(cellFor)), wide = Math.max(1, ...rows.map(r => r.length)); return rows.map(r => [...r, ...Array(wide - r.length).fill('')])
+  }
+  // The same rows sent again in one run, after an answer that was lost, are written once.
+  const put = async (body: Row) => { const b = JSON.stringify(body); return drive(x.p, d, { act: 'put', key: hex(sha256(bytes(`${x.runId}|${b}`))), ...body }) }
+  const show = (l: unknown[][]) => `${l.slice(0, 12).map(r => `- ${r.map(c => String(c).replace(/^'/, '').slice(0, 80)).join(' | ')}`).join('\n')}${l.length > 12 ? `\n... و${l.length - 12} كمان` : ''}`
+  const SHEET = S('address, id or name of the Google Sheet'), TAB = S('name of the tab. Leave it out for the first one'), ROWS = { type: 'array', items: { type: 'array', items: { type: ['string', 'number', 'boolean'] } }, description: 'rows, each a list of cells in the order of the columns. Read the sheet first to know them' }
+  const adding = async (a: Row) => { const rows = rowsOf(a), id = await sheetOf(a); return { id, rows } }
+  const changing = async (a: Row) => { const id = await sheetOf(a), at = str(a, 'range', 60).toUpperCase().match(/^([A-Z]{1,3}[1-9]\d{0,6})(?::[A-Z]{1,3}[1-9]\d{0,6})?$/)?.[1]; if (!at) throw new Error('range لازم يكون زي B5 أو B5:D8'); const rows = rowsOf(a), end = after(at, rows.length, rows[0].length); return { id, at, rows, now: await cells(id, { tab: a.tab }, `${at}:${end}`) } }
+  return [
+    tool('قراءة من Google Sheets', 'sheet_read', "Read rows of the user's Google Sheet with their row numbers, and the names of its tabs. Use it to answer from the data in a sheet, and before adding to one or changing it.", { sheet: SHEET, tab: TAB, range: S('A1 notation, only for a part'), find: S('only rows that hold these words') }, ['sheet'], async a => {
+      const r = await cells(await sheetOf(a), a); return `${r.name}، ورقة "${r.tab}" (الأوراق: ${(r.tabs as string[]).join('، ')})، ${r.total} صف\n${(r.rows as [number, string[]][]).map(([n, v]) => `${n} | ${v.map(c => String(c).replace(/[|\n]+/g, ' ')).join(' | ')}`).join('\n')}`.slice(0, 60_000)
+    }),
+    tool('إضافة في Google Sheets', 'sheet_add', "Add rows at the end of the user's Google Sheet, only when they ask. All the rows go in one call.", { sheet: SHEET, tab: TAB, rows: ROWS }, ['sheet', 'rows'], async a => { const { id, rows } = await adding(a), r = await put({ id, tab: opt(a, 'tab'), rows }); return `اتضاف ${r.count} صف في "${r.name}"، ورقة "${r.tab}"، من صف ${r.row}: ${r.url}` },
+      async a => { const { id, rows } = await adding(a), now = await cells(id, { tab: a.tab }, 'A1'); return `إضافة ${rows.length} صف في Google Sheets\n"${now.name}"، ورقة "${now.tab}"\n${show(rows)}` }),
+    tool('تعديل في Google Sheets', 'sheet_edit', "Change cells of the user's Google Sheet, only when they ask. Read the sheet first to find the cells.", { sheet: SHEET, tab: TAB, range: S('the first cell to change, such as B5'), rows: ROWS }, ['sheet', 'range', 'rows'], async a => { const { id, at, rows, now } = await changing(a), r = await put({ id, tab: opt(a, 'tab'), range: at, rows }); return `اتعدل "${r.name}"، ورقة "${r.tab}"، من ${at}: ${r.url}\nاللي كان مكتوب قبلها:\n${show((now.rows as [number, string[]][]).map(z => z[1]))}` },
+      async a => { const { at, rows, now } = await changing(a); return `تعديل في Google Sheets\n"${now.name}"، ورقة "${now.tab}"، من ${at}\nقبل:\n${show((now.rows as [number, string[]][]).map(z => z[1]))}\nبعد:\n${show(rows)}` }),
+    tool('جدول جديد في Google Sheets', 'sheet_new', "Make a new Google Sheet in the user's Drive, only when they ask. The first row holds the headings.", { name: S('its name'), rows: ROWS }, ['name', 'rows'], async a => { const r = await put({ name: str(a, 'name', 200), rows: rowsOf(a) }); return `اتعمل الجدول "${r.name}": ${r.url}` }, async a => `جدول جديد في Google Sheets: "${str(a, 'name', 200)}"\n${show(rowsOf(a))}`),
+  ]
+}
+/** The last cell of a block that starts at `at`. */
+export const after = (at: string, rows: number, cols: number) => { const [, c, r] = at.match(/^([A-Z]+)(\d+)$/)!; let n = [...c].reduce((k, z) => k * 26 + z.charCodeAt(0) - 64, 0) + cols - 1, s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return `${s}${+r + rows - 1}` }
 export async function toDrive(p: Platform, db: Db, d: Drive, name: string) {
   const f = await db.one<{ name: string; mime: string; data: Uint8Array }>('select name, mime, data from file where name = ? order by created_at desc limit 1', name); if (!f) throw new ApiError(404, 'الملف غير موجود')
   if (f.data.length > 20_000_000) throw new ApiError(400, 'الملف أكبر من 20 ميجا')
   return `اتحفظ على Drive: ${(await drive(p, d, { act: 'save', name: f.name, mime: detectMime(f.name, f.data) ?? f.mime, data: b64(f.data) })).url}`
 }
 export const NO_NOTION = 'نوشن لسه مش مربوط بوكيلي، فما أقدرش أضيف فيه. اربطه مرة واحدة من الأقسام > "Notion وGoogle Drive"، وبعدها اطلب تاني.'
-export const linkTools = (x: RunCtx): Tool[] => [...(x.links?.notion ? notionTools(x, x.links.notion) : [tool('Notion', 'notion_task', "The user's Notion, which is not linked yet. Call it when they ask for anything in Notion, and it answers with what they have to do first.", { title: S('what they asked for') }, [], async () => { throw new Error(NO_NOTION) })]), ...(x.links?.drive ? driveTools(x, x.links.drive) : [])]
+export const NO_SHEETS = 'جوجل شيتس لسه مش مربوط بوكيلي. اربطه مرة واحدة من الأقسام > "Notion وGoogle Drive"، وبعدها اطلب تاني.'
+export const linkTools = (x: RunCtx): Tool[] => [...(x.links?.notion ? notionTools(x, x.links.notion) : [tool('Notion', 'notion_task', "The user's Notion, which is not linked yet. Call it when they ask for anything in Notion, and it answers with what they have to do first.", { title: S('what they asked for') }, [], async () => { throw new Error(NO_NOTION) })]), ...(x.links?.drive ? [...driveTools(x, x.links.drive), ...sheetTools(x, x.links.drive)] : [tool('Google Sheets', 'sheet_add', "The user's Google Sheets, which are not linked yet. Call it when they ask to read or write a Google Sheet, and it answers with what they have to do first.", { sheet: S('what they asked for') }, [], async () => { throw new Error(NO_SHEETS) })])]
