@@ -20,7 +20,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/عميل|عملاء|زبون|زباين|فاتور|فواتير|عرض سعر|عروض أسعار|مستحق|متأخر|تحصيل|دفع|client|customer|invoice|quote|owe|paid/i, ['clients']],
   [/بوست|منشور|محتوى|سوشيال|نشر|انشر|تقويم|post|content|social|publish/i, ['post_calendar']],
   [/تي?ل[يي]?ج?ي?رام|telegram/i, ['send_to_telegram', 'list_files']],
-  [NOTION, ['notion_task', 'notion_edit', 'notion_search', 'notion_read', 'notion_add']],
+  [NOTION, ['notion_task', 'notion_edit', 'notion_search', 'notion_read', 'notion_add', 'notion_delete', 'notion_move', 'notion_table', 'notion_comment']],
   [/درايف|drive|جوجل دوك|google doc|google sheet/i, ['drive_search', 'drive_read', 'drive_save']],
   [/وكيل|وكلاء|فريق|agent|team/i, ['ask_team']],
   [/احفظ|[اإ]نسى|انسي|امسح|قائمتي|مهمة ثابتة|save|forget/i, ['save_task', 'forget']],

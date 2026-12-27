@@ -68,7 +68,7 @@ const ASKS = new Set(['ask_user', PLAN])
 const question = (args: string) => { try { const a = JSON.parse(args); return a.steps ? planText(a).slice(0, 3000) : String(a.question ?? '').slice(0, 1000) } catch { return '' } }
 const picksTime = (args: string) => { try { return JSON.parse(args).pick_time === true } catch { return false } }
 /** Steps whose question already says in words everything that will be written. */
-const SAID = new Set(['notion_task', 'notion_edit'])
+const SAID = new Set(['notion_task', 'notion_edit', 'notion_add', 'notion_delete', 'notion_move', 'notion_table', 'notion_comment'])
 /** Tools at hand in small talk, and the one that opens the others. */
 /** The step that opens what came with the request. */
 const CLIP = 'attached'

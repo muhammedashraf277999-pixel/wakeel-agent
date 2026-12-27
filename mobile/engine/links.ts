@@ -16,11 +16,19 @@ const str = (a: Row, k: string, max = 300) => { const v = a[k]; if (typeof v !==
 const tool = (title: string, name: string, description: string, properties: object, required: string[], run: Tool['run'], ask?: Tool['ask']): Tool => ({ title, def: { type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } }, run, ...(ask ? { ask } : {}) })
 
 // ---- Notion
-async function notion(p: Platform, token: string, method: string, path: string, body?: object): Promise<Row> {
+/** The box that has to be ticked in Notion for a request that was refused. */
+const needs = (method: string, path: string) => {
+  const [what, box] = path.startsWith('comments') ? (method === 'POST' ? ['كتابة التعليقات', 'Insert comments'] : ['قراءة التعليقات', 'Read comments']) : path.startsWith('users') ? ['قراءة أسماء الناس', 'Read user information']
+    : method === 'PATCH' || path.endsWith('/move') ? ['التعديل', 'Update content'] : method === 'POST' && /^(pages|databases|views)$/.test(path) ? ['الإضافة', 'Insert content'] : ['القراءة', 'Read content']
+  return `${what} في Notion: افتح صفحة الربط > Configuration، وعلّم على ${box}`
+}
+async function notion(p: Platform, token: string, method: string, path: string, body?: object, again = 0): Promise<Row> {
   const r = await p.fetch(`https://api.notion.com/v1/${path}`, { method, timeout: 40_000, max: 8_000_000, headers: { authorization: `Bearer ${token}`, 'notion-version': '2026-03-11', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
   let j: Row = {}; try { j = JSON.parse(text(r.body)) } catch { /* the status says enough */ }
   if (r.status < 300) return j
-  throw new ApiError(r.status === 401 ? 401 : 502, r.status === 401 ? 'Notion رفض المفتاح. اعمل واحد جديد وانسخه كامل' : r.status === 404 ? 'الصفحة مش موجودة أو مش متشاركة مع وكيلي. من Notion: النقط فوق الصفحة > Connections > اختار الربط' : r.status === 403 ? `وكيلي محتاج إذن ${method === 'PATCH' ? 'التعديل في Notion: افتح صفحة الربط > Configuration، وعلّم على Update content' : method === 'POST' && path === 'pages' ? 'الإضافة في Notion: افتح صفحة الربط > Configuration، وعلّم على Insert content' : 'القراءة في Notion: افتح صفحة الربط > Configuration، وعلّم على Read content'}، واحفظ. المفتاح مش هيتغير` : r.status === 429 ? 'Notion طلب نستنى شوية. جرب بعد دقيقة' : `Notion رد بخطأ ${r.status}${j.code ? ` (${String(j.code).slice(0, 60)})` : ''}${r.status === 400 && j.message ? `: ${String(j.message).replace(/\s+/g, ' ').slice(0, 200)}` : ''}`)
+  // Many changes in a row reach its limit. A request that was turned away did nothing, so it is safe to send again.
+  if (r.status === 429 && again < 3) { await new Promise(z => setTimeout(z, 1000 * 2 ** again)); return notion(p, token, method, path, body, again + 1) }
+  throw new ApiError(r.status === 401 ? 401 : 502, r.status === 401 ? 'Notion رفض المفتاح. اعمل واحد جديد وانسخه كامل' : r.status === 404 ? 'الصفحة مش موجودة أو مش متشاركة مع وكيلي. من Notion: النقط فوق الصفحة > Connections > اختار الربط' : r.status === 403 ? `وكيلي محتاج إذن ${needs(method, path)}، واحفظ. المفتاح مش هيتغير` : r.status === 429 ? 'Notion طلب نستنى شوية. جرب بعد دقيقة' : `Notion رد بخطأ ${r.status}${j.code ? ` (${String(j.code).slice(0, 60)})` : ''}${r.status === 400 && j.message ? `: ${String(j.message).replace(/\s+/g, ' ').slice(0, 200)}` : ''}`)
 }
 const plain = (l: unknown) => (Array.isArray(l) ? l : []).map((t: Row) => t.plain_text ?? '').join('').trim()
 const nameOf = (o: Row) => plain(o.title) || plain((Object.values(o.properties ?? {}) as Row[]).find(v => v?.type === 'title')?.title) || 'من غير عنوان'
@@ -87,6 +95,9 @@ export function valueFor(name: string, col: Row, raw: unknown): { send: object; 
     default: throw new Error(`العمود ${name} مش بيتعدل من هنا`)
   }
 }
+/** The kinds of column a person may ask for, by Notion's own names. */
+const KINDS = ['rich_text', 'number', 'select', 'multi_select', 'status', 'date', 'people', 'checkbox', 'url', 'email', 'phone_number', 'files', 'created_time', 'last_edited_time'], VIEWS = ['table', 'board', 'calendar', 'list', 'gallery', 'timeline']
+const words = (s: string) => (s.match(/[\s\S]{1,1900}/g) ?? []).slice(0, 50).map(content => ({ text: { content } }))
 const TASKS = /مهام|مهمه|task|to ?do/, DUE = /due|deadline|date|موعد|ميعاد|تاريخ|استحقاق|تسليم/, STATE = /status|state|done|حاله|الحاله|تم/
 type Cols = Record<string, Row>
 /** The column that holds the due date or the state: by its name first, else the only one of its kind. */
@@ -102,14 +113,73 @@ function notionTools(x: RunCtx, token: string): Tool[] {
     if (list.length === 1) return list[0]
     throw new Error(list.length ? `فيه أكتر من جدول. اسأل المستخدم أنهي واحد، وابعت الـ id بتاعه في table:\n${list.slice(0, 15).map(o => `${o.id} | ${nameOf(o)}`).join('\n')}` : 'مفيش جدول مهام متشارك مع وكيلي. من Notion: افتح جدول المهام، النقط فوق > Connections > اختار الربط.')
   }
+  const all = async (path: string, size = 100) => { const l: Row[] = []; let next = ''; do { const r = await call('GET', `${path}?page_size=${size}${next && `&start_cursor=${next}`}`); l.push(...r.results as Row[] ?? []); next = r.has_more ? String(r.next_cursor) : '' } while (next && l.length < 500); return l }
+  /** People and rows of another table are written by name, and Notion takes them by id. A name that fits none or several is not guessed. */
+  const linked = async (col: Row, v: unknown): Promise<{ id: string; name: string }[]> => {
+    const names = (Array.isArray(v) ? v : String(v ?? '').split(/[,،]/)).map(s => String(s).trim()).filter(s => s && same(s) !== 'none').slice(0, 20); if (!names.length) return []
+    const people = col.type === 'people' ? (await all('users')).filter(u => u.type === 'person').map(u => ({ id: String(u.id), name: String(u.name ?? '') })) : null, out: { id: string; name: string }[] = []
+    for (const n of names) {
+      const from = people ?? ((await call('POST', `data_sources/${col.relation?.data_source_id}/query`, { page_size: 100, filter: { property: 'title', title: { contains: n } } })).results as Row[] ?? []).map(o => ({ id: String(o.id), name: nameOf(o) }))
+      const near = from.filter(z => same(z.name).includes(same(n))), exact = near.filter(z => same(z.name) === same(n)), l = exact.length ? exact : near
+      if (l.length !== 1) throw new Error(l.length ? `"${n}" ينفع لأكتر من واحد: ${l.slice(0, 10).map(z => z.name).join('، ')}` : `مفيش "${n}" في Notion${people ? `. الموجودين: ${people.slice(0, 20).map(z => z.name).join('، ')}` : ''}`)
+      out.push(l[0])
+    }
+    return out
+  }
+  type Thing = { id: string; name: string; page: boolean; /** The database that holds a table. */ base?: string }
+  /** A page, or a table by its own address or by the address of the database around it. */
+  const thing = async (v: string): Promise<Thing> => {
+    const id = idOf(v), page = await call('GET', `pages/${id}`).catch(e => { if (/404|مش موجودة|400/.test((e as Error).message)) return null; throw e }); if (page) return { id, name: nameOf(page), page: true }
+    const s = await source(id); return { id: String(s.id), name: nameOf(s), page: false, base: s.parent?.database_id }
+  }
+  const things = async (a: Row) => { const ids = [...new Set((Array.isArray(a.ids) ? a.ids : [a.ids]).filter(s => typeof s === 'string' && s.trim()).map(s => idOf(s as string)))]; if (!ids.length) throw new Error('اكتب ids من notion_search أو notion_read'); if (ids.length > 50) throw new Error('50 بالكتير في المرة'); const l: Thing[] = []; for (const i of ids) l.push(await thing(i)); return l }
+  const listed = (l: Thing[]) => l.map(z => `- ${z.page ? '' : 'جدول بكل اللي جواه: '}${z.name}`).join('\n')
+  /** One after another. What was already done is told when a later one fails. */
+  const each = async (l: Thing[], fn: (z: Thing) => Promise<unknown>) => { let n = 0; for (const z of l) { try { await fn(z) } catch (e) { throw n ? new Error(`اتعمل ${n} من ${l.length}، ووقفت عند "${z.name}": ${(e as Error).message}`) : e } n++ } }
+  /** Where a new page goes when the person did not say. This kind of link may not write at the top of the workspace. */
+  const home = async () => {
+    const l = ((await call('POST', 'search', { filter: { property: 'object', value: 'page' }, page_size: 100 })).results as Row[] ?? []).filter(o => !o.in_trash && !o.parent?.data_source_id), ids = new Set(l.map(o => o.id)), top = l.filter(o => !ids.has(o.parent?.page_id))
+    if (top.length === 1) return String(top[0].id)
+    throw new Error(top.length ? `فيه أكتر من صفحة. اسأل المستخدم جوه أنهي واحدة، وابعت الـ id بتاعها في into:\n${top.slice(0, 15).map(o => `${o.id} | ${nameOf(o)}`).join('\n')}` : 'مفيش صفحة متشاركة مع وكيلي عشان أضيف جواها. من Notion: افتح الصفحة، النقط فوق > Connections > اختار الربط.')
+  }
+  /** The columns of a table as they were asked for, and what each change means in words. */
+  const shaped = (a: Row, now: Cols | null) => {
+    const props: Row = {}, lines: string[] = [], named = (n: unknown) => { const k = Object.keys(now ?? {}).find(z => same(z) === same(n)); if (!k) throw new Error(`مفيش عمود اسمه ${n}. الأعمدة: ${Object.keys(now ?? {}).join('، ')}`); return k }, list = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 40) as Row[]
+    for (const c of list(a.columns)) {
+      const name = str(c, 'name', 100), type = String(c.type ?? 'rich_text'), options = list(c.options).map(o => String(o).trim().slice(0, 100)).filter(Boolean), old = Object.keys(now ?? {}).find(z => same(z) === same(name)), was = old ? now![old] : null; if (!KINDS.includes(type)) throw new Error(`نوع العمود ${name} لازم يكون واحد من: ${KINDS.join(', ')}`)
+      if (!now && same(name) === 'الاسم') continue // every new table has it
+      if (was?.type === 'title') throw new Error(`${old} هو عمود الاسم ونوعه مش بيتغير`)
+      // Options that are sent take the place of the old ones, so the old ones go along.
+      const kept = was?.type === type ? (was?.[type]?.options ?? []) as Row[] : [], fresh = options.filter(o => !kept.some(k => same(k.name) === same(o)))
+      props[old ?? name] = { [type]: ['select', 'multi_select', 'status'].includes(type) && options.length ? { options: [...kept.map(k => ({ id: k.id })), ...fresh.map(o => ({ name: o }))] } : {} }
+      lines.push(!was ? `عمود جديد: ${name} (${type})${options.length ? `: ${options.join('، ')}` : ''}` : was.type === type ? `اختيارات جديدة في ${old}: ${fresh.join('، ') || 'مفيش'}` : `نوع ${old} هيتغير من ${was.type} لـ ${type}، وممكن قيم قديمة فيه تضيع`)
+    }
+    for (const r of list(a.rename)) { const n = named(r.from), to = str(r, 'to', 100); props[n] = { ...props[n], name: to }; lines.push(`${n} اسمه هيبقى ${to}`) }
+    for (const d of list(a.drop)) { const n = named(d); if (now![n].type === 'title') throw new Error('عمود الاسم مش بيتمسح'); props[n] = null; lines.push(`هيتمسح العمود ${n} بكل القيم اللي فيه، ومش بيرجع من هنا`) }
+    return { props, lines }
+  }
+  const viewOf = (v: unknown) => { const w = v && typeof v === 'object' ? v as Row : null; if (!w) return null; const type = String(w.type ?? ''); if (!VIEWS.includes(type)) throw new Error(`طريقة العرض لازم تكون واحدة من: ${VIEWS.join(', ')}`); return { type, name: typeof w.name === 'string' && w.name.trim() ? w.name.trim().slice(0, 100) : type, by: typeof w.by === 'string' ? w.by : '' } }
+  const addView = async (id: string, w: NonNullable<ReturnType<typeof viewOf>>) => {
+    const s = await source(id), cols = s.properties as Cols, wants = w.type === 'board' ? ['status', 'select'] : ['calendar', 'timeline'].includes(w.type) ? ['date'] : null, n = wants && (w.by ? Object.keys(cols).find(k => same(k) === same(w.by) && wants.includes(cols[k].type)) : columnFor(cols, wants, w.type === 'board' ? STATE : DUE))
+    if (wants && !n) throw new Error(`العرض ده محتاج عمود نوعه ${wants.join(' أو ')}`)
+    const c = n ? cols[n] : null, how = !c ? null : w.type === 'board' ? { type: 'board', group_by: { type: c.type, property_id: c.id, ...(c.type === 'status' ? { group_by: 'option' } : {}), sort: { type: 'manual' } } } : { type: w.type, date_property_id: c.id }
+    await call('POST', 'views', { database_id: s.parent?.database_id, data_source_id: s.id, name: w.name, type: w.type, ...(how ? { configuration: how } : {}) })
+  }
+  const table = async (a: Row) => {
+    const src = typeof a.id === 'string' && a.id.trim() ? await source(idOf(a.id)) : null, name = typeof a.name === 'string' ? a.name.trim().slice(0, 200) : '', r = shaped(a, src ? src.properties as Cols : null), view = viewOf(a.view)
+    if (!src && !name) throw new Error('اكتب اسم الجدول'); if (src && !name && !r.lines.length && !view) throw new Error('اكتب إيه اللي يتغير')
+    const into = src ? null : await thing(typeof a.into === 'string' && a.into.trim() ? a.into : await home()); if (into && !into.page) throw new Error('الجدول الجديد لازم يكون جوه صفحة')
+    return { src, name, r, view, into }
+  }
   /** What will be written, worked out the same way for the question and for the write itself. */
-  const planned = (cols: Cols, a: Row) => {
+  const planned = async (cols: Cols, a: Row) => {
     const props: Row = {}, lines: string[] = [], put = (name: string, v: unknown) => { const r = valueFor(name, cols[name], v); props[name] = r.send; lines.push(`${name}: ${r.said}`) }, given = (k: string) => typeof a[k] === 'string' && !!a[k].trim(), title = Object.keys(cols).find(n => cols[n].type === 'title')
     if (given('title') && title) put(title, a.title)
     let undated = ''
     if (given('due')) { const n = columnFor(cols, ['date'], DUE); if (n) put(n, a.due); else undated = moment(a.due.trim()).slice(0, 16).replace('T', ' ') }
     if (given('status')) { const n = columnFor(cols, ['status', 'select', 'checkbox'], STATE); if (!n) throw new Error('الجدول ده مفيهوش عمود للحالة'); put(n, a.status) }
-    for (const [k, v] of Object.entries(a.fields && typeof a.fields === 'object' ? a.fields as Row : {}).slice(0, 20)) { const n = Object.keys(cols).find(z => same(z) === same(k)); if (!n) throw new Error(`مفيش عمود اسمه ${k}. الأعمدة: ${Object.keys(cols).join('، ')}`); put(n, Array.isArray(v) ? v.join(',') : v) }
+    for (const [k, v] of Object.entries(a.fields && typeof a.fields === 'object' ? a.fields as Row : {}).slice(0, 20)) { const n = Object.keys(cols).find(z => same(z) === same(k)); if (!n) throw new Error(`مفيش عمود اسمه ${k}. الأعمدة: ${Object.keys(cols).join('، ')}`)
+      if (cols[n].type === 'people' || cols[n].type === 'relation') { const l = await linked(cols[n], v); props[n] = { [cols[n].type]: l.map(z => ({ id: z.id })) }; lines.push(`${n}: ${l.map(z => z.name).join('، ') || 'فاضي'}`) } else put(n, Array.isArray(v) ? v.join(',') : v) }
     const alert = given('remind_at') ? parseLocal(a.remind_at.trim()) : null
     if (given('remind_at') && (!alert || alert < Date.now())) throw new Error('ميعاد التنبيه لازم يكون جاي، وبالشكل YYYY-MM-DDTHH:mm')
     if (alert) lines.push(`تنبيه من وكيلي: ${localText(new Date(alert))}`)
@@ -118,52 +188,85 @@ function notionTools(x: RunCtx, token: string): Tool[] {
   const linkedEvent = (id: string) => x.db.one<{ id: string; at: number }>('select id, at from event where done = 0 and note like ? order by at limit 1', `%${id.replace(/-/g, '')}%`)
   const remember = async (title: string, at: number, url: string, id: string) => localText(new Date(await saveEvent(x.db, { id: (await linkedEvent(id))?.id ?? x.uid(), title: title.slice(0, 200), note: url, at, before: 0 })))
   const editing = async (a: Row) => {
-    const id = idOf(str(a, 'id', 500)), page = await call('GET', `pages/${id}`), src = page.parent?.data_source_id ? await source(page.parent.data_source_id) : null, cols = (src?.properties ?? page.properties ?? {}) as Cols, r = planned(cols, a)
+    const id = idOf(str(a, 'id', 500)), page = await call('GET', `pages/${id}`), src = page.parent?.data_source_id ? await source(page.parent.data_source_id) : null, cols = (src?.properties ?? page.properties ?? {}) as Cols, r = await planned(cols, a)
     if (r.undated) throw new Error('الجدول ده مفيهوش عمود تاريخ')
-    const find = typeof a.find === 'string' ? a.find : '', to = typeof a.replace === 'string' ? a.replace : '', add = typeof a.append === 'string' ? a.append.trim() : ''
-    if (!r.lines.length && !find && !add) throw new Error('اكتب إيه اللي يتغير')
-    return { id, page, r, find, to, add }
+    const find = typeof a.find === 'string' ? a.find : '', to = typeof a.replace === 'string' ? a.replace : '', add = typeof a.append === 'string' ? a.append.trim() : '', whole = typeof a.rewrite === 'string' ? a.rewrite.trim().slice(0, 100_000) : '', icon = typeof a.icon === 'string' ? a.icon.trim().slice(0, 20) : ''
+    if (whole && (find || add)) throw new Error('rewrite بيكتب الصفحة كلها من جديد، فما ينفعش معاه find ولا append')
+    if (!r.lines.length && !find && !add && !whole && !icon) throw new Error('اكتب إيه اللي يتغير')
+    return { id, page, r, find, to, add, whole, icon }
   }
+  /** The same change of columns on several tasks. */
+  const many = (a: Row) => { const l = Array.isArray(a.ids) ? a.ids.filter(s => typeof s === 'string' && s.trim()) as string[] : []; if (l.length < 2) { if (l.length) a.id = l[0]; return null } if (l.length > 50) throw new Error('50 بالكتير في المرة'); if (['title', 'find', 'replace', 'append', 'rewrite', 'remind_at'].some(k => a[k])) throw new Error('مع أكتر من مهمة ينفع تتغير الأعمدة والأيقونة بس'); return l.map(id => ({ ...a, ids: undefined, id })) }
   // What Notion could not answer just now is still asked about, by its name. What is wrong in the request itself is reported back.
   const asked = (what: string, fn: () => Promise<string>) => fn().catch(e => { if (e instanceof NetworkError || e instanceof ApiError) return what; throw e })
   const FIELDS = { type: 'object', description: 'other columns by their exact name, e.g. {"Priority":"High"}' }, DUE_AT = S('due date, YYYY-MM-DD, or YYYY-MM-DDTHH:mm when a time was said'), ALERT = S('local time YYYY-MM-DDTHH:mm of an alert on the phone and Telegram. Fill it when the user asks to be reminded or alerted; do not call add_event for the same task')
   return [
     tool('مهمة جديدة في Notion', 'notion_task', "Create a real task in the user's Notion tasks table, with its date, status and other columns, and an alert when they ask for one. When the user wants to choose the time themselves, call ask_user with pick_time first.", { title: S('the task'), due: DUE_AT, status: S('state, in the user\'s words'), remind_at: ALERT, content: S('details in Markdown'), fields: FIELDS, table: S('id or name of the table, only when there is more than one') }, ['title'], async a => {
-      const title = str(a, 'title', 1900), src = await tableOf(a.table), r = planned(src.properties, a), content = [r.undated && `الميعاد: ${r.undated}`, typeof a.content === 'string' ? a.content.slice(0, 100_000) : ''].filter(Boolean).join('\n\n')
+      const title = str(a, 'title', 1900), src = await tableOf(a.table), r = await planned(src.properties, a), content = [r.undated && `الميعاد: ${r.undated}`, typeof a.content === 'string' ? a.content.slice(0, 100_000) : ''].filter(Boolean).join('\n\n')
       const page = await call('POST', 'pages', { parent: { type: 'data_source_id', data_source_id: src.id }, properties: r.props, ...(content ? { markdown: content } : {}) }), url = String(page.url ?? '')
       const alert = r.alert ? await remember(title, r.alert, url || String(page.id), String(page.id)).then(t => `\nالتنبيه اتظبط: ${t}`, e => `\nالمهمة اتعملت، لكن التنبيه ما اتظبطش: ${(e as Error).message}`) : ''
       return `المهمة اتعملت في "${nameOf(src)}": ${url}\n${r.lines.filter(l => !l.startsWith('تنبيه من وكيلي')).join('\n')}${r.undated ? '\nالجدول مفيهوش عمود تاريخ، فالميعاد مكتوب جوه المهمة' : ''}${alert}`
-    }, a => asked(`مهمة جديدة في Notion: ${str(a, 'title')}`, async () => { str(a, 'title'); const src = await tableOf(a.table), r = planned(src.properties, a); return `مهمة جديدة في Notion، جدول "${nameOf(src)}"\n${r.lines.join('\n')}${r.undated ? `\nالميعاد (جوه المهمة): ${r.undated}` : ''}${typeof a.content === 'string' && a.content.trim() ? `\nالتفاصيل: ${a.content.trim().slice(0, 600)}` : ''}` })),
-    tool('تعديل في Notion', 'notion_edit', "Change a task or a page in the user's Notion: its name, date, status, other columns, or its text. Find the id with notion_search or notion_read first. It never deletes a page.", { id: S('id of the task or page, or its address'), title: S('new name'), due: S('new date, YYYY-MM-DD or YYYY-MM-DDTHH:mm, or none'), status: S('new state'), remind_at: ALERT, fields: FIELDS, find: S('text on the page to change, copied exactly'), replace: S('what to put in its place'), append: S('Markdown to add at the end') }, ['id'], async a => {
-      const { id, page, r, find, to, add } = await editing(a), did: string[] = []
+    }, a => asked(`مهمة جديدة في Notion: ${str(a, 'title')}`, async () => { str(a, 'title'); const src = await tableOf(a.table), r = await planned(src.properties, a); return `مهمة جديدة في Notion، جدول "${nameOf(src)}"\n${r.lines.join('\n')}${r.undated ? `\nالميعاد (جوه المهمة): ${r.undated}` : ''}${typeof a.content === 'string' && a.content.trim() ? `\nالتفاصيل: ${a.content.trim().slice(0, 600)}` : ''}` })),
+    tool('تعديل في Notion', 'notion_edit', "Change a task or a page in the user's Notion: its name, date, status, other columns, or its text. Find the id with notion_search or notion_read first. For the same change on several tasks send `ids` instead of `id`. Deleting is notion_delete.", { id: S('id of the task or page, or its address'), ids: { type: 'array', items: { type: 'string' }, description: 'up to 50 ids for one change of columns' }, title: S('new name'), due: S('new date, YYYY-MM-DD or YYYY-MM-DDTHH:mm, or none'), status: S('new state'), remind_at: ALERT, fields: FIELDS, find: S('text on the page to change, copied exactly'), replace: S('what to put in its place'), append: S('Markdown to add at the end'), rewrite: S('Markdown that takes the place of all the text on the page, only when they ask to rewrite it'), icon: S('one emoji') }, [], async a => {
+      const l = many(a); if (l) { const done: string[] = []; for (const one of l) { try { const { id, page, r, icon } = await editing(one); await call('PATCH', `pages/${id}`, { properties: r.props, ...(icon ? { icon: { type: 'emoji', emoji: icon } } : {}) }); done.push(nameOf(page)) } catch (e) { throw done.length ? new Error(`اتعدل ${done.length} من ${l.length} (${done.join('، ')}) وبعدين: ${(e as Error).message}`) : e } } return `اتعدلوا ${done.length}:\n${done.map(n => `- ${n}`).join('\n')}` }
+      const { id, page, r, find, to, add, whole, icon } = await editing(a), did: string[] = []
       try {
         if (Object.keys(r.props).length) { await call('PATCH', `pages/${id}`, { properties: r.props }); did.push(...r.lines.filter(l => !l.startsWith('تنبيه من وكيلي'))) }
+        if (icon) { await call('PATCH', `pages/${id}`, { icon: { type: 'emoji', emoji: icon } }); did.push(`الأيقونة: ${icon}`) }
+        if (whole) { await call('PATCH', `pages/${id}/markdown`, { type: 'replace_content', replace_content: { new_str: whole } }); did.push('الصفحة اتكتبت من جديد') }
         if (find) { await call('PATCH', `pages/${id}/markdown`, { type: 'update_content', update_content: { content_updates: [{ old_str: find, new_str: to }] } }).catch(e => { throw /validation_error|400/.test((e as Error).message) ? new Error('النص ده مش موجود في الصفحة بالظبط، أو متكرر. اقراها بـ notion_read وانسخ جزء أطول') : e }); did.push('النص اتعدل') }
         if (add) { await call('PATCH', `pages/${id}/markdown`, { type: 'insert_content', insert_content: { content: add.slice(0, 100_000), position: { type: 'end' } } }); did.push('اتضاف في آخر الصفحة') }
         if (r.alert) did.push(`التنبيه اتظبط: ${await remember(typeof a.title === 'string' && a.title.trim() ? a.title.trim() : nameOf(page), r.alert, String(page.url ?? id), id)}`)
         else if (a.due || a.status) { const e = await linkedEvent(id); if (e) did.push(`ملحوظة: عليها تنبيه لسه مظبوط على ${localText(new Date(e.at))} (${e.id})`) }
       } catch (e) { throw did.length ? new Error(`اتعمل جزء (${did.join('، ')}) وبعدين: ${(e as Error).message}`) : e }
       return `اتعدلت "${nameOf(page)}": ${page.url ?? ''}\n${did.join('\n')}`
-    }, a => asked(`تعديل في Notion: ${str(a, 'id', 500)}`, async () => {
-      const { page, r, find, to, add } = await editing(a), was = (l: string) => { const n = Object.keys(r.props).find(k => l.startsWith(`${k}: `)), old = n ? cell(page.properties?.[n]) : ''; return n && old ? `${n}: ${old.slice(0, 200)} ← ${l.slice(n.length + 2)}` : l }
-      return [`تعديل في Notion: "${nameOf(page)}"`, ...r.lines.map(was), ...(find ? [`- ${find.slice(0, 600)}`, `+ ${to.slice(0, 600)}`] : []), ...(add ? [`هيتضاف في الآخر: ${add.slice(0, 600)}`] : [])].join('\n')
+    }, a => asked(`تعديل في Notion: ${(Array.isArray(a.ids) && a.ids.length > 1 ? `${a.ids.length} مهام` : a.id) ?? ''}`, async () => {
+      const l = many(a); if (l) { const names: string[] = []; let how = ''; for (const one of l) { const { page, r, icon } = await editing(one); names.push(nameOf(page)); how = [...r.lines, ...(icon ? [`الأيقونة: ${icon}`] : [])].join('\n') } return `نفس التعديل على ${l.length} في Notion:\n${names.map(n => `- ${n}`).join('\n')}\nالتعديل:\n${how}` }
+      const { page, r, find, to, add, whole, icon } = await editing(a), was = (l: string) => { const n = Object.keys(r.props).find(k => l.startsWith(`${k}: `)), old = n ? cell(page.properties?.[n]) : ''; return n && old ? `${n}: ${old.slice(0, 200)} ← ${l.slice(n.length + 2)}` : l }
+      return [`تعديل في Notion: "${nameOf(page)}"`, ...r.lines.map(was), ...(icon ? [`الأيقونة: ${icon}`] : []), ...(whole ? [`كل كلام الصفحة هيتشال ويتكتب مكانه:\n${whole.slice(0, 1500)}`] : []), ...(find ? [`- ${find.slice(0, 600)}`, `+ ${to.slice(0, 600)}`] : []), ...(add ? [`هيتضاف في الآخر: ${add.slice(0, 600)}`] : [])].join('\n')
     })),
-    tool('بحث في Notion', 'notion_search', "Find pages and tables in the user's Notion by title. Empty query lists the newest.", { query: S('words of the title') }, [], async a => {
-      const r = await call('POST', 'search', { query: typeof a.query === 'string' ? a.query.slice(0, 200) : '', page_size: 25, sort: { direction: 'descending', timestamp: 'last_edited_time' } })
+    tool('بحث في Notion', 'notion_search', "Find pages and tables in the user's Notion by title. Empty query lists the newest.", { query: S('words of the title'), trash: { type: 'boolean', description: 'true looks in the trash, for something to bring back' } }, [], async a => {
+      const r = await call('POST', 'search', { query: typeof a.query === 'string' ? a.query.slice(0, 200) : '', page_size: 50, ...(a.trash === true ? { filter: { in_trash: true } } : {}), sort: { direction: 'descending', timestamp: 'last_edited_time' } })
       return (r.results as Row[] ?? []).map(o => `${o.id} | ${o.object === 'page' ? 'صفحة' : 'جدول'} | ${nameOf(o)} | ${String(o.last_edited_time ?? '').slice(0, 10)}`).join('\n') || 'مفيش صفحات بالاسم ده متشاركة مع وكيلي. من Notion: النقط فوق الصفحة > Connections > اختار الربط.'
     }),
-    tool('قراءة من Notion', 'notion_read', "Read a page or a table of the user's Notion.", { id: S('id from notion_search, or the page address') }, ['id'], async a => {
-      const id = idOf(str(a, 'id', 500))
+    tool('قراءة من Notion', 'notion_read', "Read a page or a table of the user's Notion, with the id of every row.", { id: S('id from notion_search, or the page address'), comments: { type: 'boolean', description: 'true reads the comments on the page instead' } }, ['id'], async a => {
+      const id = idOf(str(a, 'id', 500)); if (a.comments === true) return ((await call('GET', `comments?block_id=${id}&page_size=100`)).results as Row[] ?? []).map(c => `${String(c.created_time ?? '').slice(0, 16).replace('T', ' ')} | ${c.display_name?.resolved_name ?? ''} | ${plain(c.rich_text)}`).join('\n') || 'مفيش تعليقات'
       if (await isPage(x.p, token, id)) { const r = await call('GET', `pages/${id}/markdown`); return `${String(r.markdown ?? '').slice(0, 60_000) || 'الصفحة فاضية'}${r.truncated ? '\n[الصفحة طويلة، وده جزء منها]' : ''}` }
-      const r = await call('POST', `data_sources/${(await source(id)).id}/query`, { page_size: 100 }), rows = (r.results as Row[] ?? []).filter(o => o.properties), cols = [...new Set(rows.flatMap(o => Object.keys(o.properties)))].filter(k => rows.some(o => cell(o.properties[k]))).slice(0, 20)
+      const at = (await source(id)).id, got: Row[] = []; let r: Row = {}; do { r = await call('POST', `data_sources/${at}/query`, { page_size: 100, ...(r.next_cursor ? { start_cursor: r.next_cursor } : {}) }); got.push(...r.results as Row[] ?? []) } while (r.has_more && r.next_cursor && got.length < 500)
+      const rows = got.filter(o => o.properties), cols = [...new Set(rows.flatMap(o => Object.keys(o.properties)))].filter(k => rows.some(o => cell(o.properties[k]))).slice(0, 20)
       const line = (l: string[]) => `| ${l.map(s => s.replace(/[|\n]+/g, ' ')).join(' | ')} |`
-      return rows.length ? `${[line([...cols, 'id']), `|${[...cols, 'id'].map(() => '---').join('|')}|`, ...rows.map(o => line([...cols.map(k => cell(o.properties[k])), o.id]))].join('\n').slice(0, 60_000)}${r.has_more ? '\n[أول 100 سطر بس]' : ''}` : 'الجدول فاضي'
+      return rows.length ? `${[line([...cols, 'id']), `|${[...cols, 'id'].map(() => '---').join('|')}|`, ...rows.map(o => line([...cols.map(k => cell(o.properties[k])), o.id]))].join('\n').slice(0, 60_000)}${r.has_more ? `\n[أول ${got.length} سطر بس]` : ''}` : 'الجدول فاضي'
     }),
-    tool('إضافة في Notion', 'notion_add', "Write to the user's Notion, only when they ask: with `title` it makes a new page inside `into` (a page or a table), without it the text goes at the end of the page `into`. Text in Markdown.", { into: S('id from notion_search'), title: S('title of the new page'), content: S('Markdown') }, ['into', 'content'], async a => {
-      const into = idOf(str(a, 'into', 500)), content = str(a, 'content', 100_000)
+    tool('إضافة في Notion', 'notion_add', "Write to the user's Notion, only when they ask: with `title` it makes a new page inside `into` (a page or a table), without it the text goes at the end of the page `into`. Text in Markdown.", { into: S('id from notion_search. Leave it out for a new page when they did not say where'), title: S('title of the new page'), content: S('Markdown') }, [], async a => {
+      const titled = typeof a.title === 'string' && !!a.title.trim(), content = titled && !a.content ? '' : str(a, 'content', 100_000), into = titled && !a.into ? await home() : idOf(str(a, 'into', 500))
       if (typeof a.title !== 'string' || !a.title.trim()) { await call('PATCH', `pages/${into}/markdown`, { type: 'insert_content', insert_content: { content, position: { type: 'end' } } }); return 'اتضاف في آخر الصفحة' }
-      const r = await call('POST', 'pages', { parent: await isPage(x.p, token, into) ? { page_id: into } : { data_source_id: into }, properties: { title: { title: [{ text: { content: a.title.trim().slice(0, 1900) } }] } }, markdown: content }); return `اتعملت الصفحة: ${r.url ?? ''}`
-    }, async a => `كتابة في Notion${typeof a.title === 'string' && a.title.trim() ? `: صفحة جديدة "${a.title.trim().slice(0, 100)}"` : ': إضافة لآخر صفحة موجودة'}`),
+      const r = await call('POST', 'pages', { parent: await isPage(x.p, token, into) ? { page_id: into } : { data_source_id: (await source(into)).id }, properties: { title: { title: [{ text: { content: a.title.trim().slice(0, 1900) } }] } }, ...(content ? { markdown: content } : {}) }); return `اتعملت الصفحة: ${r.url ?? ''}`
+    }, a => { const what = `كتابة في Notion${typeof a.title === 'string' && a.title.trim() ? `: صفحة جديدة "${a.title.trim().slice(0, 100)}"` : ': إضافة لآخر صفحة موجودة'}`; return asked(what, async () => `${what}\nالمكان: ${(await thing(a.title && !a.into ? await home() : str(a, 'into', 500))).name}${typeof a.content === 'string' && a.content.trim() ? `\n${a.content.trim().slice(0, 600)}` : ''}`) }),
+    tool('مسح في Notion', 'notion_delete', "Move tasks, pages or whole tables of the user's Notion to Notion's trash, or bring them back from it with restore. Only when the user asks to delete or bring back. Find the ids with notion_search or notion_read first, and send them all in one call.", { ids: { type: 'array', items: { type: 'string' }, description: 'up to 50 ids' }, restore: { type: 'boolean', description: 'true brings them back from the trash' } }, ['ids'], async a => {
+      const l = await things(a), back = a.restore === true
+      await each(l, async z => {
+        // A database with one table goes as a whole. Else an empty one would be left behind.
+        const alone = z.base && ((await call('GET', `databases/${z.base}`)).data_sources as Row[] ?? []).length < 2
+        await call('PATCH', z.page ? `pages/${z.id}` : alone ? `databases/${z.base}` : `data_sources/${z.id}`, { in_trash: !back })
+        if (!back) await x.db.run('update event set done = 1, alert_at = null where done = 0 and note like ?', `%notion%${z.id.replace(/-/g, '')}%`)
+      })
+      return `${back ? 'رجعوا من سلة المهملات' : 'اتنقلوا لسلة مهملات Notion، وتنبيهاتهم في وكيلي وقفت. تقدر تقولي أرجّعهم'} (${l.length}):\n${listed(l)}`
+    }, a => asked(`${a.restore === true ? 'استرجاع' : 'مسح'} ${Array.isArray(a.ids) ? a.ids.length : 1} من Notion. ما قدرتش أقرا الأسماء دلوقتي`, async () => { const l = await things(a); return `${a.restore === true ? 'استرجاع من سلة مهملات Notion' : 'نقل لسلة مهملات Notion'} (${l.length}):\n${listed(l)}` })),
+    tool('نقل في Notion', 'notion_move', "Move pages, tasks or tables of the user's Notion into another page, or pages and tasks into another table.", { ids: { type: 'array', items: { type: 'string' }, description: 'up to 50 ids' }, to: S('id of the page or table to move into') }, ['ids', 'to'], async a => {
+      const to = await thing(str(a, 'to', 500)), l = await things(a); if (!to.page && l.some(z => !z.page)) throw new Error('الجدول بيتنقل جوه صفحة، مش جوه جدول تاني')
+      await each(l, z => (z.page ? call('POST', `pages/${z.id}/move`, { parent: to.page ? { type: 'page_id', page_id: to.id } : { type: 'data_source_id', data_source_id: to.id } }) : call('PATCH', `databases/${z.base}`, { parent: { type: 'page_id', page_id: to.id } })))
+      return `اتنقلوا لـ "${to.name}" (${l.length}):\n${listed(l)}`
+    }, a => asked(`نقل ${Array.isArray(a.ids) ? a.ids.length : 1} في Notion. ما قدرتش أقرا الأسماء دلوقتي`, async () => { const to = await thing(str(a, 'to', 500)), l = await things(a); return `نقل لـ "${to.name}" في Notion (${l.length}):\n${listed(l)}` })),
+    tool('جدول في Notion', 'notion_table', "Make a new table (database) in the user's Notion, or change one: its name, columns, choices and views. Without `id` it makes a new one.", { id: S('id of the table to change'), name: S('name of the table'), into: S('id of the page that will hold a new table. Leave it out when they did not say where'), columns: { type: 'array', description: 'columns to add, or existing ones that get new choices or another type', items: { type: 'object', properties: { name: S('name'), type: { type: 'string', enum: KINDS }, options: { type: 'array', items: { type: 'string' }, description: 'choices of select, multi_select or status' } }, required: ['name', 'type'] } }, rename: { type: 'array', items: { type: 'object', properties: { from: S('column now'), to: S('its new name') }, required: ['from', 'to'] } }, drop: { type: 'array', items: { type: 'string' }, description: 'columns to delete with their values' }, view: { type: 'object', description: 'a way of showing the table to add', properties: { type: { type: 'string', enum: VIEWS }, name: S('its name'), by: S('column it goes by, for a board, a calendar or a timeline') }, required: ['type'] } }, [], async a => {
+      const { src, name, r, view, into } = await table(a), title = name ? { title: [{ text: { content: name } }] } : {}; let id: string, url = ''
+      if (src) {
+        id = String(src.id); if (name || r.lines.length) await call('PATCH', `data_sources/${id}`, { ...title, ...(r.lines.length ? { properties: r.props } : {}) })
+        if (name && src.parent?.database_id) await call('PATCH', `databases/${src.parent.database_id}`, title)
+      } else { const d = await call('POST', 'databases', { parent: { type: 'page_id', page_id: into!.id }, ...title, initial_data_source: { properties: { 'الاسم': { title: {} }, ...r.props } } }); id = String(d.data_sources?.[0]?.id ?? d.id); url = String(d.url ?? '') }
+      const bad = view ? await addView(id, view).then(() => '', e => `\nلكن طريقة العرض ما اتضافتش: ${(e as Error).message}`) : ''
+      return `${src ? `الجدول "${name || nameOf(src)}" اتعدل` : `الجدول "${name}" اتعمل: ${url}\nid: ${id}`}\n${r.lines.join('\n')}${view && !bad ? `\nطريقة عرض جديدة: ${view.name}` : bad}`.trim()
+    }, a => asked(`${a.id ? 'تعديل جدول' : 'جدول جديد'} في Notion: ${a.name ?? ''}`, async () => { const { src, name, r, view, into } = await table(a); return [src ? `تعديل جدول "${nameOf(src)}" في Notion` : `جدول جديد في Notion: "${name}"\nالمكان: ${into!.name}\nعمود الاسم: الاسم`, ...(src && name ? [`اسمه هيبقى: ${name}`] : []), ...r.lines, ...(view ? [`طريقة عرض جديدة: ${view.name} (${view.type})`] : [])].join('\n') })),
+    tool('تعليق في Notion', 'notion_comment', "Write a comment on a page or a task of the user's Notion, only when they ask.", { id: S('id of the page'), text: S('the comment') }, ['id', 'text'], async a => { await call('POST', 'comments', { parent: { page_id: idOf(str(a, 'id', 500)) }, rich_text: words(str(a, 'text', 5000)) }); return 'التعليق اتكتب' }, a => asked(`تعليق في Notion:\n${str(a, 'text', 5000).slice(0, 1500)}`, async () => `تعليق على "${(await thing(str(a, 'id', 500))).name}" في Notion:\n${str(a, 'text', 5000).slice(0, 1500)}`)),
   ]
 }
 
