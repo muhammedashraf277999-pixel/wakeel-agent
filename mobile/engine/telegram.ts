@@ -54,7 +54,7 @@ export function classic(md: string): string {
     else if (b.kind === 'table') { const [top, ...rows] = b.rows; for (const r of rows) { if (out.length && out.at(-1)) put(''); put(`▪️ <b>${esc(flat(r[0]))}</b>`); r.slice(1).forEach((c, i) => { if (c) put(`• ${inline(top[i + 1] ? `${top[i + 1]}: ${c}` : c)}`) }) } }
   }
   // A line that begins with an English name would turn to the left, and its Arabic words with it.
-  return out.join('\n').split('\n').map(s => (rtl && AR.test(s) ? RLM + s : s)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return out.map(s => (rtl && s && !s.startsWith('<pre>') ? RLM + s : s)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 /** The same words without any marks, as Telegram gives them back in a reply. */
 export const readBack = (md: string) => strip(classic(md)).replace(/[\u200f\s]+/g, ' ').trim()
