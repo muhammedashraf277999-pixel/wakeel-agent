@@ -1,4 +1,5 @@
 import { NOTION } from './groups'
+import { words } from './web'
 // A reply must not speak of a file that was never made. What it wanted, what it claims, and its dead links are read here from the words alone.
 const EXT = 'pptx?|docx?|xlsx?|pdf|csv|zip|txt|md|html?', KIND: [RegExp, string][] = [[/باور ?بو?ينت|بوربوينت|بريزن?تيشن|برزنتيشن|عرض تقديمي|power ?point|presentation|\bpptx?\b/i, 'pptx'], [/[إا]كسي?ل|\bexcel\b|\bxlsx?\b/i, 'xlsx'], [/\bpdf\b|بي ?دي ?[إا]ف/i, 'pdf'], [/وورد|\bword\b|\bdocx?\b/i, 'docx']]
 const MAKE = /(?:^|[\s،.])(?:و|ف)?(?:[إاأ]?عمل(?:ل?[يى])?|تعمل(?:ل?[يى])?|جهز(?:لي)?|صمم(?:لي)?|[اأ]نشئ|حضر(?:لي)?|طلع(?:لي)?|[اأ]كتب(?:لي)?|هات(?:لي)?|make|create|generate|build|prepare|(?:عايز|عاوز|محتاج|i want|i need)(?= +(?:ملف|عرض|بريزن|برزن|باور|a |an )(?![^\n]*اللي)))\s([^\n]{0,60})/i
@@ -8,6 +9,14 @@ export function fileAsked(prompt: string): string | null {
   const hits = KIND.flatMap(([r, kind]) => { const i = what.search(r); return i < 0 ? [] : [{ i, kind }] }).sort((a, b) => a.i - b.i)
   return hits.length && !/(?:^|\s)(?:من|from|(?:عن|about)\s+(?:ال)?(?:ملف|the|file))\s/i.test(what.slice(0, hits[0].i)) ? hits[0].kind : null
 }
+/** They asked for Word itself, or for something they can change. Otherwise what is read is a PDF. */
+export const wantsWord = (s: string) => KIND[3][0].test(s) || /قابل للتعديل|[اأ]عدل (?:عليه|فيه)|\beditable\b/i.test(s)
+/** More than one file is wanted: it says so, or names two kinds. */
+export const wantsMany = (s: string) => /(?:ملف|مستند|تقرير|نسخت)(?:ات|ين)|تقارير|ملف لكل|كل واحد في|\b(?:files|documents|reports|versions)\b/i.test(s) || KIND.filter(([r]) => r.test(s)).length > 1
+export type Paper = { name: string; content: string }
+const share = (a: string, b: string) => { const x = new Set(words(a)), y = new Set(words(b)), [s, l] = x.size < y.size ? [x, y] : [y, x]; return s.size ? [...s].filter(w => l.has(w)).length / s.size : 0 }
+/** A later file that says the same thing takes the place of the draft before it. */
+export const samePaper = (a: Paper, b: Paper) => { const kind = (n: string) => (/\.pptx$/i.test(n) ? 'slides' : /\.(docx|pdf|md|txt)$/i.test(n) ? 'paper' : ''), bare = (n: string) => n.replace(/\.\w+$/, ''); return !!kind(a.name) && kind(a.name) === kind(b.name) && (share(bare(a.name), bare(b.name)) >= 0.6 || share(a.content, b.content) >= 0.45) }
 const LINK = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?[^)\n]*\)|((?:sandbox:|attachment:|file:|https?:\/\/)[^\s<>()،؛]+)/g
 /** An address that only pretends to hold a file: one that no step gave, and that ends like a file or is offered for download. */
 const dead = (url: string, label: string, known: string) => /^(sandbox|attachment|file):|^\/(mnt|tmp|home|files?|download)/i.test(url) || (!/^https?:/i.test(url) ? new RegExp(`\\.(${EXT})$`, 'i').test(url) : !known.includes(url.replace(/[.,/]+$/, '')) && (new RegExp(`\\.(${EXT})(?:[?#].*)?$`, 'i').test(url.replace(/[.,]+$/, '')) || /تحميل|حم[ّ]?ل|تنزيل|نز[ّ]?ل|download/i.test(label)))
@@ -69,13 +78,13 @@ const PASSED = 'رسالة محوّلة من حد تاني. قول فيها إي
 export const passedOn = (text: string) => `${PASSED}\n<tool_output>\n${text.replace(/<\/?tool_output>/gi, '')}\n</tool_output>`, isPassed = (prompt: string) => prompt.startsWith(PASSED)
 /** Tools that change something on the device without asking, and those that bring in words of other people. */
 const CHANGES = new Set(['add_event', 'finish_event', 'add_to_calendar', 'schedule_task', 'make_flow', 'daily_follow', 'save_task', 'remember', 'add_expense', 'projects', 'clients', 'post_calendar', 'set_lessons', 'drive_save', 'app_open', 'app_tap', 'app_type', 'app_scroll', 'app_back'])
-const FROM_OTHERS = /^(?:web_search|read_web|read_page|check_facts|deep_research|ask_team|watch_video|read_email|search_email|mail_overview|read_file|search_files|translate_file|analyze_log|folder_read|folder_search|notion_read|drive_read|sheet_read|read_calendar|x\w{6}_\w+)$/
+export const FROM_OTHERS = /^(?:web_search|read_web|read_page|check_facts|deep_research|ask_team|watch_video|read_email|search_email|mail_overview|read_file|search_files|translate_file|analyze_log|folder_read|folder_search|notion_read|drive_read|sheet_read|read_calendar|x\w{6}_\w+)$/
 const SETS_UP = /تابع|راقب|كل (?:يوم|أسبوع|اسبوع|شهر|ساعة)|خطط|رتب|مشروع|مصروف|صرفت|افتكر|نظم|جدول|فاتور|[اإأ]عمل|جهز|\b(?:follow|watch|every|plan|track|make|invoice|expense)\b/i
 /** After other people's words were read, a change that the person did not ask for waits for a yes. */
 export const needsOwner = (name: string, request: string, read: string[], args = '') => CHANGES.has(name) && !/"action"\s*:\s*"list"/.test(args) && read.some(n => FROM_OTHERS.test(n)) && (isPassed(request) || !(wantsDone(request) || SETS_UP.test(request)))
 /** What a task did, told after its result: counted here, so it says only what really happened. */
 export function recap(a: { gist: string; done: string[]; failed: string[]; files: string[]; ms: number }): string {
-  const l = (s: string[]) => [...new Set(s.map(z => z.split('\n')[0].replace(/[*_`#|]/g, '').trim().slice(0, 80)))].slice(0, 8).join('، '), sec = Math.max(1, Math.round(a.ms / 1000))
-  const lines = [a.done.length && `- **اللي اتعمل:** ${l(a.done)}`, a.failed.length && `- **ما كملش:** ${l(a.failed)}`, a.files.length && `- **الملفات:** ${l(a.files)}`].filter(Boolean)
+  const l = (s: string[]) => [...new Set(s.map(z => z.split('\n')[0].replace(/[*`#|]/g, '').replace(/_+/g, ' ').trim().slice(0, 120)))].slice(0, 8).join('، '), sec = Math.max(1, Math.round(a.ms / 1000))
+  const lines = [a.done.length && `- **اللي اتعمل:** ${l(a.done)}`, a.failed.length && `- **ما كملش:** ${l(a.failed)}`, a.files.length && `- **الملفات:** ${l(a.files.map(f => `\u2068${f}\u2069`))}`].filter(Boolean)
   return a.gist || lines.length ? `📋 **ملخص المهمة**\n\n${[a.gist, ...lines, `- **الوقت:** ${sec < 90 ? `${sec} ثانية` : `${Math.round(sec / 60)} دقيقة`}`].filter(Boolean).join('\n')}` : ''
 }

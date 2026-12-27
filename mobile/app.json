@@ -3,13 +3,13 @@
     "name": "وكيلي",
     "slug": "wakeel",
     "scheme": "wakeel",
-    "version": "5.2.2",
+    "version": "5.2.3",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "app.wakeel.mobile",
-      "versionCode": 41,
+      "versionCode": 42,
       "allowBackup": false,
       "intentFilters": [
         {
