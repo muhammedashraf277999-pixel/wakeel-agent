@@ -78,7 +78,7 @@ const PASSED = 'رسالة محوّلة من حد تاني. قول فيها إي
 export const passedOn = (text: string) => `${PASSED}\n<tool_output>\n${text.replace(/<\/?tool_output>/gi, '')}\n</tool_output>`, isPassed = (prompt: string) => prompt.startsWith(PASSED)
 /** Tools that change something on the device without asking, and those that bring in words of other people. */
 const CHANGES = new Set(['add_event', 'finish_event', 'add_to_calendar', 'schedule_task', 'make_flow', 'daily_follow', 'save_task', 'remember', 'add_expense', 'projects', 'clients', 'post_calendar', 'set_lessons', 'drive_save', 'app_open', 'app_tap', 'app_type', 'app_scroll', 'app_back'])
-export const FROM_OTHERS = /^(?:web_search|read_web|read_page|check_facts|deep_research|ask_team|watch_video|read_email|search_email|mail_overview|read_file|search_files|translate_file|analyze_log|folder_read|folder_search|notion_read|drive_read|sheet_read|read_calendar|x\w{6}_\w+)$/
+export const FROM_OTHERS = /^(?:web_search|read_web|read_page|check_facts|deep_research|ask_team|watch_video|read_email|search_email|mail_overview|read_file|search_files|translate_file|analyze_log|shared_expenses|folder_read|folder_search|notion_read|drive_read|sheet_read|read_calendar|x\w{6}_\w+)$/
 const SETS_UP = /تابع|راقب|كل (?:يوم|أسبوع|اسبوع|شهر|ساعة)|خطط|رتب|مشروع|مصروف|صرفت|افتكر|نظم|جدول|فاتور|[اإأ]عمل|جهز|\b(?:follow|watch|every|plan|track|make|invoice|expense)\b/i
 /** After other people's words were read, a change that the person did not ask for waits for a yes. */
 export const needsOwner = (name: string, request: string, read: string[], args = '') => CHANGES.has(name) && !/"action"\s*:\s*"list"/.test(args) && read.some(n => FROM_OTHERS.test(n)) && (isPassed(request) || !(wantsDone(request) || SETS_UP.test(request)))

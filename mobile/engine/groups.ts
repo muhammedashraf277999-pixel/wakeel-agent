@@ -5,6 +5,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/موعد|مواعيد|يومي كان|عملت [إا]يه|متأخر|متاخر|مراجعة اليوم|wrap.?up|overdue|ميعاد|فكرني|ذكرني|تذكير|تنبيه|تقويم|جدول|كل يوم|يومي|[اأ]سبوع|شهري|بكرة|بكره|النهارده|الساعة|رتب|خطة|تابع|متابعة|remind|calendar|schedule|appointment|every|daily|weekly|tomorrow|today|plan|follow/i, ['add_event', 'list_events', 'finish_event', 'change_event', 'plan_day', 'review_day', 'schedule_task', 'read_calendar', 'add_to_calendar', 'daily_follow', 'make_flow']],
   [/[اأ]خبار|موضوع|مواضيع|[اأ]سعار|سعر|ملخص|راقب|مراقب|شيل|news|topic|price|watch|summary/i, ['daily_follow']],
   [/صرف|مصروف|مصاريف|دفعت|اشتريت|ميزانية|فلوس|spen[dt]|expense|budget|paid/i, ['add_expense', 'expense_report']],
+  [/مصاريف|مصروف|دفع|مشترك|قسم|حساب|عليه كام|وا?تس|فاتور|فواتير|shared|split|owes?\b|paid|expense|whats ?app|receipt/i, ['shared_expenses', 'list_files']],
   [/ملف|فايل|مستند|عقد|ترجم|pdf|word|excel|وورد|[اإ]كسيل|[اإ]كسل|csv|شيت|بيانات|رسم بياني|حلل|دمج|قسم|صفح|قايمة|قائمة|file|document|translate|sheet|table|chart|merge|split|data|convert/i, ['list_files', 'search_files', 'translate_file', 'analyze_table', 'pdf_tools', 'write_file']],
   [/كود|برمج|برنامج|تطبيق|موقع|سكريبت|دالة|خطأ|لعبة|html|css|code|program|app\b|script|function|bug|error|game|website|python|java|sql/i, ['write_project', 'run_code', 'write_file']],
   [/فولدر|مجلد|لوج|folder|\blogs?\b/i, ['folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_save', 'folder_delete', 'analyze_log', 'write_file']],

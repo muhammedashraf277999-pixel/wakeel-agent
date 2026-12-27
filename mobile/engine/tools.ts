@@ -13,7 +13,7 @@ import { samePaper, type Paper } from './owed'
 import { THEMES } from './themes'
 import { sealedRun, SEALED } from './page'
 import { gadget, runGadget, saveGadget, type Gadget } from './gadget'
-import { isMedia, saveFile } from './files'
+import { detectMime, isMedia, saveFile } from './files'
 import { getJson, mcp, type McpTool, type Message, type Provider, type ToolDef } from './net'
 import { parseLocal, saveEvent, finishEvent, spending, type Event, type Repeat } from './planner'
 import { MASK, SHUT } from './veil'
@@ -29,7 +29,8 @@ import { checkFacts } from './facts'
 import { cardTool } from './study'
 import { pdfTool } from './pdf'
 import { deepResearch } from './research'
-import { deskTools, readPages, remember } from './desk'
+import { deskTools, readPages, readPicture, remember } from './desk'
+import { sharedTool } from './shared'
 import type { Kind } from './route'
 import { logged, type Cite } from './learned'
 import { businessTools } from './business'
@@ -144,6 +145,7 @@ const builtin: Tool[] = [
       const got = unzipSync(f.data, { filter: e => { names.push(`${e.name} (${e.originalSize} bytes)`); if (e.name !== inZip[2]) return false; total += e.originalSize; if (total > 5_000_000) throw new Error('الملف كبير جداً'); return true } })
       if (!inZip[2]) return names.slice(0, 500).join('\n')
       if (!got[inZip[2]]) throw new Error('الملف مش موجود جوه الـ zip')
+      const mime = detectMime(inZip[2], got[inZip[2]]); if (mime?.startsWith('image/')) return readPicture(x, { id: '', name: inZip[2], mime, data: got[inZip[2]] })
       return text(got[inZip[2]])
     }
     if (isMedia(f.mime)) throw new Error('ده فيديو أو تسجيل. استخدم watch_video بنفس الاسم.')
@@ -370,7 +372,7 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
     const l = (k: string) => (Array.isArray(a[k]) ? (a[k] as unknown[]).map(String).slice(0, 20) : undefined), s = (k: string) => (typeof a[k] === 'string' && a[k] ? String(a[k]).slice(0, 200) : undefined)
     return x.follow!({ action: str(a, 'action', 10) as FollowAsk['action'], topic: s('topic'), new_topic: s('new_topic'), time: s('time'), links: l('links'), remove_links: l('remove_links'), only: typeof a.only === 'boolean' ? a.only : undefined })
   } })
-  all.push(changeTool(x), ...(x.chatId ? [learnerTool] : []), ...deskTools, pdfTool, cardTool, ...courseTools(x), ...businessTools, ...linkTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
+  all.push(changeTool(x), ...(x.chatId ? [learnerTool] : []), ...deskTools, sharedTool, pdfTool, cardTool, ...courseTools(x), ...businessTools, ...linkTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
   if (x.p.health) all.push({ title: 'صحة الجهاز', def: def('device_health', 'Battery, memory, storage and connection of this device, and how the agent itself is doing.', {}), run: async () => {
     const since = Date.now() - 86_400_000, r = await x.db.all("select status, count(*) as n from run where started_at > ? group by status", since), bad = await x.db.all("select t.title, r.error from run r join task t on t.id = r.task_id where r.status = 'failed' and r.started_at > ? order by r.started_at desc limit 5", since)
     return `${await x.p.health!()}\n\nمهام آخر 24 ساعة: ${r.map(z => `${z.status} ${z.n}`).join('، ') || 'لا يوجد'}${bad.length ? `\nاللي فشل:\n${bad.map(z => `- ${z.title}: ${z.error}`).join('\n')}` : ''}`

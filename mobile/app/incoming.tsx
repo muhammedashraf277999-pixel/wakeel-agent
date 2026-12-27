@@ -23,7 +23,9 @@ export default function Incoming() {
     } catch (e) { setError((e as Error).message); setBusy('') }
   }
   const keep = async () => { setBusy('keep'); setError(''); try { await save(); leave(); router.replace('/files') } catch (e) { setError((e as Error).message); setBusy('') } }
+  const chat = !!g.name && /\.(txt|zip)$/i.test(g.name) || /^\[\d{1,2}\/\d{1,2}/m.test(g.text)
   const does: [string, IconName, string, string][] = [
+    ...(chat ? [['split', 'people', t('مين دفع كام؟', 'Who paid what?'), t('احسب المصاريف المشتركة من محادثة واتساب دي بـ shared_expenses: كل واحد دفع كام باسمه، ومين عليه لمين، واقرا الفواتير اللي فيها.', 'Work out the shared costs of this WhatsApp chat with shared_expenses: who paid how much by name, and who owes whom. Read the receipts in it too.')] as [string, IconName, string, string]] : []),
     ['sum', 'document-text', t('لخصه', 'Summarize it'), media || /youtu\.?be/.test(link ?? '') ? t('لخص لي الفيديو أو التسجيل ده بأهم نقاطه وتوقيتها.', 'Summarize this video or recording with its key points and times.') : image ? t('طلع لي كل المهم اللي في الصورة دي مرتب.', 'List everything important in this picture.') : t('لخص لي ده بأهم نقاطه وأرقامه.', 'Summarize this with its key points and numbers.')],
     ['why', 'bulb', t('اشرحه لي', 'Explain it'), t('اشرح لي ده ببساطة خطوة خطوة، ولو فيه مسألة حلها ووضح ليه.', 'Explain this simply, step by step. If it holds a problem, solve it and say why.')],
     ['cards', 'albums', t('اعمل منه كروت مراجعة', 'Make study cards'), t('اقرا ده واعمل لي منه كروت مراجعة بـ make_cards.', 'Read this and make study cards from it with make_cards.')],
