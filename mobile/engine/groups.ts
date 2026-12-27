@@ -25,7 +25,7 @@ const GROUPS: [RegExp, string[]][] = [
   [NOTION, ['notion_task', 'notion_edit', 'notion_search', 'notion_read', 'notion_add', 'notion_delete', 'notion_move', 'notion_table', 'notion_comment']],
   [/درايف|drive|جوجل دوك|google doc/i, ['drive_search', 'drive_read', 'drive_save']],
   [/فولدر|مجلد|folder/i, ['notion_search', 'notion_read', 'notion_add', 'notion_delete', 'notion_move', 'notion_edit']],
-  [/شيت|سيتس|سبريد|جداول جوجل|جدول جوجل|\b(?:google )?sheets?\b|spreadsheet/i, ['sheet_read', 'sheet_add', 'sheet_edit', 'sheet_new', 'drive_search']],
+  [/شيت|سيتس|سبريد|جداول جوجل|جدول جوجل|\b(?:google )?sheets?\b|spreadsheet/i, ['sheet_read', 'sheet_pdf', 'sheet_add', 'sheet_edit', 'sheet_new', 'drive_search']],
   [/وكيل|وكلاء|فريق|agent|team/i, ['ask_team']],
   [/احفظ|[اإ]نسى|انسي|امسح|قائمتي|مهمة ثابتة|save|forget/i, ['save_task', 'forget']],
   [/[اأ]داة|[اأ]دوات|مهارة|tool|skill/i, ['find_tool', 'make_tool']],

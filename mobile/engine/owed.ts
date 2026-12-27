@@ -59,6 +59,23 @@ export function notionWay(s: string, linked = false): NotionWay | null {
   if (folder < first && !/شيل|[اإ]مسح|[اإ]حذف|\b(?:delete|remove)\b/iu.test(s) && s.slice(0, folder).trim().split(/\s+/).length < 5 && !/(?<!\p{L})(?:في|جوه|داخل)\s*(?:ال)?$/u.test(s.slice(0, folder))) return { tool: 'notion_add', goal: s, page: false, folder: true }
   return first < Infinity && first === task ? { tool: 'notion_task', goal: s, page: false } : first < Infinity && first === table ? { tool: 'notion_table', goal: s, page: false } : { tool: 'notion_add', goal: s, page: first < Infinity }
 }
+const SHEET = /شيت|سيتس|جداول جوجل|جدول جوجل|\bsheets?\b|spreadsheet/iu, GOOGLE = /جوجل|سيتس|\bgoogle\b|docs\.google\.com\/spreadsheets/iu, ADDS = /(?<!\p{L})[وف]?(?:ضيف|تضيف|يضيف|[اأ]ضف|زود|تزود|سجل|تسجل|املا|دخل|حط|تحط|عدل|تعدل|حدث|[اأ]نش[ئأاى]|create|add|fill|append|insert)/iu
+const PRINT = /pdf|بي ?دي ?[إا]ف|فاتور|فواتير|فورم|نموذج|نماذج|استمار|كارت|\b(?:invoices?|forms?)\b/iu, PUTS = /(?<!\p{L})[وف]?(?:ضيف|[اأ]ضف|زود|سجل|املا|حط|عدل|حدث|add|append|insert)/iu
+/** A request to write in the person's own Google Sheet, which no file made here can stand for. `past` is the talk before it. */
+export function sheetWay(s: string, past: string[] = [], linked = false): boolean {
+  if (s.length > 3000 || !(WRITE.test(s) || ADDS.test(s)) || NOTION.test(s) || /[إا]زاي|كيف|(?<!\p{L})(?:هل|ليه|لماذا)(?!\p{L})|\b(?:how|why)\b/iu.test(s)) return false
+  if (PRINT.test(s) && !PUTS.test(s)) return false
+  if (!ADDS.test(s) && /لخص|ملخص|تقرير|حلل|تحليل|رسم|summary|report|chart/iu.test(s)) return false
+  if (GOOGLE.test(s) && (SHEET.test(s) || /spreadsheets/i.test(s))) return !/(?<!\p{L})من\s+(?:ال)?(?:جوجل|شيت|google)/iu.test(s)
+  if (!linked || /[إا]كسي?ل|excel|xlsx|csv|ملف|فايل|\bfile/iu.test(s)) return false
+  if (/(?<!\p{L})(?:في|ف|على|علي|جوه|لل)\s*(?:ال)?شيت|(?<!\p{L})(?:ضيف|زود|املا|عدل|حدث)\p{L}*\s+(?:ال)?شيت|\b(?:in|to|into|on) (?:the|my) sheet/iu.test(s)) return true
+  return ADDS.test(s) && !ELSEWHERE.test(s) && !/موعد|ميعاد|مصروف|مهم[ةه]|تذكير|صور[ةه]|فيديو|فولدر|بوست|عرض/u.test(s) && past.slice(-2).some(m => SHEET.test(m) && GOOGLE.test(m))
+}
+/** A designed file made out of the rows of their sheet: "a page for each patient". */
+export const sheetPage = (s: string, past: string[] = []) => s.length < 3000 && PRINT.test(s) && !PUTS.test(s) && !NOTION.test(s) && (SHEET.test(s) || (/(?:ل?كل|لل?)\s*(?:واحد|مريض|عميل|طالب|موظف|صف|المرض|العملا|الطل)|\b(?:each|every|all)\b/iu.test(s) && past.slice(-4).some(m => SHEET.test(m))))
+/** "I looked in the sheet and only found the old ones." */
+export const sheetShort = (s: string) => notThere(s) || (s.length < 300 && SHEET.test(s) && /لقيت|ناقص|لسه|only|still|missing/iu.test(s))
+export const UNWRITTEN = 'مراجعة قبل التسليم (مش كلام صاحبك): مفيش صف واحد اتكتب في Google Sheets في الطلب ده'
 /** "Nothing was made": a complaint about the request before it, which is then done and not talked about. */
 export const notThere = (s: string) => s.length < 160 && /لم (?:يتم|تتم|يت|تت)|(?<!\p{L})م(?:ا ?)?(?:تم|ات?عمل|ات?ضاف|حصل|لقيت|ظهر)|مفيش|مش (?:موجود|لاقي|ظاهر)|\b(?:did ?n.?t|was ?n.?t|not (?:created|there|done|made)|nothing)\b/iu.test(s)
 /** A page made of words that were only said in the chat. */

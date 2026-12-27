@@ -32,8 +32,8 @@ export function sheetsFrom(md: string): Sheet[] {
   for (const b of all) if (b.t === 'h') over = bare(b.text); else if ('text' in b && b.t !== 'img') rows.push([over, bare(b.text)])
   return [{ name: ar ? 'النتيجة' : 'Result', rows }]
 }
-const esc = (s: unknown) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const isRtl = (s: string) => /[\u0590-\u08ff]/.test(s)
+export const esc = (s: unknown) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+export const isRtl = (s: string) => /[\u0590-\u08ff]/.test(s)
 /** Text split at **bold**; other marks are dropped. */
 const runs = (s: string) => s.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1 ($2)').split(/\*\*/).map((x, i) => ({ text: x.replace(/`|__/g, ''), b: i % 2 === 1 })).filter(r => r.text)
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', OFF = 'http://schemas.openxmlformats.org', REL = `${OFF}/officeDocument/2006/relationships`
@@ -42,7 +42,7 @@ const types = (list: [string, string][]) => `${XML}<Types xmlns="${OFF}/package/
 const pack = (f: Record<string, string | Uint8Array>, look?: Look) => zipSync(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === 'string' ? strToU8(paint(v, look)) : v])))
 
 // ---- looks and pictures
-const paint = (s: string, look: Look = 'green') => (look === 'green' ? s : s.replace(new RegExp(THEMES.green.join('|'), 'gi'), c => setOf(look)[THEMES.green.indexOf(c.toUpperCase())]))
+export const paint = (s: string, look: Look = 'green') => (look === 'green' ? s : s.replace(new RegExp(THEMES.green.join('|'), 'gi'), c => setOf(look)[THEMES.green.indexOf(c.toUpperCase())]))
 export type Pics = Map<string, { data: Uint8Array; ext: 'png' | 'jpeg'; w: number; h: number }>
 /** A picture that Office can show, with its size read from its own header. */
 export function picture(d: Uint8Array) {
@@ -57,7 +57,7 @@ const fit = (z: { w: number; h: number }, W: number, H: number) => { const k = M
 const pictureTypes = '<Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>'
 const media = (pics: Pics, dir: string) => Object.fromEntries([...pics.values()].map((z, i) => [`${dir}/media/image${i + 1}.${z.ext}`, z.data]))
 /** The logo ready to place, and the line of ways to reach the person. */
-const letter = (b: Brand | null) => { const raw = b?.logo ? Uint8Array.from(atob(b.logo), c => c.charCodeAt(0)) : null; return { logo: raw && picture(raw), line: b ? [b.phone, b.email, b.site, b.address, b.tax && `${isRtl(b.name) ? 'الرقم الضريبي' : 'Tax no.'} ${b.tax}`].filter(Boolean).join('  ·  ') : '' } }
+export const letter = (b: Brand | null) => { const raw = b?.logo ? Uint8Array.from(atob(b.logo), c => c.charCodeAt(0)) : null; return { logo: raw && picture(raw), line: b ? [b.phone, b.email, b.site, b.address, b.tax && `${isRtl(b.name) ? 'الرقم الضريبي' : 'Tax no.'} ${b.tax}`].filter(Boolean).join('  ·  ') : '' } }
 /** Words as a person types them become headings, points and tables, with no model: it only reads their shape. */
 export function structure(s: string, title = '') {
   const lines = s.replace(/\r/g, '').split('\n').map(l => l.trimEnd()), out: string[] = []

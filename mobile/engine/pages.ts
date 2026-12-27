@@ -1,0 +1,46 @@
+import { b64 } from './mail'
+import { num } from './desk'
+import { esc, isRtl, letter, paint } from './office'
+import type { Brand } from './brand'
+import type { Look } from './themes'
+
+// One designed page for each row of a table: a summary, an invoice or a filled form. Built here from the cells, so no model reads the rows and none of them can be changed on the way.
+export type Style = 'summary' | 'invoice' | 'form'
+export type PageSet = { style: Style; title: string; /** Column whose value stands big at the top. */ heading?: string; /** Invoice: the columns that are charged and added up. */ amounts?: string[]; currency?: string; day: string }
+const NAME = /اسم|مريض|عميل|\b(?:name|patient|client|customer)\b/i, CODE = /كود|رقم (?:ال)?(?:مريض|ملف|فاتور|عميل|طلب)|مسلسل|^(?:id|no\.?|#|code|م)$|\b(?:invoice|patient|file) (?:no|number|id)\b/i
+const MONEY = /سعر|مبلغ|تكلف|قيم[ةه]|حساب|رسوم|[أا]تعاب|[إا]جمالي|مدفوع|مطلوب|باقي|متبقي|خصم|كشف|\b(?:price|amount|cost|fees?|total|paid|due|balance|discount)\b/i, TOTAL = /[إا]جمالي|\btotal\b/i, PAID = /مدفوع|\bpaid\b/i, DUE = /باقي|متبقي|\b(?:due|balance)\b/i, OFF = /خصم|\bdiscount\b/i
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase(), cash = (n: number) => { const [i, f] = (Math.round(n * 100) / 100).toFixed(2).split('.'); return `${i.replace(/\B(?=(\d{3})+$)/g, ',')}${f === '00' ? '' : `.${f}`}` }
+
+/** Columns of an invoice by what they mean. */
+export function parts(heads: string[], rows: string[][], amounts: string[] = []) {
+  const at = (r: RegExp) => heads.findIndex((h, i) => r.test(h) && rows.some(z => Number.isFinite(num(z[i])))), total = at(TOTAL), paid = at(PAID), due = at(DUE), off = at(OFF), rest = [total, paid, due, off]
+  const items = amounts.length ? heads.flatMap((h, i) => (amounts.some(a => same(a, h)) ? [i] : [])) : heads.flatMap((h, i) => (!rest.includes(i) && MONEY.test(h) && rows.every(z => !z[i]?.trim() || Number.isFinite(num(z[i]))) && rows.some(z => z[i]?.trim()) ? [i] : []))
+  return { items, total, paid, due, off }
+}
+/** `from` is the place of the first of these rows in the whole file, which has `all`. */
+export function pagesOf(heads: string[], rows: string[][], o: PageSet, from: number, all: number, theme: Look, brand: Brand | null, cols = parts(heads, rows, o.amounts)) {
+  const rtl = isRtl(heads.join('') + o.title), w = (a: string, e: string) => (rtl ? a : e), { logo, line } = letter(brand), big = o.heading ? heads.findIndex(h => same(h, o.heading!)) : -1, name = big >= 0 ? big : Math.max(0, heads.findIndex(h => NAME.test(h) && !CODE.test(h))), code = heads.findIndex((h, i) => i !== name && CODE.test(h.trim()))
+  const unit = o.currency || heads.map(h => (MONEY.test(h) ? h.match(/\(([^)]{1,12})\)/)?.[1] : '')).find(Boolean) || '', bidi = (s: string) => `<span dir="auto">${esc(s)}</span>`
+  const top = `<div class="top">${logo ? `<img alt="" src="data:image/${logo.ext};base64,${b64(logo.data)}">` : ''}<div class="who">${brand ? `<b>${esc(brand.name)}</b>${brand.line ? `<span>${esc(brand.line)}</span>` : ''}` : ''}</div><div class="what"><b>${esc(o.title)}</b><span>${esc(o.day)}</span></div></div>`
+  const fields = (r: string[], skip: number[]) => { const l = heads.flatMap((h, i) => (skip.includes(i) || !h.trim() ? [] : [{ h, v: (r[i] ?? '').trim() }])); return `<div class="grid ${l.length > 24 ? 'c3 tight' : l.length > 14 ? 'tight' : ''}">${l.map(f => `<div class="f${f.v.length > 60 ? ' wide' : ''}"><i>${esc(f.h)}</i><b${f.v ? '' : ' class="none"'}>${f.v ? bidi(f.v).replace(/\n/g, '<br>') : o.style === 'form' ? '&nbsp;' : '-'}</b></div>`).join('')}</div>` }
+  const hero = (r: string[]) => { const s = (r[name] ?? '').trim() || '-', id = code >= 0 ? (r[code] ?? '').trim() : ''; return `<div class="hero"><em>${esc([...s.replace(/^(?:د|م|أ|dr|mr|mrs)[./]\s*/i, '')][0] ?? '')}</em><div><i>${esc(heads[name])}</i><h1>${bidi(s)}</h1></div>${id ? `<div class="id"><i>${esc(heads[code])}</i><b>${bidi(id)}</b></div>` : ''}</div>` }
+  const bill = (r: string[]) => {
+    const v = (i: number) => (i >= 0 ? num(r[i]) : NaN), items = cols.items.filter(i => (r[i] ?? '').trim()), sum = items.reduce((a, i) => a + Math.round(num(r[i]) * 100), 0) / 100, off = v(cols.off), pct = cols.off >= 0 && /[%٪]/.test(r[cols.off] ?? ''), after = pct ? sum * (1 - off / 100) : sum - (off || 0)
+    const total = Number.isFinite(v(cols.total)) ? v(cols.total) : items.length && Number.isFinite(sum) ? after : NaN, row = (h: string, n: number, k = '') => (Number.isFinite(n) ? `<div class="${k}"><span>${esc(h)}</span><b dir="ltr">${cash(n)}</b>${unit ? `<u>${esc(unit)}</u>` : ''}</div>` : '')
+    return `${items.length ? `<table><tr><th>${w('البيان', 'Description')}</th><th class="n">${w('المبلغ', 'Amount')}${unit ? ` (${esc(unit)})` : ''}</th></tr>${items.map(i => `<tr><td>${esc(heads[i].replace(/\s*\([^)]*\)\s*$/, ''))}</td><td class="n" dir="ltr">${cash(num(r[i]))}</td></tr>`).join('')}</table>` : ''}<div class="sum">${cols.off >= 0 && r[cols.off]?.trim() ? (pct ? `<div><span>${esc(heads[cols.off])}</span><b dir="ltr">${esc(r[cols.off])}</b></div>` : row(heads[cols.off], off)) : ''}${row(cols.total >= 0 ? heads[cols.total] : w('الإجمالي', 'Total'), total, 'all')}${cols.paid >= 0 ? row(heads[cols.paid], v(cols.paid)) : ''}${cols.due >= 0 ? row(heads[cols.due], v(cols.due)) : ''}</div>`
+  }
+  const money = o.style === 'invoice' ? [...cols.items, cols.total, cols.paid, cols.due, cols.off] : []
+  const sign = o.style === 'form' ? `<div class="sign">${[w('التوقيع', 'Signature'), w('التاريخ', 'Date'), w('الختم', 'Stamp')].map(s => `<div>${s}</div>`).join('')}</div>` : ''
+  const body = rows.map((r, i) => `<section class="${o.style}">${top}${hero(r)}${fields(r, [name, code, ...money])}${o.style === 'invoice' ? bill(r) : ''}${sign}<div class="end"><span dir="auto">${esc(line)}</span><span dir="ltr">${from + i + 1} / ${all}</span></div></section>`).join('')
+  return paint(`<!doctype html><html dir="${rtl ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta http-equiv="content-security-policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><meta name="viewport" content="width=700"><style>
+@page{size:A4;margin:16mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0;font:14px/1.6 'Segoe UI','Noto Naskh Arabic','Noto Sans Arabic',Tahoma,Arial,sans-serif;color:#1d2b26;background:#fff;overflow-wrap:anywhere}i,u,em{font-style:normal;text-decoration:none}h1{margin:0}
+section{display:flex;flex-direction:column;min-height:255mm;break-after:page}section:last-child{break-after:auto}
+.top{display:flex;align-items:center;gap:14px;padding-bottom:14px;border-bottom:3px solid #0f7a5a}.top img{max-width:130px;max-height:58px}.who{flex:1}.top b{display:block;font-size:19px;line-height:1.4;color:#0f5a43}.top span{font-size:12.5px;color:#5b6b64}.what{text-align:end}
+.hero{display:flex;align-items:center;gap:16px;margin:20px 0;padding:18px 20px;border-radius:16px;background:#0f7a5a;color:#fff}.hero em{flex:none;width:52px;height:52px;border-radius:50%;background:#e3f1eb;color:#0f5a43;font-size:24px;font-weight:700;line-height:52px;text-align:center}.hero>div:nth-child(2){flex:1}.hero i{display:block;font-size:12px;opacity:.85}.hero h1{font-size:25px;line-height:1.35}.hero .id{padding-inline-start:18px;border-inline-start:1px solid #d5ede4}.hero .id b{font-size:17px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.f{padding:10px 14px;border-inline-start:4px solid #0f7a5a;background:#f3f8f6;break-inside:avoid}.f i{display:block;font-size:11.5px;color:#5b6b64}.f b{display:block;font-size:15px;font-weight:600}.f b.none{color:#5b6b64;font-weight:400}.wide{grid-column:1/-1}.wide b{font-weight:400}.c3{grid-template-columns:1fr 1fr 1fr}.tight{gap:6px}.tight .f{padding:5px 10px}.tight .f i{font-size:10.5px}.tight .f b{font-size:13px}
+.form .f{padding:0;border:0;background:none}.form .f i{font-size:12px;font-weight:600;color:#0f5a43;margin-bottom:3px}.form .f b{min-height:36px;padding:6px 12px;border:1px solid #c9d3cf;border-radius:8px;background:#fff;font-weight:400}.form .tight .f b{min-height:26px;padding:3px 9px}
+table{width:100%;margin-top:18px;border-collapse:separate;border-spacing:0;border:1px solid #c9d3cf;border-radius:12px;overflow:hidden}th{background:#0b3b2d;color:#fff;font-size:12.5px}th,td{padding:10px 16px;text-align:start}td{border-top:1px solid #c9d3cf}tr:nth-child(odd) td{background:#f3f8f6}th.n,td.n{width:32%;text-align:end}[dir=rtl] td.n{text-align:left}
+.sum{width:55%;margin:14px 0 0;margin-inline-start:auto}.sum div{display:flex;align-items:baseline;gap:6px;padding:7px 16px}.sum span{flex:1}.sum .all{margin:4px 0;padding:12px 16px;border-radius:12px;background:#0f7a5a;color:#fff;font-size:18px}.sum u{font-size:12px}
+.sign{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-top:auto;padding-top:56px}.sign div{border-top:1px solid #5b6b64;padding-top:6px;text-align:center;font-size:12px;color:#5b6b64}
+.end{display:flex;justify-content:space-between;gap:16px;margin-top:auto;padding-top:12px;font-size:11.5px;color:#5b6b64}.end span:last-child{flex:none}.sign+.end{margin-top:22px}</style></head><body>${body}</body></html>`, theme)
+}

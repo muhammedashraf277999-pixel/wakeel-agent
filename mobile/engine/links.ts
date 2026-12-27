@@ -5,6 +5,12 @@ import { localText, pad } from './cron'
 import { b64 } from './mail'
 import { parseLocal, saveEvent } from './planner'
 import { ApiError, bytes, hex, NetworkError, text, type Platform } from './platform'
+import { brandOn, lookOf } from './brand'
+import { csv, num } from './desk'
+import { pagesOf, parts, type PageSet, type Style } from './pages'
+import { mergePdf } from './pdf'
+import { sheetsOf } from './office'
+import { aside, SEALED } from './page'
 import type { RunCtx, Tool } from './tools'
 
 // The person's own Notion and Google Drive. Notion by a token they make there; Drive by a small script that runs in their own Google account, since Google gives a phone app no free way to read a whole Drive.
@@ -336,8 +342,11 @@ function run(a) {
       const old = seen.get(a.key); if (old) return JSON.parse(old);
       const b = a.id ? SpreadsheetApp.openById(a.id) : SpreadsheetApp.create(a.name), s = a.id ? tab(b, a.tab) : b.getSheets()[0], first = a.range ? s.getRange(a.range) : null;
       const row = first ? first.getRow() : s.getLastRow() + 1, col = first ? first.getColumn() : 1;
+      const down = row + a.rows.length - 1 - s.getMaxRows(), wide = col + a.rows[0].length - 1 - s.getMaxColumns();
+      if (down > 0) s.insertRowsAfter(s.getMaxRows(), down);
+      if (wide > 0) s.insertColumnsAfter(s.getMaxColumns(), wide);
       s.getRange(row, col, a.rows.length, a.rows[0].length).setValues(a.rows); SpreadsheetApp.flush();
-      const out = { url: b.getUrl(), name: b.getName(), tab: s.getName(), row: row, count: a.rows.length };
+      const out = { grows: 1, url: b.getUrl(), name: b.getName(), tab: s.getName(), row: row, count: a.rows.length };
       seen.put(a.key, JSON.stringify(out), 21600); return out;
     } finally { lock.releaseLock(); }
   }
@@ -371,6 +380,19 @@ function driveTools(x: RunCtx, d: Drive): Tool[] {
 }
 /** A value as a sheet should keep it. A phone number stays text with its zero, and a formula that calls an outside address is only text. */
 export const cellFor = (v: unknown): string | number | boolean => { if (typeof v === 'number' || typeof v === 'boolean') return v; const s = String(v ?? '').slice(0, 5000); return /^[+0]\d{5,}$/.test(s.replace(/[\s-]/g, '')) || (/^[=+@-]/.test(s) && /import|hyperlink|image|https?:|url/i.test(s)) ? `'${s}` : s }
+const MOST_ROWS = 5000
+/** Rows that a small program makes, in a page and a worker that may load nothing. Its chance and its clock are fixed, so it gives the very same rows each time. */
+async function grown(x: RunCtx, code: string, day: number): Promise<unknown> {
+  if (!x.p.runPage) throw new Error('الكود مش متاح على الجهاز ده. اكتب الصفوف في rows')
+  const seed = [...code].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261)
+  const body = `let s=${seed};Math.random=()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};{const D=Date;Date=class extends D{constructor(...a){if(a.length)super(...a);else super(${day})}static now(){return ${day}}}}Object.defineProperty(self,'crypto',{value:undefined});const rows=await(async()=>{${code}\n})();if(!Array.isArray(rows))throw new Error('no rows returned');return JSON.stringify(rows.slice(0,${MOST_ROWS + 2}))`
+  try { return JSON.parse(await x.p.runPage(SEALED, `${aside(body)}(0)`, 15)) } catch (e) { if (e instanceof NetworkError) throw e; throw new Error(`الكود ما رجّعش صفوف: ${String((e as Error).message ?? e).slice(0, 200)}. لازم يخلص بـ return لقايمة فيها كل الصفوف`) }
+}
+async function fileRows(x: RunCtx, name: string): Promise<unknown[][]> {
+  const f = await x.db.one<{ mime: string; data: Uint8Array }>('select mime, data from file where name = ? order by created_at desc limit 1', name); if (!f) throw new Error('مفيش ملف بالاسم ده. شوف list_files')
+  if (f.mime.includes('spreadsheet')) return sheetsOf(f.data, MOST_ROWS + 2).sort((a, b) => b.rows.length - a.rows.length)[0]?.rows ?? []
+  if (!f.mime.startsWith('text/')) throw new Error('الملف لازم يكون Excel أو CSV'); return csv(text(f.data))
+}
 function sheetTools(x: RunCtx, d: Drive): Tool[] {
   const opt = (a: Row, k: string, max = 200) => (typeof a[k] === 'string' ? a[k].trim().slice(0, max) : '')
   /** A sheet by its address, its id or its name. */
@@ -382,25 +404,56 @@ function sheetTools(x: RunCtx, d: Drive): Tool[] {
   }
   const cells = (id: string, a: Row, range = opt(a, 'range', 60)) => drive(x.p, d, { act: 'cells', id, tab: opt(a, 'tab'), range, find: opt(a, 'find') })
   /** Rows of one width, as Google takes them. */
-  const rowsOf = (a: Row) => {
-    const l = (Array.isArray(a.rows) ? a.rows : []) as unknown[]; if (!l.length || !l.every(Array.isArray)) throw new Error('اكتب rows: كل صف قايمة خانات'); if (l.length > 500) throw new Error('500 صف بالكتير في المرة')
-    const rows = (l as unknown[][]).map(r => r.slice(0, 100).map(cellFor)), wide = Math.max(1, ...rows.map(r => r.length)); return rows.map(r => [...r, ...Array(wide - r.length).fill('')])
+  const rowsOf = async (a: Row) => {
+    const got = opt(a, 'code', 50_000) ? await grown(x, opt(a, 'code', 50_000), typeof a.day === 'number' ? a.day : Date.now()) : opt(a, 'file') ? await fileRows(x, opt(a, 'file')) : a.rows, l = (Array.isArray(got) ? got : []) as unknown[]
+    if (!l.length || !l.every(Array.isArray)) throw new Error('اكتب rows: كل صف قايمة خانات. ولو الصفوف كتير اكتب code يرجّعها كلها')
+    const full = (l as unknown[][]).slice(a.skip === true ? 1 : 0).filter(r => r.some(c => String(c ?? '').trim())); if (!full.length) throw new Error('الصفوف فاضية'); if (full.length > MOST_ROWS) throw new Error(`${MOST_ROWS} صف بالكتير في المرة`)
+    const rows = full.map(r => r.slice(0, 100).map(cellFor)), wide = Math.max(1, ...rows.map(r => r.length)); return rows.map(r => [...r, ...Array(wide - r.length).fill('')])
   }
   // The same rows sent again in one run, after an answer that was lost, are written once.
-  const put = async (body: Row) => { const b = JSON.stringify(body); return drive(x.p, d, { act: 'put', key: hex(sha256(bytes(`${x.runId}|${b}`))), ...body }) }
+  const put = async (body: Row, part = 0) => { const b = JSON.stringify(body); return drive(x.p, d, { act: 'put', key: hex(sha256(bytes(`${x.runId}|${part ? `${part}|` : ''}${b}`))), ...body }) }
+  /** Any number of rows, in parts, then counted in the sheet itself: what is said to be there is there. */
+  const pour = async (to: Row, rows: unknown[][]): Promise<Row> => {
+    const few = rows.length <= 20, first = await put({ ...to, rows: few ? rows : rows.slice(0, 1) }), id = to.id ?? String(first.url).match(/\/d\/([\w-]+)/)?.[1], at = { id, tab: to.id ? to.tab : '' }, end = first.row + rows.length - 1, fits = () => cells(id, at, `A${end}`).then(() => true, e => { if (e instanceof ApiError) return false; throw e })
+    if (!few) {
+      // A sheet starts with 1000 rows, and the script from before 5.2.4 cannot add any. A formula that runs over the end makes Google add them, and the rows then take its place.
+      const spill = !first.grows && !await fits(), from = first.row + 1
+      if (spill) { await put({ ...at, range: `A${from}`, rows: [[`=SEQUENCE(${rows.length - 1})`]] }); if (!await fits()) { await put({ ...at, range: `A${first.row}`, rows: [rows[0].map(() => ''), rows[0].map(() => '')] }); throw new ApiError(502, `الشيت مفيهوش مكان لـ ${rows.length} صف، وما اتضافش حاجة. ${OLD_SCRIPT.replace(' وما بيعرفش يكتب في الجداول', '')}`) } }
+      for (let i = 1, part = 1; i < rows.length; i += 500, part++) await put({ ...at, ...(spill ? { range: `A${first.row + i}` } : {}), rows: rows.slice(i, i + 500) }, part)
+    }
+    const total = Number((await cells(id, at, 'A1')).total); if (total < end) throw new ApiError(502, `الشيت فيه ${total} صف بس، والمفروض يبقوا ${end}. افتحه وشوف وصل لفين: ${first.url}`)
+    return { ...first, end, total }
+  }
+  const sheetPdf = async (a: Row) => {
+    const id = await sheetOf(a), first = await cells(id, a, ''), got = first.rows as [number, string[]][]
+    if (!opt(a, 'find')) while (got.length < first.total && got.length <= 2001) got.push(...((await cells(id, { tab: a.tab }, `A${got.length + 1}:${after(`A${got.length + 1}`, Math.min(1000, first.total - got.length), first.cols)}`)).rows as [number, string[]][]))
+    const list = (k: string) => (Array.isArray(a[k]) ? a[k].filter((c: unknown) => typeof c === 'string' && c.trim()) as string[] : []), top = (got[0]?.[1] ?? []).map(String), where = (c: string) => { const i = top.findIndex(h => same(h) === same(c)); if (i < 0) throw new Error(`مفيش عمود اسمه "${c.slice(0, 60)}". الأعمدة: ${top.join('، ')}`); return i }
+    const keep = list('columns').length ? list('columns').map(where) : top.flatMap((h, i) => (h.trim() ? [i] : [])), heads = keep.map(i => top[i]), rows = got.slice(1).map(r => keep.map(i => String(r[1][i] ?? ''))).filter(r => r.some(c => c.trim()))
+    if (!rows.length) throw new Error(opt(a, 'find') ? 'مفيش صفوف فيها الكلام ده' : 'الشيت مفيهوش صفوف تحت العناوين'); if (rows.length > 2000) throw new Error('2000 صفحة بالكتير في الملف. اختار جزء بـ find')
+    for (const c of [...list('amounts'), ...(opt(a, 'heading') ? [opt(a, 'heading')] : [])]) if (!heads.some(h => same(h) === same(c))) { where(c); throw new Error(`ضيف "${c}" في columns`) }
+    const style = (['invoice', 'form'].includes(String(a.style)) ? a.style : 'summary') as Style, cols = parts(heads, rows, list('amounts')); if (style === 'invoice' && cols.total < 0 && !list('amounts').length) throw new Error(`مفيش عمود إجمالي، فحدد في amounts كل الأعمدة اللي بتتجمع في الفاتورة. الأعمدة اللي كلها أرقام: ${heads.filter((_, i) => rows.every(r => !r[i].trim() || Number.isFinite(num(r[i])))).join('، ') || 'مفيش'}`)
+    const brand = await brandOn(x.db), look = lookOf(a.theme, brand, true), o: PageSet = { style, title: str(a, 'title', 80), heading: opt(a, 'heading'), amounts: list('amounts'), currency: opt(a, 'currency', 12), day: localText(new Date()).slice(0, 10) }, made = []
+    // A phone cannot print a thousand pages at once, so they are printed in parts and joined.
+    for (let i = 0; i < rows.length; i += 100) made.push({ name: 'part.pdf', mime: 'application/pdf', data: await x.p.pdf!(pagesOf(heads, rows.slice(i, i + 100), o, i, rows.length, look, brand, cols)) })
+    const file = await saveFile(x.db, x.uid(), `${(opt(a, 'name', 80) || o.title).replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|]/g, ' ').trim()}.pdf`, made.length > 1 ? await mergePdf(made) : made[0].data, x.runId, x.p.mediaMax)
+    return `اتحفظ "${file}": ${rows.length} صفحة، واحدة لكل صف في "${first.name}"، ورقة "${first.tab}". الأعمدة اللي ظهرت: ${heads.join('، ')}${brand ? '' : '. مفيش لوجو ولا اسم: لو عايزهم على كل صفحة يحطهم مرة واحدة من الأقسام > هوية البراند'}`
+  }
   const show = (l: unknown[][]) => `${l.slice(0, 12).map(r => `- ${r.map(c => String(c).replace(/^'/, '').slice(0, 80)).join(' | ')}`).join('\n')}${l.length > 12 ? `\n... و${l.length - 12} كمان` : ''}`
-  const SHEET = S('address, id or name of the Google Sheet'), TAB = S('name of the tab. Leave it out for the first one'), ROWS = { type: 'array', items: { type: 'array', items: { type: ['string', 'number', 'boolean'] } }, description: 'rows, each a list of cells in the order of the columns. Read the sheet first to know them' }
-  const adding = async (a: Row) => { const rows = rowsOf(a), id = await sheetOf(a); return { id, rows } }
-  const changing = async (a: Row) => { const id = await sheetOf(a), at = str(a, 'range', 60).toUpperCase().match(/^([A-Z]{1,3}[1-9]\d{0,6})(?::[A-Z]{1,3}[1-9]\d{0,6})?$/)?.[1]; if (!at) throw new Error('range لازم يكون زي B5 أو B5:D8'); const rows = rowsOf(a), end = after(at, rows.length, rows[0].length); return { id, at, rows, now: await cells(id, { tab: a.tab }, `${at}:${end}`) } }
+  const SHEET = S('address, id or name of the Google Sheet'), TAB = S('name of the tab. Leave it out for the first one'), ROWS = { type: 'array', items: { type: 'array', items: { type: ['string', 'number', 'boolean'] } }, description: 'rows, each a list of cells in the order of the columns. Read the sheet first to know them' }, MANY = { file: S("instead of rows: exact name of the user's xlsx or csv file whose rows go in"), code: S('instead of rows, whenever there are more than 30, such as trial data: JavaScript that ends with return and gives the whole list of rows. Never say that they are too many') }
+  const adding = async (a: Row) => { const rows = await rowsOf(a), id = await sheetOf(a); return { id, rows } }
+  /** The moment that the code sees, and whether its first row only repeats the headings, are fixed before the yes: what was shown is what is written, also when it goes on after a cut. */
+  const settle = async (a: Row) => { const b = { ...a, day: Date.now(), skip: false }; if (!a.sheet) return b; const { id, rows } = await adding(b), now = await cells(id, b, `A1:${after('A1', 1, rows[0].length)}`), top = (now.rows as [number, string[]][])[0]?.[1] ?? []; return { ...b, skip: rows.length > 1 && top.some(c => c.trim()) && rows[0].every((c, i) => same(String(c)) === same(top[i] ?? '')) } }
+  const changing = async (a: Row) => { const id = await sheetOf(a), at = str(a, 'range', 60).toUpperCase().match(/^([A-Z]{1,3}[1-9]\d{0,6})(?::[A-Z]{1,3}[1-9]\d{0,6})?$/)?.[1]; if (!at) throw new Error('range لازم يكون زي B5 أو B5:D8'); const rows = await rowsOf(a); if (rows.length > 500) throw new Error('500 صف بالكتير في التعديل الواحد'); const end = after(at, rows.length, rows[0].length); return { id, at, rows, now: await cells(id, { tab: a.tab }, `${at}:${end}`) } }
   return [
     tool('قراءة من Google Sheets', 'sheet_read', "Read rows of the user's Google Sheet with their row numbers, and the names of its tabs. Use it to answer from the data in a sheet, and before adding to one or changing it.", { sheet: SHEET, tab: TAB, range: S('A1 notation, only for a part'), find: S('only rows that hold these words') }, ['sheet'], async a => {
       const r = await cells(await sheetOf(a), a); return `${r.name}، ورقة "${r.tab}" (الأوراق: ${(r.tabs as string[]).join('، ')})، ${r.total} صف\n${(r.rows as [number, string[]][]).map(([n, v]) => `${n} | ${v.map(c => String(c).replace(/[|\n]+/g, ' ')).join(' | ')}`).join('\n')}`.slice(0, 60_000)
     }),
-    tool('إضافة في Google Sheets', 'sheet_add', "Add rows at the end of the user's Google Sheet, only when they ask. All the rows go in one call.", { sheet: SHEET, tab: TAB, rows: ROWS }, ['sheet', 'rows'], async a => { const { id, rows } = await adding(a), r = await put({ id, tab: opt(a, 'tab'), rows }); return `اتضاف ${r.count} صف في "${r.name}"، ورقة "${r.tab}"، من صف ${r.row}: ${r.url}` },
-      async a => { const { id, rows } = await adding(a), now = await cells(id, { tab: a.tab }, 'A1'); return `إضافة ${rows.length} صف في Google Sheets\n"${now.name}"، ورقة "${now.tab}"\n${show(rows)}` }),
+    { settle, resumes: true, ...tool('إضافة في Google Sheets', 'sheet_add', "Add rows at the end of the user's Google Sheet, only when they ask. It writes in the sheet itself, up to 5000 rows in one call, and counts them there. Never make a file for them to import instead.", { sheet: SHEET, tab: TAB, rows: ROWS, ...MANY }, ['sheet'], async a => { const { id, rows } = await adding(a), r = await pour({ id, tab: opt(a, 'tab') }, rows); return `اتضاف ${rows.length} صف في "${r.name}"، ورقة "${r.tab}"، من صف ${r.row} لصف ${r.end}. اتعدّوا في الشيت نفسه، وفيه دلوقتي ${r.total} صف: ${r.url}` },
+      async a => { const { id, rows } = await adding(a), now = await cells(id, { tab: a.tab }, 'A1'); return `إضافة ${rows.length} صف في Google Sheets\n"${now.name}"، ورقة "${now.tab}"\n${show(rows)}` }) },
+    ...(x.p.pdf ? [{ resumes: true, ...tool('PDF من Google Sheets', 'sheet_pdf', "Make one designed PDF straight from the user's Google Sheet, with a full page for each row (each patient, client or student): a summary, an invoice or a printed filled form. Their logo and name go on by themselves. It reads the rows itself, all of them, so do not read the sheet first and do not write its rows in make_document.", { sheet: SHEET, tab: TAB, style: { type: 'string', enum: ['summary', 'invoice', 'form'], description: 'summary for a file of data, invoice for money, form for boxes with a place to sign' }, title: S("title on every page, in the user's language, such as ملخص بيانات المريض"), find: S('only rows that hold these words. Leave it out for all'), columns: { type: 'array', items: { type: 'string' }, description: 'only when they name the columns to show, in order' }, heading: S('column whose value stands big at the top, when it is not the name'), amounts: { type: 'array', items: { type: 'string' }, description: 'for an invoice: the columns to charge and add up, when they say which' }, currency: S('for an invoice, when known'), theme: { type: 'string', enum: ['brand', 'green', 'blue', 'purple', 'orange', 'black'] }, name: S('file name') }, ['sheet', 'title'], sheetPdf) } as Tool] : []),
     tool('تعديل في Google Sheets', 'sheet_edit', "Change cells of the user's Google Sheet, only when they ask. Read the sheet first to find the cells.", { sheet: SHEET, tab: TAB, range: S('the first cell to change, such as B5'), rows: ROWS }, ['sheet', 'range', 'rows'], async a => { const { id, at, rows, now } = await changing(a), r = await put({ id, tab: opt(a, 'tab'), range: at, rows }); return `اتعدل "${r.name}"، ورقة "${r.tab}"، من ${at}: ${r.url}\nاللي كان مكتوب قبلها:\n${show((now.rows as [number, string[]][]).map(z => z[1]))}` },
       async a => { const { at, rows, now } = await changing(a); return `تعديل في Google Sheets\n"${now.name}"، ورقة "${now.tab}"، من ${at}\nقبل:\n${show((now.rows as [number, string[]][]).map(z => z[1]))}\nبعد:\n${show(rows)}` }),
-    tool('جدول جديد في Google Sheets', 'sheet_new', "Make a new Google Sheet in the user's Drive, only when they ask. The first row holds the headings.", { name: S('its name'), rows: ROWS }, ['name', 'rows'], async a => { const r = await put({ name: str(a, 'name', 200), rows: rowsOf(a) }); return `اتعمل الجدول "${r.name}": ${r.url}` }, async a => `جدول جديد في Google Sheets: "${str(a, 'name', 200)}"\n${show(rowsOf(a))}`),
+    { settle, resumes: true, ...tool('جدول جديد في Google Sheets', 'sheet_new', "Make a new Google Sheet in the user's Drive, only when they ask. The first row holds the headings.", { name: S('its name'), rows: ROWS, ...MANY }, ['name'], async a => { const rows = await rowsOf(a), r = await pour({ name: str(a, 'name', 200) }, rows); return `اتعمل الجدول "${r.name}" وفيه ${rows.length} صف: ${r.url}` }, async a => { const rows = await rowsOf(a); return `جدول جديد في Google Sheets: "${str(a, 'name', 200)}" (${rows.length} صف)\n${show(rows)}` }) },
   ]
 }
 /** The last cell of a block that starts at `at`. */

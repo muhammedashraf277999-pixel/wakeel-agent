@@ -29,7 +29,7 @@ export function detectMime(name: string, d: Uint8Array) {
 }
 export async function saveFile(q: Q, id: string, name: string, data: Uint8Array, runId: string | null = null, mediaMax = MAX_FILE) {
   const clean = name.replace(/[\u0000-\u001f/\\:*?"<>|]/g, '_').slice(-120), mime = detectMime(clean, data)
-  const max = mime && isMedia(mime) ? mediaMax : MAX_FILE
+  const max = mime && (isMedia(mime) || (runId && mime === 'application/pdf')) ? mediaMax : MAX_FILE
   if (!data.length || data.length > max) throw new ApiError(400, `الحد الأقصى للملف ${max / 1e6} ميجا`)
   if (!mime) throw new ApiError(400, 'الأنواع المسموحة: ملفات نصية وأكواد، وcsv وjson وhtml وpdf وWord وExcel وPowerPoint وzip، وصور jpg وpng وwebp، وفيديو mp4 وmov وwebm وavi و3gp، وصوت mp3 وm4a وwav وogg')
   const used = (await q.one<{ n: number }>('select coalesce(sum(size), 0) as n from main.file'))!.n
