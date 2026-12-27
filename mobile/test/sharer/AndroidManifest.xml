@@ -1,0 +1,5 @@
+<!-- Only for the emulator: shares a chat and its picture the way a chat app does. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.sharer" android:versionCode="1">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+  <application android:label="sharer" android:hasCode="true"><activity android:name=".Share" android:exported="true" /><provider android:name=".Files" android:authorities="test.sharer.files" android:exported="false" android:grantUriPermissions="true" /></application>
+</manifest>

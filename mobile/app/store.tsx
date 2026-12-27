@@ -68,7 +68,7 @@ function Registry() {
   const [text, setText] = useState(''), term = useDeferredValue(text.trim())
   const q = useQuery({ queryKey: ['registry', term], queryFn: async () => { await new Promise(r => setTimeout(r, 350)); return api<StoreItem[]>('POST', '/store/registry', { q: term }) } })
   return <>
-    <Field ltr label={t('ابحث في السجل الرسمي', 'Search the official registry')} placeholder="calendar, weather, notion" value={text} onChangeText={setText} autoCapitalize="none" />
+    <Field ltr label={t('ابحث في السجل الرسمي', 'Search the official registry')} placeholder="calendar, weather, maps" value={text} onChangeText={setText} autoCapitalize="none" />
     <T size={13} dim>{t('أي حد يقدر ينشر هنا، والأدوات دي بتشتغل على مواقع أصحابها. ثبّت من جهات تعرفها.', 'Anyone can publish here, and these tools run on their owners’ sites. Install from people you know.')}</T>
     {q.isLoading ? <Skeleton /> : q.error ? <Note bad text={q.error.message} /> : q.data?.length ? q.data.map(i => <Card key={i.ref} label={i.title} onPress={() => open({ kind: 'mcp', ...i })}>
       <T w={700} lines={1}>{i.title}</T><T size={13} dim lines={3}>{i.description}</T><Row><T size={12} dim lines={1} style={{ flex: 1 }}>{i.ref}</T>{i.headers.length ? <T size={12} dim>{t('محتاجة مفتاح', 'Needs a key')}</T> : null}</Row>

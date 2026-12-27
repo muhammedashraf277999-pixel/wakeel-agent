@@ -39,6 +39,7 @@ private const val WATCH = 7436
 private const val RECORD = 7435
 private const val HEARD = 10_000_000L
 private const val TAKEN = "wakeel_taken"
+private val SHARES = setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)
 
 class WakeelModule : Module() {
   private val context: Context get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -62,9 +63,9 @@ class WakeelModule : Module() {
     Name("WakeelNative")
     Events("said", "shared")
     // Something shared from another app. It waits here until the person is signed in and the screens ask for it.
-    OnNewIntent { i -> if (i.action == Intent.ACTION_SEND) { gift = i; sendEvent("shared", mapOf()) } }
+    OnNewIntent { i -> if (i.action in SHARES) { gift = i; sendEvent("shared", mapOf()) } }
     AsyncFunction("takeShared") { promise: Promise -> job(promise) {
-      val first = appContext.currentActivity?.intent?.takeIf { it.action == Intent.ACTION_SEND && it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 && !it.hasExtra(TAKEN) }
+      val first = appContext.currentActivity?.intent?.takeIf { it.action in SHARES && it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 && !it.hasExtra(TAKEN) }
       val i = gift ?: first; gift = null; first?.putExtra(TAKEN, true)
       i?.let { Gift.read(context, it) }
     } }

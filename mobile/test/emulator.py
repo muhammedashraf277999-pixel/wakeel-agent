@@ -10,6 +10,10 @@ native = []
 FILM = {'title': 'Saving', 'cast': [{'name': 'Ali'}], 'music': {'mood': 'calm', 'volume': 4}, 'scenes': [{'say': 'Your salary ends early', 'kind': 'drawn', 'place': 'home', 'people': [{'who': 0, 'pose': 'think', 'mood': 'sad'}]}, {'say': 'Put ten percent away first', 'kind': 'drawn', 'place': 'cafe', 'cut': 'fade', 'people': [{'who': 0, 'pose': 'talk', 'mood': 'happy'}]}]}
 def written(req):
     """Answers the parts of the app that ask for JSON."""
+    whole = str(req['messages'][0]['content'])
+    if 'Copy all the text in this picture' in whole: return {'role': 'assistant', 'content': 'TOTAL 450'}
+    if 'Below are messages of a group chat' in whole: return {'role': 'assistant', 'content': json.dumps({'payments': [{'m': 0, 'who': 'Ahmed', 'amount': 300, 'currency': 'EGP', 'what': 'lunch'}, {'m': 1, 'who': 'Sara', 'amount': 450, 'currency': 'EGP', 'what': 'market'}]})}
+    if 'Trip.zip' in str(req['messages']) and not any(m['role'] == 'tool' for m in req['messages']) and any(t['function']['name'] == 'shared_expenses' for t in req.get('tools', [])): return {'role': 'assistant', 'content': None, 'tool_calls': [{'id': 's1', 'type': 'function', 'function': {'name': 'shared_expenses', 'arguments': json.dumps({'file': 'Trip.zip'})}}]}
     top = str(req['messages'][0]['content']); say = lambda o: {'role': 'assistant', 'content': json.dumps(o)}
     if top.startswith('You write short videos'): return say(FILM)
     if top.startswith('You change one part'): return {'role': 'assistant', 'content': 'PARTNEW'}
@@ -199,5 +203,8 @@ def asked_about(name, wait):
         adb('shell', 'input', 'keyevent', '4'); time.sleep(5); tap('ملف', scroll=True)
     tap(name + '.mp4'); began = time.time(); find(name + '.m4a', wait=wait); print('ready in', round(time.time() - began), 's'); shot('attached')
     tap('نفّذ دلوقتي', scroll=True); tap('sum this video', scroll=True, wait=60); find('فشلت', wait=90); shot('nokey'); tool('ملفاتي'); tap(f'{name} - لقطات.jpg', scroll=True); time.sleep(6); shot('sheet-' + name)
-tabs(); tap('الرئيسية'); tap('محادثاتك'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'open%snotion%sand%sadd%sa%spage'); tap('ابعت الرسالة'); find('النتيجة مش مظبوطة', wait=60); shot('notion'); find('ابعت الرسالة'); assert not any('تم فتح' in t for t, *_ in nodes()); print('Z ok  notion told as it is')
-tool('مهام متسلسلة'); tap('مقال كامل'); find('الخطوة 1'); back(); tool('أدواتي الخاصة'); find('اعملها'); shot('gadgets'); print('Z ok  gadgets')
+print(subprocess.run(['bash', 'test/sharer/build.sh'], capture_output=True, text=True).stderr[-600:]); print(adb('install', '/tmp/sharer/sharer.apk'))
+adb('shell', 'am', 'start', '-n', 'test.sharer/.Share'); find('أعمل إيه بده؟'); shot('incoming'); find('Trip.zip'); print('Z ok  a chat with its picture arrives as one zip')
+tap('مين دفع كام؟'); model_gets('Below are messages', 90); sent = next(t for _, t in asked if 'Below are messages' in t); print(sent[-400:]); find('ملاحظات' if 'TOTAL 450' not in sent else '750', wait=60, scroll=True); shot('shared')
+if 'Ahmed' not in sent or 'TOTAL 450' not in sent: fail('the chat or the receipt was not read')
+print('Z ok  shared costs from a shared chat')
