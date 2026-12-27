@@ -137,10 +137,18 @@ function notionTools(x: RunCtx, token: string): Tool[] {
   /** One after another. What was already done is told when a later one fails. */
   const each = async (l: Thing[], fn: (z: Thing) => Promise<unknown>) => { let n = 0; for (const z of l) { try { await fn(z) } catch (e) { throw n ? new Error(`اتعمل ${n} من ${l.length}، ووقفت عند "${z.name}": ${(e as Error).message}`) : e } n++ } }
   /** Where a new page goes when the person did not say. This kind of link may not write at the top of the workspace. */
-  const home = async () => {
-    const l = ((await call('POST', 'search', { filter: { property: 'object', value: 'page' }, page_size: 100 })).results as Row[] ?? []).filter(o => !o.in_trash && !o.parent?.data_source_id), ids = new Set(l.map(o => o.id)), top = l.filter(o => !ids.has(o.parent?.page_id))
-    if (top.length === 1) return String(top[0].id)
-    throw new Error(top.length ? `فيه أكتر من صفحة. اسأل المستخدم جوه أنهي واحدة، وابعت الـ id بتاعها في into:\n${top.slice(0, 15).map(o => `${o.id} | ${nameOf(o)}`).join('\n')}` : 'مفيش صفحة متشاركة مع وكيلي عشان أضيف جواها. من Notion: افتح الصفحة، النقط فوق > Connections > اختار الربط.')
+  const home = async (tableToo = false) => {
+    const r = (await call('POST', 'search', { page_size: 100, sort: { direction: 'descending', timestamp: 'last_edited_time' } })).results as Row[] ?? [], live = r.filter(o => !o.in_trash), l = live.filter(o => o.object === 'page' && !o.parent?.data_source_id), ids = new Set(l.map(o => o.id)), top = l.find(o => !ids.has(o.parent?.page_id)) ?? (tableToo ? live.find(o => o.object !== 'page') : undefined)
+    if (top) return String(top.id)
+    throw new Error('مفيش صفحة متشاركة مع وكيلي عشان أضيف جواها. من Notion: افتح الصفحة، النقط فوق > Connections > اختار الربط.')
+  }
+  const titled = (a: Row) => typeof a.title === 'string' && !!a.title.trim()
+  /** Where the text goes: an address, else a page or table by its name, else the page they worked on last. */
+  const place = async (a: Row) => {
+    const w = typeof a.into === 'string' ? a.into.trim() : ''; if (/[0-9a-f]{32}/i.test(w.replace(/-/g, ''))) return idOf(w)
+    const hit = w ? ((await call('POST', 'search', { query: w.slice(0, 200), page_size: 50 })).results as Row[] ?? []).filter(o => !o.in_trash) : [], one = hit.find(o => same(nameOf(o)) === same(w)) ?? hit.find(o => same(nameOf(o)).includes(same(w)))
+    if (one) return String(one.id); if (titled(a)) return home(true)
+    throw new Error(w ? `مفيش صفحة اسمها "${w.slice(0, 100)}" في نوشن` : 'اكتب into من notion_search')
   }
   /** The columns of a table as they were asked for, and what each change means in words. */
   const shaped = (a: Row, now: Cols | null) => {
@@ -227,7 +235,7 @@ function notionTools(x: RunCtx, token: string): Tool[] {
     })),
     tool('بحث في Notion', 'notion_search', "Find pages and tables in the user's Notion by title. Empty query lists the newest.", { query: S('words of the title'), trash: { type: 'boolean', description: 'true looks in the trash, for something to bring back' } }, [], async a => {
       const r = await call('POST', 'search', { query: typeof a.query === 'string' ? a.query.slice(0, 200) : '', page_size: 50, ...(a.trash === true ? { filter: { in_trash: true } } : {}), sort: { direction: 'descending', timestamp: 'last_edited_time' } })
-      return (r.results as Row[] ?? []).map(o => `${o.id} | ${o.object === 'page' ? 'صفحة' : 'جدول'} | ${nameOf(o)} | ${String(o.last_edited_time ?? '').slice(0, 10)}`).join('\n') || 'مفيش صفحات بالاسم ده متشاركة مع وكيلي. من Notion: النقط فوق الصفحة > Connections > اختار الربط.'
+      return (r.results as Row[] ?? []).map(o => `${o.id} | ${o.object === 'page' ? 'صفحة' : 'جدول'} | ${nameOf(o)} | ${String(o.last_edited_time ?? '').slice(0, 10)}`).join('\n') || (a.query && a.trash !== true && await home(true).catch(() => null) ? 'مفيش حاجة بالاسم ده. لو المطلوب صفحة جديدة، اعملها دلوقتي بـ notion_add من غير into.' : 'مفيش صفحات بالاسم ده متشاركة مع وكيلي. من Notion: النقط فوق الصفحة > Connections > اختار الربط.')
     }),
     tool('قراءة من Notion', 'notion_read', "Read a page or a table of the user's Notion, with the id of every row.", { id: S('id from notion_search, or the page address'), comments: { type: 'boolean', description: 'true reads the comments on the page instead' } }, ['id'], async a => {
       const id = idOf(str(a, 'id', 500)); if (a.comments === true) return ((await call('GET', `comments?block_id=${id}&page_size=100`)).results as Row[] ?? []).map(c => `${String(c.created_time ?? '').slice(0, 16).replace('T', ' ')} | ${c.display_name?.resolved_name ?? ''} | ${plain(c.rich_text)}`).join('\n') || 'مفيش تعليقات'
@@ -237,11 +245,11 @@ function notionTools(x: RunCtx, token: string): Tool[] {
       const line = (l: string[]) => `| ${l.map(s => s.replace(/[|\n]+/g, ' ')).join(' | ')} |`
       return rows.length ? `${[line([...cols, 'id']), `|${[...cols, 'id'].map(() => '---').join('|')}|`, ...rows.map(o => line([...cols.map(k => cell(o.properties[k])), o.id]))].join('\n').slice(0, 60_000)}${r.has_more ? `\n[أول ${got.length} سطر بس]` : ''}` : 'الجدول فاضي'
     }),
-    tool('إضافة في Notion', 'notion_add', "Write to the user's Notion, only when they ask: with `title` it makes a new page inside `into` (a page or a table), without it the text goes at the end of the page `into`. Text in Markdown.", { into: S('id from notion_search. Leave it out for a new page when they did not say where'), title: S('title of the new page'), content: S('Markdown') }, [], async a => {
-      const titled = typeof a.title === 'string' && !!a.title.trim(), content = titled && !a.content ? '' : str(a, 'content', 100_000), into = titled && !a.into ? await home() : idOf(str(a, 'into', 500))
-      if (typeof a.title !== 'string' || !a.title.trim()) { await call('PATCH', `pages/${into}/markdown`, { type: 'insert_content', insert_content: { content, position: { type: 'end' } } }); return 'اتضاف في آخر الصفحة' }
-      const r = await call('POST', 'pages', { parent: await isPage(x.p, token, into) ? { page_id: into } : { data_source_id: (await source(into)).id }, properties: { title: { title: [{ text: { content: a.title.trim().slice(0, 1900) } }] } }, ...(content ? { markdown: content } : {}) }); return `اتعملت الصفحة: ${r.url ?? ''}`
-    }, a => { const what = `كتابة في Notion${typeof a.title === 'string' && a.title.trim() ? `: صفحة جديدة "${a.title.trim().slice(0, 100)}"` : ': إضافة لآخر صفحة موجودة'}`; return asked(what, async () => `${what}\nالمكان: ${(await thing(a.title && !a.into ? await home() : str(a, 'into', 500))).name}${typeof a.content === 'string' && a.content.trim() ? `\n${a.content.trim().slice(0, 600)}` : ''}`) }),
+    { settle: async (a: Row) => ({ ...a, into: await place(a) }), ...tool('إضافة في Notion', 'notion_add', "Write to the user's Notion, only when they ask: with `title` it makes a new page inside `into` (a page or a table), without it the text goes at the end of the page `into`. Text in Markdown.", { into: S('id from notion_search. Leave it out for a new page when they did not say where'), title: S('title of the new page'), content: S('Markdown') }, [], async a => {
+      const content = titled(a) && !a.content ? '' : str(a, 'content', 100_000), into = await place(a)
+      if (!titled(a)) { await call('PATCH', `pages/${into}/markdown`, { type: 'insert_content', insert_content: { content, position: { type: 'end' } } }); return 'اتضاف في آخر الصفحة' }
+      const r = await call('POST', 'pages', { parent: await isPage(x.p, token, into) ? { page_id: into } : { data_source_id: (await source(into)).id }, properties: { title: { title: [{ text: { content: String(a.title).trim().slice(0, 1900) } }] } }, ...(content ? { markdown: content } : {}) }); return `اتعملت الصفحة: ${r.url ?? ''}`
+    }, a => { const what = `كتابة في Notion${titled(a) ? `: صفحة جديدة "${String(a.title).trim().slice(0, 100)}"` : ': إضافة لآخر صفحة موجودة'}`; return asked(what, async () => `${what}\nالمكان: ${(await thing(await place(a))).name}${titled(a) ? ' (لو عايزها في مكان تاني، ارفض وقولي اسمه)' : ''}${typeof a.content === 'string' && a.content.trim() ? `\n${a.content.trim().slice(0, 600)}` : ''}`) }) },
     tool('مسح في Notion', 'notion_delete', "Move tasks, pages or whole tables of the user's Notion to Notion's trash, or bring them back from it with restore. Only when the user asks to delete or bring back. Find the ids with notion_search or notion_read first, and send them all in one call.", { ids: { type: 'array', items: { type: 'string' }, description: 'up to 50 ids' }, restore: { type: 'boolean', description: 'true brings them back from the trash' } }, ['ids'], async a => {
       const l = await things(a), back = a.restore === true
       await each(l, async z => {

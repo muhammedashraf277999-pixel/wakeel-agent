@@ -35,6 +35,7 @@ export type Source = z.output<typeof source>
 /** What would be installed. The person approves this exact content: the hash is checked again on install. */
 export async function inspect(p: Platform, s: Source) {
   if (s.source === 'mcp') {
+    if (/notion|نوشن/i.test(`${s.title} ${s.ref} ${s.url}`)) throw new ApiError(400, 'نوشن موجود جوه وكيلي من غير إضافات. اربطه من الأقسام > "Notion وGoogle Drive"')
     const tools = await (await mcp(p, httpsOnly(s.url), s.headers)).tools()
     if (!tools.length) throw new ApiError(502, 'الأداة فاضية')
     const m = { title: s.title, description: '', tools }

@@ -86,7 +86,7 @@ export type RunCtx = {
   cite?: (c: Cite) => void
 }
 type Args = Record<string, unknown>
-export type Tool = { def: ToolDef; title: string; ask?: boolean | ((a: Args, x: RunCtx) => Promise<string | false>); web?: boolean; /** May be run again from the start after a lost connection or a spent quota: it keeps its finished parts. */ resumes?: boolean; run: (a: Args, x: RunCtx) => Promise<string> }
+export type Tool = { def: ToolDef; title: string; ask?: boolean | ((a: Args, x: RunCtx) => Promise<string | false>); /** Fixes what was left open before the person is asked, so what they agree to is what is done. */ settle?: (a: Args) => Promise<Args>; web?: boolean; /** May be run again from the start after a lost connection or a spent quota: it keeps its finished parts. */ resumes?: boolean; run: (a: Args, x: RunCtx) => Promise<string> }
 export type Installed = { id: string; source: string; title: string; manifest: string; endpoint: string | null; headers: string | null; mode: string }
 
 const str = (a: Args, k: string, max = 20_000) => { const v = a[k]; if (typeof v !== 'string' || !v.trim()) throw new Error(`المعامل ${k} مطلوب`); return v.slice(0, max) }
@@ -316,7 +316,7 @@ const changeTool = (x: RunCtx): Tool => {
 export const helperTools = (installed: Installed[], x: RunCtx) => new Map([...toolset(installed.filter(i => i.source === 'skill'), { ...x, canSchedule: false, apps: [], team: undefined, chatId: null, follow: undefined })].filter(([name, z]) => !z.ask && !['add_event', 'finish_event', 'add_expense', 'remember', 'forget', 'plan_day', 'clients', 'post_calendar', 'undo_email'].includes(name)))
 export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
   const all = [...builtin, ...(x.canSchedule ? [scheduleTool, researchTool, ...(x.flow ? [flowTool] : [])] : []), ...(x.p.phone && x.apps.length ? appTools(x.p.phone, x) : [])]
-  for (const i of installed.filter(i => i.source === 'mcp')) for (const t of JSON.parse(i.manifest).tools as McpTool[]) all.push({
+  for (const i of installed.filter(i => i.source === 'mcp')) for (const t of (JSON.parse(i.manifest).tools as McpTool[]).filter(t => !/notion/i.test(`${i.title} ${t.name}`))) all.push({ // the app's own Notion does it, and two of them confuse the model
     title: `${i.title}: ${t.name}`, ask: i.mode !== 'auto',
     def: { type: 'function', function: { name: `x${i.id.slice(-6)}_${t.name.replace(/[^\w-]/g, '_')}`.slice(0, 64), description: `${i.title}: ${t.description}`, parameters: t.inputSchema } },
     run: async a => {
