@@ -244,8 +244,20 @@ async function voice(x: Studio, id: string, f: Film, s: Scene): Promise<Uint8Arr
 /** Raised when scenes are chosen differently, so that a film made again gets better ones. */
 const PICK = 2
 type Media = { data: Uint8Array; mime: string; hash: string; credit?: string }
+async function photograph(x: Studio, id: string, f: Film, s: Scene, want: string, hash: string, used: Set<string>): Promise<Media | null> {
+  for (const z of await choose(x, f, s, want, (await photos(x.p, x.stock, want, f.shape)).filter(v => !used.has(v.page)))) {
+    const got = await x.p.fetch(z.url, { timeout: 60_000, max: 12_000_000 }).catch(() => null); if (got?.status !== 200 || got.body[0] !== 0xff || got.body[1] !== 0xd8) continue
+    used.add(z.page); const credit = `${z.by} على ${siteOf(z.url)}: ${z.page}`, mime = 'image/jpeg'; await keep(x.db, id, s.id, 'media', hash, { mime, credit, page: z.page }, got.body); return { data: got.body, mime, credit, hash }
+  }
+  return null
+}
 async function media(x: Studio, id: string, f: Film, s: Scene, seconds: number, used: Set<string>): Promise<Media | null> {
-  if (s.kind === 'drawn' || s.kind === 'graphic') return null
+  if (s.kind === 'drawn') return null
+  if (s.kind === 'graphic') { // Behind moving words goes a real photograph of the subject. None found leaves the plain colours.
+    if (!s.want) return null
+    const hash = mark(['back', s.want, f.shape, PICK]), had = await part(x.db, id, s.id, 'media'); if (had?.hash === hash) { const m = JSON.parse(had.meta) as { mime: string; credit?: string; page: string }; used.add(m.page); return { data: had.data, mime: m.mime, credit: m.credit, hash } }
+    try { return await photograph(x, id, f, s, s.want, hash, used) } catch (e) { if (e instanceof LockedError) throw e; return null }
+  }
   if (s.kind === 'mine') { const r = s.file ? await x.db.one<{ data: Uint8Array; mime: string }>("select data, mime from file where id = ? and (mime like 'video/%' or mime like 'image/%')", s.file) : null; if (!r) throw new ApiError(400, 'ناقصه الصورة أو الفيديو بتاعك'); if (r.data.length > 30_000_000) throw new ApiError(413, 'الفيديو بتاعك أكبر من 30 ميجا. قصّره أو صوّره بجودة أقل'); return { ...r, hash: s.file! } }
   const want = s.want || s.title || f.title, hash = mark([s.kind, s.clip?.url ?? want, f.shape, f.size, ...(s.clip ? [] : [PICK])]), had = await part(x.db, id, s.id, 'media')
   if (had?.hash === hash) { const m = JSON.parse(had.meta) as { mime: string; credit?: string; page?: string }; if (m.page) used.add(m.page); return { data: had.data, mime: m.mime, credit: m.credit, hash } }
@@ -256,10 +268,7 @@ async function media(x: Studio, id: string, f: Film, s: Scene, seconds: number, 
       const mime = `image/${m.ext === 'jpg' ? 'jpeg' : m.ext}`
       await keep(x.db, id, s.id, 'media', hash, { mime }, m.data); return { data: m.data, mime, hash }
     } catch (e) { if (e instanceof LockedError || e instanceof NetworkError) throw e } // painting is out of its free share: a real photograph takes its place
-    for (const z of await choose(x, f, s, want, (await photos(x.p, x.stock, want, f.shape)).filter(v => !used.has(v.page)))) {
-      const got = await x.p.fetch(z.url, { timeout: 60_000, max: 12_000_000 }).catch(() => null); if (got?.status !== 200 || got.body[0] !== 0xff || got.body[1] !== 0xd8) continue
-      used.add(z.page); const credit = `${z.by} على ${siteOf(z.url)}: ${z.page}`, mime = 'image/jpeg'; await keep(x.db, id, s.id, 'media', hash, { mime, credit, page: z.page }, got.body); return { data: got.body, mime, credit, hash }
-    }
+    const real = await photograph(x, id, f, s, want, hash, used); if (real) return real
     throw new ApiError(404, `ملقتش صورة لـ "${want}". غيّر وصف المشهد، أو فعّل إنشاء الصور من الإعدادات`)
   }
   let tries: { url: string; page: string; by: string }[] = s.clip ? [s.clip, s.clip] : []
@@ -280,7 +289,7 @@ async function media(x: Studio, id: string, f: Film, s: Scene, seconds: number, 
   if (!r) throw down instanceof NetworkError ? down : new NetworkError('اللقطة ما نزلتش')
   used.add(c.page); const credit = `${c.by} على ${site}: ${c.page}`, mime = r.body[0] === 0x1a && r.body[1] === 0x45 ? 'video/webm' : 'video/mp4'; await keep(x.db, id, s.id, 'media', hash, { mime, credit, page: c.page }, r.body); return { data: r.body, mime, credit, hash }
 }
-const LEAD = 8, /** Raised when the stage draws differently, so that scenes kept from before are made again. */ VERSION = 2
+const LEAD = 8, /** Raised when the stage draws differently, so that scenes kept from before are made again. */ VERSION = 3
 /** A scene lasts as long as its words. */
 const spoken = (s: Scene, pcm: Uint8Array | null) => (pcm ? Math.ceil(pcm.length / 2 / 24000 * FPS) : Math.round(Math.max(s.long ? 0.5 : 2.6, s.say.split(/\s+/).filter(Boolean).length * 0.42) * FPS))
 const framesOf = (s: Scene, pcm: Uint8Array | null) => Math.max(LEAD + spoken(s, pcm) + 12, Math.round(s.long * FPS))
@@ -289,7 +298,7 @@ export const rate = (f: Film, seconds: number, max: number) => { const most = Ma
 /** Where a long scene is cut to another framing: as a new phrase starts, and never so often that it cannot be followed. */
 export const partsOf = (words: [string, number, number][], frames: number) => { const o = [0], ends = words.flatMap((w, i) => (i && /[.!?؟،:]$/.test(words[i - 1][0]) ? [w[1]] : [])), all = words.slice(1).map(w => w[1]); for (;;) { const a = o.at(-1)!, ok = (n: number) => n - a >= 54 && frames - n >= 42; if (frames - a < 126) return o; const n = ends.find(e => ok(e) && e - a <= 105) ?? all.find(e => ok(e) && e - a >= 72); if (!n) return o; o.push(n) } }
 /** What a scene becomes when no clip or picture could be had, so the film is still finished. */
-const standIn = (s: Scene): Scene => ({ ...s, kind: 'drawn', people: s.people.length ? s.people : [{ who: 0, pose: 'talk', mood: 'calm', speaks: true }] })
+const standIn = (s: Scene): Scene => ({ ...s, kind: 'graphic', form: 'words', lines: [], title: '', want: '' })
 export function shotOf(f: Film, s: Scene, pcm: Uint8Array | null, m: Media | null, bitrate: number, preview = false, side: number = f.size): Shot {
   const [W, H] = sizeOf({ shape: f.shape, size: preview ? 720 : side }), k = preview ? 0.5 : 1, words = s.say.split(/\s+/).filter(Boolean), said = spoken(s, pcm), frames = framesOf(s, pcm)
   const t = pcm ? timing(pcm, words, LEAD, frames) : { mouth: '0'.repeat(frames), words: words.map((w, i): [string, number, number] => [w, LEAD + Math.floor(i / words.length * said), LEAD + Math.floor((i + 1) / words.length * said)]) }
@@ -339,7 +348,7 @@ export async function makeFilm(x: Studio, id: string, f: Film, alive: () => bool
       if (theirs(s)) throw named(i, e)
       if ((s.kind !== 'real' && s.kind !== 'photo') || !(e instanceof ApiError) || e.status !== 404) throw e
       const photo: Scene = { ...s, kind: 'photo' }, m = s.kind === 'real' ? await media(x, id, f, photo, long, used).catch(() => null) : null
-      notes.push(`المشهد ${i + 1}: ملقتش ${s.kind === 'photo' ? 'صورة' : 'لقطة حقيقية'} مناسبة، فعملته ${m ? 'صورة بكاميرا متحركة' : 'مرسوم'}`); return m ? { s: photo, m } : { s: standIn(s), m: null }
+      notes.push(`المشهد ${i + 1}: ملقتش ${s.kind === 'photo' ? 'صورة' : 'لقطة حقيقية'} مناسبة، فعملته ${m ? 'صورة بكاميرا متحركة' : 'كلام متحرك'}`); return m ? { s: photo, m } : { s: standIn(s), m: null }
     }
   }
   // The clips of the next scenes come down while this one is being drawn.
@@ -369,7 +378,7 @@ export async function makeFilm(x: Studio, id: string, f: Film, alive: () => bool
         // This clip is too much for the device: another one, then a drawn scene, so the film is still finished.
         if (s.kind !== 'real' || theirs(s)) throw theirs(s) ? named(i, e) : e
         await x.db.run("delete from film_part where film_id = ? and scene = ? and kind = 'media'", id, s.id); 
-        if (swaps++) { s = standIn(s); m = null; notes.push(`المشهد ${i + 1}: الجهاز معرفش يشغّل اللقطة الحقيقية، فعملته مرسوم`) } else ({ s, m } = await fetchOf(i))
+        if (swaps++) { s = standIn(s); m = null; notes.push(`المشهد ${i + 1}: الجهاز معرفش يشغّل اللقطة الحقيقية، فعملته كلام متحرك`) } else ({ s, m } = await fetchOf(i))
         reels.length = 0; d = shotOf(f, s, sounds[i], m, bitrate, false, side); hash = markOf(d); at = tries = 0; continue
       }
       const r = JSON.parse(had!.meta) as { size: number[]; key: number[]; desc: string; last: string; enc?: string }; enc ??= r.enc; reels.push({ size: r.size, key: r.key, desc: un64(r.desc), data: had!.data }); last = r.last; at += r.size.length
@@ -399,7 +408,7 @@ Rules:
 - "say" is the narration in natural spoken Cairo Arabic, as a person talks to a friend: short sentences, no formal Arabic, no clichés, numbers written as words. English terms that Egyptians really use stay in English letters. The first scene opens with a line that makes people stay; the last one ends clearly.
 - One idea in each scene, 5 to 14 words of "say", so the picture changes every 3 to 6 seconds. About 2.3 words are said in a second, so match the length that was asked for.
 - "kind": drawn = animated characters; real = a stock clip of real people or places; photo = a realistic picture with a moving camera; graphic = words and numbers that move, as in a professional explainer. Use the kinds you are told; graphic is always allowed.
-- "want" is in English and concrete, what the camera sees: people, action, place, light ("man checking phone at a cafe table in the morning"). Its first three words name the main subject and what it does, since they are searched alone when nothing matches the rest. It shows the very thing that this scene's "say" speaks of, in the world of the film's topic: never a metaphor, never a general picture of nature or happy people that would suit any film. It suits an Egyptian family: modest clothes, no alcohol, parties, swimwear or intimacy, and places and people that could be in Egypt unless the story is elsewhere. If the words cannot be filmed, such as an idea or a feeling, use graphic or drawn instead. Common things that a stock library surely has. Never names of real people or brands. Keep it "" for drawn scenes.
+- "want" is in English and concrete, what the camera sees: people, action, place, light ("man checking phone at a cafe table in the morning"). Its first three words name the main subject and what it does, since they are searched alone when nothing matches the rest. It shows the very thing that this scene's "say" speaks of, in the world of the film's topic: never a metaphor, never a general picture of nature or happy people that would suit any film. It suits an Egyptian family: modest clothes, no alcohol, parties, swimwear or intimacy, and places and people that could be in Egypt unless the story is elsewhere. If the words cannot be filmed, such as an idea or a feeling, use graphic instead. Common things that a stock library surely has. Never names of real people or brands. For graphic scenes it names a simple real picture of the same subject to stand blurred behind the words ("coffee beans roasting close up"). Keep it "" for drawn scenes only.
 - Drawn: the same cast through the film, the place and pose fit the words, one person speaks. Vary angle and move between scenes, keep light and color consistent.
 - Graphic: "form" and "lines" say what is seen. words = one strong line. number = ["10%|what it is"], one number. list = title and 2 to 5 lines "step|short detail". versus = title and exactly 2 lines "wrong way|result", "right way|result". bars = title and 2 to 5 lines "name|number". quote = ["the sentence|who said it"]. end = ["last strong line|what to do now"]. Put *stars* around the one or two words that matter. Each line under 7 words, and the same words as in "say", so it appears as it is said. Use a graphic for every number, list or comparison, and for the first or last scene, but never more than two in a row.
 - "font": cairo = modern and clear, changa = tech and news, lalezar = fun and food, messiri = elegant and calm. One for the film.
@@ -440,9 +449,10 @@ async function writeLong(...[ask, w, notes, sources, uid, size, brand, accent]: 
   const parts = await Promise.all(Array.from({ length: count }, (_, k) => twice([{ role: 'system', content: WRITER }, { role: 'user', content: `${told}The plan of the whole film:\n${JSON.stringify(plan)}\n\nWrite only part ${k + 1} of ${count}: {"scenes": [...]}, about ${each} seconds, ${lines ? 'the words below exactly as they are, only divided into scenes' : `about ${Math.round(each * 2.3)} words of "say" in all`}, in ${Math.round(each / 6)} scenes of 10 to 18 words. Use the cast of the plan by its index. ${k ? 'It goes on in the middle of the film: no greeting and no new introduction.' : 'It opens the film.'} ${k < count - 1 ? 'It does not end the film: no summary and no goodbye.' : 'It ends the film.'}\nScene kinds to use: ${kindsOf(w)}.${lines ? `\n<script>\n${lines[k]}\n</script>` : ''}` }], o => Array.isArray(o.scenes) && o.scenes.length > 0)))
   return finish({ ...plan, scenes: parts.flatMap(o => o.scenes as unknown[]) }, w, sources, uid, 720, accent)
 }
-const kindsOf = (w: z.output<typeof wish>) => (w.kinds === 'mix' ? 'real for people and places, graphic for numbers, steps and strong lines, and drawn only for a small story between characters' : w.kinds === 'own' ? 'real. The person will put their own pictures and videos on the scenes, so "want" says what each one should show' : w.kinds === 'graphic' ? 'graphic only, every scene, with a different form from its neighbours' : w.kinds)
+const kindsOf = (w: z.output<typeof wish>) => (w.kinds === 'mix' ? 'real for people, places and actions, in at least half of the scenes, and graphic for numbers, steps and strong lines. Never drawn' : w.kinds === 'own' ? 'real. The person will put their own pictures and videos on the scenes, so "want" says what each one should show' : w.kinds === 'graphic' ? 'graphic only, every scene, with a different form from its neighbours' : w.kinds)
 function finish(o: object, w: z.output<typeof wish>, sources: string[], uid: () => string, size: Film['size'] = 720, accent?: string): Film {
   const f = filmFrom(JSON.stringify(o), { shape: w.shape, size, subs: LOOKS[w.style] ?? 'words', ...(accent ? { accent } : {}), voice: { by: 'egypt', man: w.man, name: '', feel: 'auto', volume: 10 }, sources: sources.slice(0, 12) }, uid)
+  if (w.kinds === 'mix') f.scenes = f.scenes.map(s => (s.kind === 'drawn' ? { ...s, kind: s.want ? 'real' as const : 'graphic' as const } : s)) // cartoons only when they are asked for
   return w.kinds === 'own' ? { ...f, only: true, scenes: f.scenes.map(s => (s.kind === 'graphic' ? s : { ...s, kind: 'mine' as const })) } : f
 }
 export const QUICK_NAME = 'معاينة - ', /** The task that makes a preview is known by this. */ QUICK_ASK = 'معاينة سريعة من الاستوديو'

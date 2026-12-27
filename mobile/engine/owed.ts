@@ -76,6 +76,18 @@ export const sheetPage = (s: string, past: string[] = []) => s.length < 3000 && 
 /** "I looked in the sheet and only found the old ones." */
 export const sheetShort = (s: string) => notThere(s) || (s.length < 300 && SHEET.test(s) && /لقيت|ناقص|لسه|only|still|missing/iu.test(s))
 export const UNWRITTEN = 'مراجعة قبل التسليم (مش كلام صاحبك): مفيش صف واحد اتكتب في Google Sheets في الطلب ده'
+const FILM = /فيديو|ريلز?(?!\p{L})|مونتاج|[أا]نيميشن|\b(?:video|reels?|animation)\b/iu, MAKES = /(?<!\p{L})[وف]?(?:[إا]عمل|تعمل|يعمل|صمم|تصمم|[اأ]نتج|تنتج|[اأ]نش[ئأاى]|جهز|طلع)\p{L}*|(?<!\p{L})(?:عايز|عاوز|محتاج)\p{L}*(?=\s+(?:منك\s+)?(?:ال)?(?:فيديو|ريل))|\b(?:make|create|produce)\b/iu
+/** A finished video is asked for, not words about one. The length and the shape are read from what they said. */
+export function filmWay(s: string): { about: string; seconds?: number; shape?: 'tall' | 'wide' | 'square' } | null {
+  const verb = s.match(MAKES), at = verb ? s.slice(verb.index!).search(FILM) : -1
+  if (s.length > 4000 || at < 0 || at > 60 || /https?:/i.test(s)) return null
+  // "Write me a script for a video" and "summarize the video" are other jobs.
+  if (/سكريبت|سيناريو|[أا]فكار|فكر[ةه]|عنوان|وصف|بوست|كابشن|تلخيص|ملخص|ترجم|script|ideas?|title|caption|summary/iu.test(s.slice(verb!.index!, verb!.index! + at)) || /[إا]زاي|(?<!\p{L})(?:هل|ليه)(?!\p{L})|\bhow\b/iu.test(s) || /(?<!\p{L})(?:من|في|على)\s+(?:ال)?فيديو/u.test(s)) return null
+  const n = s.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))), m = n.match(/(\d{1,3})\s*(ثاني|ثواني|sec|دقيق|دقايق|دقائق|min)/i), many = m ? +m[1] * (/^(?:دق|min)/i.test(m[2]) ? 60 : 1) : /نص دقيق/.test(n) ? 30 : /دقيقتين/.test(n) ? 120 : /دقيق[ةه]/.test(n) ? 60 : 0
+  return { about: s, ...(many ? { seconds: Math.min(300, Math.max(10, many)) } : {}), ...(/يوتيوب(?! شورت)|عريض|بالعرض|youtube(?! short)|wide/i.test(s) ? { shape: 'wide' as const } : /مربع|square/i.test(s) ? { shape: 'square' as const } : {}) }
+}
+/** "Where is the video itself?" */
+export const noFilm = (s: string) => notThere(s) || (s.length < 200 && FILM.test(s) && /فين|نفسه|مش كلام|مشاهد|where/iu.test(s))
 /** "Nothing was made": a complaint about the request before it, which is then done and not talked about. */
 export const notThere = (s: string) => s.length < 160 && /لم (?:يتم|تتم|يت|تت)|(?<!\p{L})م(?:ا ?)?(?:تم|ات?عمل|ات?ضاف|حصل|لقيت|ظهر)|مفيش|مش (?:موجود|لاقي|ظاهر)|\b(?:did ?n.?t|was ?n.?t|not (?:created|there|done|made)|nothing)\b/iu.test(s)
 /** A page made of words that were only said in the chat. */
