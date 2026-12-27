@@ -117,7 +117,7 @@ const sources = (h: Story) => [h, ...(h.also ?? [])].map(s => `${s.from}${trustT
 export const headlines = (l: Story[], max = 0) => l.map((h, i) => `${i + 1}. ${h.title}\n${localText(new Date(h.at))}\n${sources(h)}\nالتأكيد: ${trust(h)}\n${h.body && max ? `نص الخبر:\n${h.body.slice(0, max)}` : `ملخص المصدر بس (المقال ما اتفتحش): ${h.note || 'مفيش'}`}`).join('\n\n')
 export const editor = (d: Pick<Digest, 'topic'>, before: string[], now: string, notes: string[] = []) => `أنت محرر نشرة أخبار يومية لصاحبك عن: ${d.topic}. الوقت الآن: ${now}.
 اكتب بلغة صاحبك (العربية لو الموضوع مكتوب بالعربي) ملخص وافي لكل خبر من الأخبار اللي هتوصلك، كلها من غير ما تسيب خبر عن الموضوع.
-كل خبر بالشكل ده: "### العنوان"، وبعده فقرة أو اتنين فيهم كل البيانات الموجودة: مين، إيه اللي حصل، إمتى، فين، ليه، والأرقام والأسماء والتصريحات المهمة، وإيه المتوقع بعد كده لو مذكور. وبعدهم سطر "**المصدر:**" فيه اسم كل مصدر والتاريخ والرابط كما هو، وبعده بين قوسين سطر "التأكيد" بتاع الخبر زي ما هو.
+كل خبر بالشكل ده: "### العنوان"، وبعده فقرة أو اتنين قصيرين فيهم كل البيانات الموجودة: مين، إيه اللي حصل، إمتى، فين، ليه، والأرقام والأسماء والتصريحات المهمة (أهم رقم أو اسم بين ** **)، وإيه المتوقع بعد كده لو مذكور. وبعدهم سطر "> **ليه يهمك:** " فيه جملة واحدة عن أثر الخبر من البيانات اللي قدامك بس، ولو مش واضح سيب السطر ده. وبعده سطر "🔗 **المصدر:** [اسم المصدر](الرابط كما هو) · التاريخ" ولو أكتر من مصدر حطهم جنب بعض، وبعده بين قوسين سطر "التأكيد" بتاع الخبر زي ما هو.
 لو اللي قدامك تغيير في صفحة (العنوان فيه "الجديد في الصفحة" أو "الموجود دلوقتي") اكتب الجديد المفيد بس اللي عن الموضوع: عناوين وأسعار وأرقام ومواعيد، وسيب كلام القوايم والأزرار. ولو مفيهوش حاجة عن الموضوع اكتب سطر واحد إن مفيش جديد مهم فيها.
 لو الخبر مكتوب جنبه "ملخص المصدر بس" اكتب اللي موجود بس في سطر أو اتنين، وزوّد "(التفاصيل مش متاحة: ده من عنوان وملخص المصدر بس)".
 ممنوع أي معلومة أو رقم أو تاريخ أو رابط مش موجود في اللي قدامك، ولو بيان ناقص ما تكملوش من عندك. لو خبرين عن نفس الحدث ادمجهم في خبر واحد بمصادره. لو خبر مالوش علاقة بالموضوع سيبه.
@@ -130,4 +130,23 @@ export const titlesOf = (s: string) => [...s.matchAll(/^### (.+)$/gm)].map(m => 
 /** What the papers themselves published, for when no model can write it up. */
 export const bare = (l: Story[]) => l.map(h => `### ${h.title}\n${h.note || ''}\n(التفاصيل مش متاحة: ده من عنوان وملخص المصدر بس)\n**المصدر:** ${localText(new Date(h.at))} (${trust(h)})\n${sources(h)}`).join('\n\n')
 /** A link stays only when it came from a source. */
-export const trueLinks = (s: string, seen: string[]) => s.replace(/https?:\/\/[^\s<>"'()\[\]،]+/g, u => { const end = u.match(/[.,:;!؟*_]+$/)?.[0] ?? '', url = end ? u.slice(0, -end.length) : u; return wasSeen(url, seen) ? u : '' })
+export const trueLinks = (s: string, seen: string[]) => s.replace(/https?:\/\/[^\s<>"'()\[\]،]+/g, u => { const end = u.match(/[.,:;!؟*_]+$/)?.[0] ?? '', url = end ? u.slice(0, -end.length) : u; return wasSeen(url, seen) ? u : '' }).replace(/\[([^\]\n]*)\]\(\s*\)/g, '$1')
+const count = (n: number, one: string, two: string, few: string, many: string) => (n === 1 ? one : n === 2 ? two : `${n} ${n > 10 ? many : few}`)
+/** The top of a bulletin: its date, its size and its headlines in a table. Built here, so it always matches what is under it. */
+export function frontPage(md: string, now: Date): string {
+  const list: { part: string; title: string }[] = []; let part = '', code = false
+  for (const s of md.split('\n')) {
+    if (/^\s*(```|~~~)/.test(s)) code = !code
+    const h = code ? null : s.match(/^(#{1,6})\s+(.+?)\s*#*$/); if (!h) continue
+    const name = h[2].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|`/g, '').replace(/\|/g, '/').trim()
+    if (h[1].length < 3) part = name; else if (h[1].length === 3 && !/^(الخلاصة|summary)/i.test(name)) list.push({ part, title: name.length > 90 ? `${name.slice(0, name.lastIndexOf(' ', 88) > 40 ? name.lastIndexOf(' ', 88) : 88)}…` : name })
+  }
+  if (list.length < 3) return md
+  const ar = /[\u0600-\u06ff]/.test(md), parts = [...new Set(list.map(s => s.part))], mins = Math.max(1, Math.round(md.replace(/https?:\/\/\S+/g, '').split(/\s+/).length / 180))
+  // Every part has its first story in the table before any part has its second.
+  const top = parts.length > 1 ? parts.map(p => list.filter(s => s.part === p)).flatMap(l => l.map((s, i) => ({ s, i }))).sort((a, b) => a.i - b.i).slice(0, 10).map(z => z.s).sort((a, b) => list.indexOf(a) - list.indexOf(b)) : list.slice(0, 10)
+  const date = now.toLocaleDateString(ar ? 'ar-EG-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const size = ar ? `${count(list.length, 'خبر', 'خبرين', 'أخبار', 'خبر')} · قراءة ${count(mins, 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة')}` : `${list.length} stories · ${mins} min read`
+  const table = md.slice(0, md.search(/^###\s/m)).includes('|--') ? '' : `\n\n| ${parts.length > 1 ? (ar ? 'القسم' : 'Section') : '#'} | ${ar ? 'أهم العناوين' : 'Top stories'} |\n|---|---|\n${top.map((s, i) => `| ${parts.length > 1 ? s.part || '-' : i + 1} | ${s.title} |`).join('\n')}`
+  return `🗞️ **${date}** · ${size}${table}\n\n${md.trim()}`
+}

@@ -1,7 +1,7 @@
 /** What the app writes (Markdown) in the forms that Telegram shows. Every word is escaped here, so text from a page can not become a button, a picture or a tag. */
 const MAX = 3500, AR = /[\u0600-\u06ff]/, RLM = '\u200f'
-const RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/, LINE = /^\s*([-*_])(\s*\1){2,}\s*$/, HEAD = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/, ITEM = /^(\s*)(?:([-*+•])|(\d{1,3})[.)])\s+(.*)$/
-type Block = { kind: 'text' | 'head' | 'quote'; text: string } | { kind: 'item'; text: string; deep: number; n?: string } | { kind: 'code'; text: string } | { kind: 'table'; rows: string[][] } | { kind: 'gap' }
+const RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/, LINE = /^\s*([-*_])(\s*\1){2,}\s*$/, HEAD = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/, ITEM = /^(\s*)(?:([-*+•])|(\d{1,3})[.)])\s+(.*)$/
+type Block = { kind: 'text' | 'quote'; text: string } | { kind: 'head'; text: string; level: number } | { kind: 'item'; text: string; deep: number; n?: string } | { kind: 'code'; text: string } | { kind: 'table'; rows: string[][] } | { kind: 'gap' }
 const isTable = (l: string[], i: number) => l[i].includes('|') && !!l[i + 1]?.includes('|') && RULE.test(l[i + 1])
 const cells = (s: string) => s.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').replace(/<br\s*\/?>/gi, ' ').trim())
 
@@ -17,7 +17,7 @@ function blocks(md: string): Block[] {
     }
     const head = s.match(HEAD), item = LINE.test(s) ? null : s.match(ITEM)
     if (!s.trim() || LINE.test(s)) out.push({ kind: 'gap' })
-    else if (head) out.push({ kind: 'head', text: head[1] })
+    else if (head) out.push({ kind: 'head', text: head[2], level: head[1].length })
     else if (item) out.push({ kind: 'item', text: item[4], deep: Math.min(3, Math.floor(item[1].replace(/\t/g, '  ').length / 2)), n: item[3] })
     else if (/^\s*>/.test(s)) out.push({ kind: 'quote', text: s.replace(/^\s*>\s?/, '') })
     else out.push({ kind: 'text', text: s.trimEnd() })
@@ -40,18 +40,21 @@ function inline(s: string): string {
 }
 const strip = (h: string) => h.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
 const flat = (s: string) => strip(inline(s))
+/** A heading that has smaller ones under it opens a part, and looks like it. */
+const opens = (l: Block[], i: number) => { const b = l[i], next = l.slice(i + 1).find(z => z.kind === 'head'); return b.kind === 'head' && b.level < 3 && next?.kind === 'head' && next.level > b.level }
 
 /** For any Telegram, old or new: bold headings, real bullets, and a table told row by row. */
 export function classic(md: string): string {
   const out: string[] = [], put = (s: string) => out.push(s), rtl = AR.test(md)
-  for (const b of blocks(md)) {
+  const l = blocks(md), parts = l.some((_, i) => opens(l, i))
+  for (const [i, b] of l.entries()) {
     if (b.kind === 'gap') put('')
-    else if (b.kind === 'head') { if (out.length && out.at(-1)) put(''); put(`<b>${esc(flat(b.text))}</b>`) }
+    else if (b.kind === 'head') { const part = opens(l, i); if (out.length && out.at(-1)) put(''); if (part && out.some(Boolean)) put('━━━━━━━━━━━━'); put(`${parts && b.level > 2 ? '🔹 ' : ''}<b>${esc(flat(b.text))}</b>`); if (part) put('') }
     else if (b.kind === 'item') put(`${'\u2003'.repeat(b.deep)}${b.n ? `${b.n}.` : b.deep ? '◦' : '•'} ${inline(b.text)}`)
     else if (b.kind === 'quote') put(`<blockquote>${inline(b.text)}</blockquote>`)
     else if (b.kind === 'code') put(`<pre>${esc(b.text)}</pre>`)
     else if (b.kind === 'text') put(inline(b.text))
-    else if (b.kind === 'table') { const [top, ...rows] = b.rows; for (const r of rows) { if (out.length && out.at(-1)) put(''); put(`▪️ <b>${esc(flat(r[0]))}</b>`); r.slice(1).forEach((c, i) => { if (c) put(`• ${inline(top[i + 1] ? `${top[i + 1]}: ${c}` : c)}`) }) } }
+    else if (b.kind === 'table') { const [top, ...rows] = b.rows; for (const [n, r] of rows.entries()) { if (!n || r[0] !== rows[n - 1][0]) { if (out.length && out.at(-1)) put(''); put(`▪️ <b>${esc(flat(r[0]))}</b>`) } r.slice(1).forEach((c, i) => { if (c) put(`• ${inline(top[i + 1] ? `${top[i + 1]}: ${c}` : c)}`) }) } }
   }
   // A line that begins with an English name would turn to the left, and its Arabic words with it.
   return out.map(s => (rtl && s && !s.startsWith('<pre>') ? RLM + s : s)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
@@ -77,7 +80,7 @@ export function rich(md: string): { html: string; is_rtl: boolean } | null {
     const b = l[i]
     if (b.kind === 'item') { const [h, next] = items(i, b.deep); html += h; i = next; continue }
     if (b.kind === 'table') html += `<table bordered striped>${b.rows.map((r, n) => `<tr>${r.map(c => (n ? `<td>${inline(c)}</td>` : `<th>${esc(flat(c))}</th>`)).join('')}</tr>`).join('')}</table>`
-    else if (b.kind === 'head') html += `<h3>${esc(flat(b.text))}</h3>`
+    else if (b.kind === 'head') html += opens(l, i) ? `<h2>${esc(flat(b.text))}</h2>` : `<h3>${esc(flat(b.text))}</h3>`
     else if (b.kind === 'quote') html += `<blockquote>${inline(b.text)}</blockquote>`
     else if (b.kind === 'code') html += `<pre>${esc(b.text)}</pre>`
     else if (b.kind === 'text') html += `<p>${inline(b.text)}</p>`

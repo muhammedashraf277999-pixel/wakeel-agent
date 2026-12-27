@@ -34,7 +34,7 @@ import { canSee, best, createRouter, kindOf, PAUSED, QuotaError, type Kind, type
 import { inspect, listSkills, searchRegistry, source, suggest } from './store'
 import { answerCard, library, progress } from './study'
 import { followNames, followOf, gather, roomFor, visit, worth, type Follow, type FollowAsk, type Topic } from './follow'
-import { bare as bareNews, carriers, collectNews, editor, headlines, titlesOf, trueLinks } from './news'
+import { bare as bareNews, carriers, collectNews, editor, frontPage, headlines, titlesOf, trueLinks } from './news'
 import { courseOf, hintOf, markQuiz, teacher, quizOf, reviewOf } from './course'
 import { cloudflareImage } from './image'
 import { FREE, orderOf } from './offline'
@@ -53,7 +53,7 @@ import { mergePdf } from './pdf'
 import { makerOf } from './meaning'
 import { skillsFor } from './skills'
 import { addUse, agreed, compare, isBig, NO_NEED, TEAM, teamJob, ULTRA, isWeighty, others, PLAN, planFrom, PLAN_FIRST, planText, maySplit, partsFrom, SPLIT, SPLIT_ASK, SECOND, type Used } from './plan'
-import { ask as askTest, DEEPER, FULL, isNews, oneTongue, scores, TESTS, thin, type Mark, type Marks } from './quality'
+import { ask as askTest, BULLETIN, DEEPER, FULL, isNews, oneTongue, scores, TESTS, thin, type Mark, type Marks } from './quality'
 import { sealedRun, SEALED } from './page'
 import { TRUST, trust } from './trust'
 import { checked, MISSHAPEN, repaired } from './args'
@@ -493,7 +493,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       UNDERSTAND, redo ? AGAIN : '',
       `أنت "${agent.name}"، وكيل ينفذ المهام لصاحبه بالكامل باستخدام الأدوات، ثم يكتب النتيجة النهائية.`, `الوقت الآن: ${nowText()}.`,
       'اتكلم زي مساعد بشري شاطر يعرف صاحبه: بلهجته، جمل طبيعية قصيرة، من غير مقدمات ولا عبارات جاهزة. لو سألك هل أنت إنسان قل الحقيقة.',
-      'اكتب بلغة المستخدم. ابدأ بالنتيجة مباشرة، واذكر روابط مصادرك. طول الرد على قد الطلب: السؤال البسيط سطرين، والبحث أو التقرير أو الخطة أو الكود يطلع كامل ومفصل بعناوين ## ونقاط وجداول Markdown. لا تخترع معلومات؛ ولو لم تستطع التنفيذ قل السبب.', kind === 'code' ? '' : FULL,
+      'اكتب بلغة المستخدم. ابدأ بالنتيجة مباشرة، واذكر روابط مصادرك. طول الرد على قد الطلب: السؤال البسيط سطرين، والبحث أو التقرير أو الخطة أو الكود يطلع كامل ومفصل بعناوين ## ونقاط وجداول Markdown. لا تخترع معلومات؛ ولو لم تستطع التنفيذ قل السبب.', kind === 'code' ? '' : FULL, kind !== 'code' && isNews(t.prompt) ? BULLETIN : '',
       `المهمة الكبيرة: قسّمها لخطوات في دماغك ونفّذها واحدة واحدة بالأدوات، ولو فيها أجزاء منفصلة تناسب وكلاء متخصصين متاحين وزّعها بـ ask_team، اجمع من أكتر من مصدر، راجع الحسابات بـ calculate والكود بـ run_code لو متاح، وصلّح اللي طلع غلط قبل ما ترد. ماتقفش عند خطة أو وعد: سلّم الشغل نفسه. لو محتاج أداة مش قدامك نادي ${MORE} الأول، وماتقولش إنك مش بتقدر.`,
       'عندك إنترنت فعلي: أي سؤال عن خبر أو سعر أو شخص أو مكان أو مقال أو أي معلومة ممكن تكون اتغيرت، ابحث قبل ما تجاوب. أي موضوع أو شخص أو منتج أو مقارنة أو شرح: read_web بأكتر من صيغة بالعربي والإنجليزي في نفس المرة (more)، لأنها بتفتح وتقرا لحد 30 صفحة بنفسها، واكتب منها نتيجة وافية ومرتبة بروابطها. ولو لسه ناقص حاجة ناديها تاني بصيغة أو زاوية تانية. المعلومة السريعة الواحدة: web_search وبعدها read_page لو محتاج. لو مصدر فشل جرّب غيره. لو النتيجة فيها أسعار أو أرقام أو تواريخ أو معلومة صحية أو قانونية أو ادعاء كبير، راجع أهمها بـ check_facts قبل ما ترد، واكتب جنب كل واحدة: (مؤكد من مصدرين) أو (مصدر واحد) أو (غير مؤكد) زي ما الأداة قالت. ولو الطلب عن فيديو استخدم watch_video واكتب ملخص قصير وبعده أهم النقاط بتوقيتها. ممنوع تقول إنك مش بتقدر تتصفح الإنترنت أو تشوف فيديو من غير ما تجرب.', FRESH(), TRUST,
       crafts.length ? `طريقة الشغل اللي تطلع نتيجة محترف في الطلب ده (نفّذها من غير ما تذكرها، وخد منها اللي ينطبق بس):\n${crafts.map(s => s.how).join('\n')}` : '',
@@ -566,6 +566,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
       if (status === 'done' && !t.digest && !split() && kind !== 'code') out = await delivered(out)
       if (status === 'done' && kind !== 'code' && got.providers.length) out = await oneTongue(out, t.prompt, async (sys, user) => String((await router.chat(got.providers, 'fast', lane, [{ role: 'system', content: sys }, { role: 'user', content: user }], [])).message.content ?? ''))
       out = plainWords(out, [...tools.values()].map(z => ({ name: z.def.function.name, title: z.title })))
+      if (status === 'done' && kind !== 'code' && (digest || (isNews(t.prompt) && !split()))) out = frontPage(out, new Date())
       const same = !!t.watch && status === 'done' && out.trim().startsWith(SAME_MARK)
       if (same) out = SAME
       // Said here and not left to the model: an answer about something that changes, with no search behind it, is not up to date.
