@@ -1270,6 +1270,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   const routes: [string, RegExp, H][] = [
     ['POST', /^\/logout$/, async (_b, _m, x) => { await audit(x.db, 'logout'); await acc.logout(); await close() }],
     ['POST', /^\/password$/, on(z.object({ old: password, next: password }).strict(), async (b, _m, x) => { await acc.changePassword(x.me.id, b.old, b.next); await audit(x.db, 'password_changed') })],
+    // The way in when the phone cannot ask for a fingerprint. Wrong tries are counted as at sign-in.
+    ['POST', /^\/verify$/, on(z.object({ password }).strict(), async (b, _m, x) => { await acc.verify(x.me.id, b.password); await audit(x.db, 'login') })],
     ['POST', /^\/remove-account$/, on(z.object({ password }).strict(), async (b, _m, x) => { await acc.verify(x.me.id, b.password); await close(); await acc.remove(x.me.id) })],
     ['GET', /^\/me$/, async (_b, _m, { db, me }) => ({ id: me.id, name: me.name, ready: !!await db.one('select 1 from provider limit 1'), telegram: { token: !!await setting(db, 'tg_token'), linked: !!await setting(db, 'tg_chat') }, search: !!await setting(db, 'tavily'), images: { cloudflare: !!await setting(db, 'cloudflare'), public: !!await setting(db, 'image_public') } })],
     ['GET', /^\/tasks$/, async (_b, _m, x) => (await x.db.all("select t.id, t.title, t.status, t.cron, t.watch, t.after, t.next_run_at, t.created_at, t.digest is not null as digest, t.home is not null as away, a.name as agent, (select max(finished_at) from run r where r.task_id = t.id) as last_run_at from task t join agent a on a.id = t.agent_id where t.chat_id is null order by t.status = 'waiting_approval' desc, t.updated_at desc limit 300")).map(t => ({ ...t, work: far(x, t.id) }))],

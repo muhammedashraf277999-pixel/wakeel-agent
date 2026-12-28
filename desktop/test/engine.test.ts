@@ -1123,7 +1123,7 @@ for (const f of readdirSync(dir)) { const raw = readFileSync(join(dir, f)); for 
 ok('each person has a separate encrypted file and sees nothing of the other')
 for (let i = 0; i < 5; i++) await refused(api('POST', '/login', { id: a.id, password: 'wrong-guess-1' }), 401)
 await refused(api('POST', '/login', { id: a.id, password: pw }), 429); ok('five wrong passwords lock the account for a while, even for the right one')
-await refused(api('POST', '/password', { old: 'nope', next: 'jadid-sirr-2027' }), 401); await api('POST', '/password', { old: 'tani-sirr-2026', next: 'jadid-sirr-2027' })
+await refused(api('POST', '/verify', { password: 'nope' }), 401); await api('POST', '/verify', { password: 'tani-sirr-2026' }); await refused(api('POST', '/password', { old: 'nope', next: 'jadid-sirr-2027' }), 401); await api('POST', '/password', { old: 'tani-sirr-2026', next: 'jadid-sirr-2027' })
 await api('POST', '/logout'); await refused(api('POST', '/login', { id: b.id, password: 'tani-sirr-2026' }), 401); await api('POST', '/login', { id: b.id, password: 'jadid-sirr-2027' }); ok('password change')
 // ---- no model, no internet
 {
