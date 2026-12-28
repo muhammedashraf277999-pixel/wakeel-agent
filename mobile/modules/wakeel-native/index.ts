@@ -55,6 +55,7 @@ export default requireNativeModule<{
   act(kind: 'tap' | 'type' | 'up' | 'down' | 'back', item: number, text: string): Promise<string>
   openControlSettings(): boolean
   openAppInfo(): boolean
+  restart(): void
   /** The phone's own clock. Null when closed without choosing. */
   pickTime(hour: number, minute: number): Promise<string | null>
   hideScreen(on: boolean): Promise<void>

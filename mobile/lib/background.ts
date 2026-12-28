@@ -29,10 +29,12 @@ export const askExact = () => { Native.askExact() }
 /** Once, at the first reminder. After that a card on the calendar screen offers it. */
 export async function askExactOnce() { if (Native.canBeExact() || await getSecret('exact_asked')) return; await setSecret('exact_asked', '1'); Native.askExact() }
 export const openControlSettings = () => { Native.openControlSettings() }
+/** Closes every part of the app, the service too, and opens it again. */
+export const restart = () => { Native.restart() }
 export const openAppInfo = () => { Native.openAppInfo() }
 export const openMakerSettings = () => { Native.openMakerSettings() }
 /** Called at sign in: on unless the person turned it off. */
-export async function startBackground() { if (await backgroundOn()) Native.setBackground(true) }
+export async function startBackground() { try { if (await backgroundOn()) Native.setBackground(true) } catch {} } // the app opens without it too
 export function stopBackground() { Native.setBackground(false); end(); end = () => {} }
 export async function changeBackground(on: boolean) {
   await setSecret('background', on ? '1' : '0')

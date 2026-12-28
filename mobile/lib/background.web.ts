@@ -10,6 +10,7 @@ export const canBeExact = () => true
 export const askExact = () => {}
 export const askExactOnce = async () => {}
 export const openControlSettings = () => {}
+export const restart = () => location.reload()
 export const openAppInfo = () => {}
 export const openMakerSettings = () => {}
 export const startBackground = async () => {}

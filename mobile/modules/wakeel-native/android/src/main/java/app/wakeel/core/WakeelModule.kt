@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
@@ -161,6 +163,15 @@ class WakeelModule : Module() {
     } else if (r.requestCode == LISTEN) {
       listening?.resolve(if (r.resultCode == Activity.RESULT_OK) r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null); listening = null
     } }
+    // The other app always answers before this one is on the screen again. If it never did, the button that waits for it is freed.
+    OnActivityEntersForeground {
+      val a = listening; val b = shooting; val c = recording
+      if (a != null || b != null || c != null) Handler(Looper.getMainLooper()).postDelayed({
+        if (a != null && a === listening) { listening = null; a.resolve(null) }
+        if (b != null && b === shooting) { shooting = null; b.resolve(null) }
+        if (c != null && c === recording) { recording = null; c.resolve(null) }
+      }, 3000)
+    }
     // ---- using other apps
     Function("allowApps") { apps: List<String> -> Control.allowed = apps.toSet() }
     Function("hasControl") { try { context.packageManager.getServiceInfo(ComponentName(context, ControlService::class.java), 0); true } catch (_: PackageManager.NameNotFoundException) { false } }
@@ -172,6 +183,9 @@ class WakeelModule : Module() {
     AsyncFunction("act") { kind: String, item: Int, text: String, promise: Promise -> job(promise) { Control.act(kind, item, text) } }
     Function("openControlSettings") { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
     Function("openAppInfo") { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
+    Function("restart") {
+      context.packageManager.getLaunchIntentForPackage(context.packageName)?.component?.let { context.startActivity(Intent.makeRestartActivityTask(it)); Runtime.getRuntime().exit(0) }
+    }
     AsyncFunction("pickTime") { hour: Int, minute: Int, promise: Promise ->
       val a = appContext.currentActivity
       if (a == null) promise.resolve(null) else {

@@ -29,11 +29,13 @@ export async function askPhone(): Promise<null | string> {
       : r.error === 'not_enrolled' ? t('موبايلك مفيهوش بصمة ولا رقم سري. افتح بكلمة مرور حسابك.', 'Your phone has no fingerprint or PIN. Use your account password.') : t('البصمة ما اشتغلتش. جرب تاني، أو افتح بكلمة مرور حسابك.', 'The fingerprint did not work. Try again, or use your account password.')
   } catch { return t('البصمة ما اشتغلتش. جرب تاني، أو افتح بكلمة مرور حسابك.', 'The fingerprint did not work. Try again, or use your account password.') } finally { waiting-- }
 }
-export const unlock = async () => (await askPhone()) === null
+/** False when the person closed the question. Says why when it could not be asked. */
+export async function unlock() { const no = await askPhone(); if (no) throw new Error(no); return no === null }
 export async function changeLock(v: boolean) {
-  if (v && Platform.OS !== 'web' && (await Local.getEnrolledLevelAsync()) === Local.SecurityLevel.NONE)
-    throw new Error(t('فعّل بصمة أو رقم سري في إعدادات الموبايل الأول', 'Set a fingerprint or PIN on your phone first'))
-  if (!(await unlock())) return
+  const none = Platform.OS !== 'web' && (await Local.getEnrolledLevelAsync()) === Local.SecurityLevel.NONE
+  if (v && none) throw new Error(t('فعّل بصمة أو رقم سري في إعدادات الموبايل الأول', 'Set a fingerprint or PIN on your phone first'))
+  // A phone that lost its own lock has nothing to ask with. Whoever is here came in with the account's password.
+  if (!none && !(await unlock())) return
   await setSecret('lock', v ? '1' : '0')
   await hideRecents(v)
   set(v)

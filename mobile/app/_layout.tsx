@@ -3,12 +3,13 @@ import { IBMPlexSansArabic_500Medium } from '@expo-google-fonts/ibm-plex-sans-ar
 import { IBMPlexSansArabic_700Bold } from '@expo-google-fonts/ibm-plex-sans-arabic/700Bold'
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useFonts } from 'expo-font'
-import { router, Stack } from 'expo-router'
+import { router, Stack, type ErrorBoundaryProps } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { AppState, Platform, View } from 'react-native'
 import { Lock } from '../components/lock'
+import { StartTrouble } from '../components/trouble-start'
 import { useColors, useDark } from '../components/ui'
 import { restore, setSignedOutHandler } from '../lib/api'
 import { loadLang, useLang } from '../lib/i18n'
@@ -24,20 +25,26 @@ const Session = createContext<{ setSignedIn: (v: boolean) => void }>({ setSigned
 function Shared() { useEffect(() => onShared(() => router.push('/incoming')), []); return null }
 export const useSession = () => useContext(Session)
 
+/** A screen that breaks must not close the app each time it opens. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return <StartTrouble text={error.message.slice(0, 300)} onRetry={() => { try { router.replace('/') } catch {} retry() }} />
+}
+
 export default function Layout() {
-  const [fonts] = useFonts({ Plex_400: IBMPlexSansArabic_400Regular, Plex_500: IBMPlexSansArabic_500Medium, Plex_700: IBMPlexSansArabic_700Bold })
-  const [signedIn, setSignedIn] = useState<boolean | null>(null)
+  const [fonts, noFonts] = useFonts({ Plex_400: IBMPlexSansArabic_400Regular, Plex_500: IBMPlexSansArabic_500Medium, Plex_700: IBMPlexSansArabic_700Bold })
+  const [signedIn, setSignedIn] = useState<boolean | null>(null), [slow, setSlow] = useState(false)
   const lang = useLang(), c = useColors(), isDark = useDark()
   useEffect(() => {
     clearShared()
     setSignedOutHandler(() => { client.clear(); setSignedIn(false) })
-    loadLang().then(restore).then(setSignedIn, () => setSignedIn(false))
+    loadLang().catch(() => {}).then(restore).then(setSignedIn, () => setSignedIn(false))
     const s = AppState.addEventListener('change', a => focusManager.setFocused(a === 'active'))
     return () => s.remove()
   }, [])
-  const ready = fonts && signedIn !== null
+  const ready = (fonts || noFonts) && signedIn !== null
   useEffect(() => { if (ready) SplashScreen.hideAsync() }, [ready])
-  if (!ready) return null
+  useEffect(() => { if (ready) return; const w = setTimeout(() => setSlow(true), 20_000); return () => clearTimeout(w) }, [ready])
+  if (!ready) return slow ? <StartTrouble /> : null
   return <QueryClientProvider client={client}><Session.Provider value={{ setSignedIn }}>
     <StatusBar style={isDark ? 'light' : 'dark'} />
     <View key={lang} style={{ flex: 1, backgroundColor: c.bg, direction: lang === 'ar' ? 'rtl' : 'ltr' }}>
