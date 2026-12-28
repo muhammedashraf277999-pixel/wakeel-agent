@@ -32,9 +32,9 @@ def stuck():
 adb('root'); time.sleep(3); adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS'); time.sleep(15)
 first = sys.argv[2] if len(sys.argv) > 2 else sys.argv[1]
 print(adb('install', '-r', first)); adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS'); adb('shell', 'locksettings', 'set-pin', PIN)
-launch(); find('اعمل الحساب', wait=120); type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); tap('اكتبها تاني', edit=True); adb('shell', 'input', 'text', 'testpass2026'); hide_keyboard(); tap('اعمل الحساب', scroll=True); find('اربط النموذج الأول', wait=60)
+launch(); find('اعمل الحساب', wait=120); type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); tap('اكتبها تاني', edit=True); adb('shell', 'input', 'text', 'testpass2026'); hide_keyboard(); tap('اعمل الحساب', scroll=True); find('أعمل لك إيه النهارده؟', wait=60)
 tap('الإعدادات'); tap('القفل وكلمة المرور وسجل النشاط', scroll=True); find('قفل التطبيق'); tap('شغال')
-if not asks(): fail('switching the lock on asked for nothing')
+if not asks(): print(re.findall(r'Window\{[^}]*}', windows())); fail('switching the lock on asked for nothing')
 shot('switch'); pin(); print('lock on')
 stop(); launch()
 if not asks(40): fail('no question at the start')
