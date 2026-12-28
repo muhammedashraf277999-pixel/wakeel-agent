@@ -58,3 +58,10 @@ adb('shell', 'locksettings', 'clear', '--old', PIN); stop(); launch(); find('و�
 tap('كلمة مرور حسابك في وكيلي', edit=True); adb('shell', 'input', 'keyevent', '123', *['67'] * 12); type_in('كلمة مرور حسابك في وكيلي', 'testpass2026'); tap('ادخل'); time.sleep(4)
 if shut(): fail('the password did not open the app')
 shot('end'); print('ok  opens with the account password when the phone has no lock')
+
+# A screen that breaks (a route of this branch only).
+def boom(): adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', 'wakeel://boom', APP); find('حصلت مشكلة في الشاشة دي', wait=30)
+boom(); shot('boom'); tap('ارجع للرئيسية'); find('وكيلي مقفول', wait=30); print('ok  a broken screen has a way back, and the lock still asks')
+boom(); was = adb('shell', 'pidof', APP).strip(); tap('اقفل وافتح من جديد'); find('وكيلي مقفول', wait=60); now = adb('shell', 'pidof', APP).strip(); print(was, now)
+if not now or was == now: fail('the app did not start again')
+print('ok  closes and opens again by itself')
