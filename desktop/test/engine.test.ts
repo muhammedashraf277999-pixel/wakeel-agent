@@ -70,6 +70,7 @@ function brain(m: Msg[], tools?: { function: { name: string } }[]) {
   if (Array.isArray(m[0]?.content) && String(m[0].content[0].text).startsWith('Look at the picture')) { looks.push(m[0].content[0].text); return { role: 'assistant', content: JSON.stringify({ ok: eye.length > 1 ? eye.shift() : eye[0], why: 'a round ornament' }) } }
   const pic = Array.isArray(m[1]?.content), prompt: string = pic ? m[1].content[0].text : m[1]?.content ?? '', results = m.filter(x => x.role === 'tool')
   const say = (content: string) => ({ role: 'assistant', content })
+  const told = m.at(-1)?.content; if (Array.isArray(told) && /twopics|عنها دي/.test(told[0].text)) return say(`pictures ${told.length - 1} ${/photo-|IMG_1/.test(told[0].text)}`)
   if (String(m[0]?.content).startsWith('You fix the arguments')) return say('{}')
   if (m.length === 1 && String(m[0].content).includes('<need>')) return say('Here: ' + JSON.stringify({ own: [{ title: 'تقرير مبيعات', description: 'كل أسبوع', body: 'خطوة 1' }], skills: ['nope'], search: ['notes'] }))
   const all = m.map(x => String(x.content)).join('\n')
@@ -827,7 +828,15 @@ await api('POST', '/brief', { time: `${pad2(new Date().getHours())}:00` }); awai
 }
 const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2]), im = await api('POST', '/files', { name: 'a.png', data: png }), pt = id(); await api('POST', '/tasks', { id: pt, prompt: 'what', images: [im.id] }); assert.match((await wait(pt, 'done')).runs[0].result, /saw data:image\/png;base64/)
 await refused(api('POST', '/transcribe', { name: 'v.webm', data: Uint8Array.of(1) }), 409); const gid = id(); await api('POST', '/providers', { id: gid, name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'g', model: 'llama-3.1-8b-instant' }); assert.equal((await api('POST', '/transcribe', { name: 'v.webm', data: Uint8Array.of(1) })).text, 'voicetask')
-push({ message: { voice: { file_id: 'v.ogg', file_size: 3 }, chat } }); await until('voice', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'voicetask')); push({ message: { photo: [{ file_id: 'p.jpg', file_size: 5 }], caption: 'pic', chat } }); await until('photo', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'pic' && x.status === 'done')); ok('understands pictures and voice, from the app and from Telegram')
+push({ message: { voice: { file_id: 'v.ogg', file_size: 3 }, chat } }); await until('voice', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'voicetask')); push({ message: { photo: [{ file_id: 'p.jpg', file_size: 5 }], caption: 'pic', chat } }); await until('photo', async () => (await api('GET', '/tasks')).some((x: any) => x.title === 'pic' && x.status === 'done'))
+{ // Pictures sent together are one request, an answer to a picture carries it, and a picture sent as a file under a wrong name is still one.
+  const out = async (title: string) => { let l: any[] = []; await until(title, async () => (l = (await api('GET', '/tasks')).filter((x: any) => x.title === title)).some((x: any) => x.status === 'done'), 15000); return [l.length, (await api('GET', `/tasks/${l[0].id}`)).runs[0].result] }
+  push({ message: { photo: [{ file_id: 'a1.jpg', file_size: 5 }], media_group_id: '77', chat } }); push({ message: { photo: [{ file_id: 'a2.jpg', file_size: 5 }], media_group_id: '77', caption: 'twopics', chat } }); assert.deepEqual(await out('twopics'), [1, 'pictures 2 true'])
+  push({ message: { text: 'اوصفلي عنها دي', reply_to_message: { photo: [{ file_id: 'a1.jpg', file_size: 5 }] }, chat } }); assert.deepEqual(await out('اوصفلي عنها دي'), [1, 'pictures 1 true'])
+  push({ message: { document: { file_id: 'd.jpg', file_name: 'IMG_1.HEIC', mime_type: 'image/heic', file_size: 5 }, caption: 'twopics doc', chat } }); assert.deepEqual(await out('twopics doc'), [1, 'pictures 1 true'])
+  const png0 = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2]); for (const [n, w] of [['a.jpg', 'a.png'], ['image:1000', 'image_1000.png'], ['x.jfif', 'x.png']]) { const f = await api('POST', '/files', { name: n, data: png0 }); assert.equal(f.name, w); await api('DELETE', `/files/${f.id}`) } await refused(api('POST', '/files', { name: 'a.pdf', data: png0 }), 400)
+}
+ok('understands pictures and voice, from the app and from Telegram')
 
 // ---- daily news
 assert.equal(feedDate('Tue, 22 Dec 2026 10:05:00 +0200'), Date.UTC(2026, 11, 22, 8, 5)); assert.equal(feedDate('2026-12-22T08:05:00Z'), Date.UTC(2026, 11, 22, 8, 5)); assert.equal(feedDate('soon'), 0)
@@ -1644,6 +1653,26 @@ assert.ok(!readdirSync(dir).some(f => f.includes(b.id))); assert.deepEqual((awai
     const a = await send('اعملي فيديو عن القهوة'); assert.equal(a.runs[0].result, 'الفيديو جاهز، ومن غير صوت النهارده.'); assert.equal(wrote, 1); const step = a.steps.find((s: any) => s.name === 'make_video'); assert.match(step.output, /القهوة\.mp4[\s\S]*من غير صوت[\s\S]*محتاج مفتاح Gemini/); assert.ok((await go('GET', '/files')).some((f: any) => f.name === 'القهوة.mp4' && f.mime === 'video/mp4'))
     broken = true; const c = await send('اعملي فيديو عن الشاي الاخضر'); assert.match(c.runs[0].result ?? c.runs[0].error, /^الفيديو نفسه ما اتعملش\. .*WebView/)
     p.runPage = was; talk = null; await go('DELETE', `/chats/${room}`); await go('DELETE', `/providers/${prov}`, undefined); ok('a video asked for in words comes out as a video, with the reason told when it cannot')
+  }
+  { // A picture becomes a file, rows in a Google Sheet or a clearer picture, even with a model that only talks about it, and its follow-up still sees it.
+    const P = await import('../../mobile/engine/photo'), S9 = '1'.repeat(44); assert.ok(P.searched('ابحث عنها') && P.searched('دوّر على الجهاز ده') && !P.searched('طلع السعر من الفاتورة') && P.aboutPicture('طلع بيانات الصورة') && !P.aboutPicture('ارسم صورة قطة') && P.goesOn('ضيفها في الشيت') && !P.goesOn('عامل ايه'))
+    const prov = id(), room = id(), was = p.runPage, grid: any[][] = [['الصنف', 'السعر']], pic = new Uint8Array(200); pic.set([0xff, 0xd8, 0xff]); await go('POST', '/providers', { id: prov, name: 'm', baseUrl: 'https://llm.test/v1', apiKey: 'k'.repeat(20), model: 'gemini-3-flash-vl' }); let looks = 0, sent = 0
+    p.runPage = async () => `20x10|${Buffer.from(pic).toString('base64')}`; const img = await go('POST', '/files', { name: 'fatora.jpg', data: pic }), names = (b: any) => (b.tools ?? []).map((t: any) => t.function.name) as string[], use = (name: string, a: object) => ({ role: 'assistant', content: null, tool_calls: [{ id: id(), type: 'function', function: { name, arguments: JSON.stringify(a) } }] })
+    sheetAct = b => b.act === 'find' ? { files: [{ id: S9, name: 'المشتريات', mime: 'application/vnd.google-apps.spreadsheet', at: 1 }] } : b.act === 'put' ? (grid.push(...b.rows), { grows: 1, url: 'https://docs.google.com/spreadsheets/d/x', name: 'المشتريات', tab: 'ورقة1', row: grid.length - b.rows.length + 1, count: b.rows.length }) : { name: 'المشتريات', tab: 'ورقة1', tabs: ['ورقة1'], total: grid.length, cols: 2, rows: grid.map((v, i) => [i + 1, v]) }
+    talk = b => {
+      const all = JSON.stringify(b.messages), ran = b.messages.findLast((m: any) => m.role === 'tool'); if (/One person wrote|You check an answer|You read only/.test(String(b.messages[0].content))) return { role: 'assistant', content: '{"tasks":[],"ok":true}' }
+      if (all.includes('Read this picture and give all of its data')) { looks++; return { role: 'assistant', content: '| الصنف | السعر |\n|---|---|\n| شاي | 50 |\n| سكر | [غير واضح] |' } }
+      if (names(b).length <= 5 && names(b).includes('sheet_add') && all.includes('بيانات الصور المرفقة')) return use('sheet_add', { sheet: S9, rows: [['شاي', 50]] })
+      if (/الصور المرفقة محفوظة باسم: fatora\.jpg/.test(all) && all.includes('image_url')) sent++
+      if (ran) return { role: 'assistant', content: `خلصت: ${String(ran.content).slice(0, 200)}` }
+      return { role: 'assistant', content: all.includes('مراجعة قبل التسليم') ? 'لسه من غير بحث' : 'دي فاتورة فيها شاي بخمسين.' }
+    }
+    const ask = async (text: string, images?: string[], state = 'done') => { const m = id(); await go('POST', `/chats/${room}`, { id: m, text, typed: true, ...(images ? { images } : {}) }); await until(`picture ${text}`, async () => [state, 'failed'].includes((await go('GET', `/tasks/${m}`)).status), 15000); return go('GET', `/tasks/${m}`) }, step = (t: any, n: string) => t.steps.find((s: any) => s.name === n)
+    const a = await ask('اقرا الصورة وطلّع كل بياناتها في جدول، وهاتها ملف Excel', [img.id]); assert.match(step(a, 'picture_data').output, /تم حفظ بيانات fatora\.xlsx[\s\S]*\| شاي \| 50 \|[\s\S]*1 خانة مش واضحة/); assert.ok((await go('GET', '/files')).some((f: any) => f.name === 'بيانات fatora.xlsx')); assert.equal(looks, 1); assert.ok(sent > 0)
+    sent = 0; const c = await ask('حسّن الصورة ووضّحها وهاتهالي'); assert.match(step(c, 'enhance_picture').output, /تم حفظ fatora محسّنة\.jpg \(20x10\)/); assert.ok(sent > 0); assert.ok((await go('GET', '/files')).some((f: any) => f.name === 'fatora محسّنة.jpg' && f.mime === 'image/jpeg'))
+    const q = await ask('ضيف بيانات الصورة في جوجل شيت المشتريات', [img.id], 'waiting_approval'); assert.equal(q.steps.at(-1).name, 'sheet_add'); assert.match(q.steps.at(-1).title, /شاي/); assert.equal(grid.length, 1); await go('POST', `/steps/${q.steps.at(-1).id}`, { approve: true }); await until('picture in sheet', async () => (await go('GET', `/tasks/${q.id}`)).status === 'done', 15000); assert.deepEqual(grid.at(-1), ['شاي', 50])
+    const f = await ask('ابحث عن اللي في الصورة', [img.id]); assert.match(f.runs[0].result, /لسه من غير بحث[\s\S]*من غير بحث على النت/)
+    p.runPage = was; talk = sheetAct = null; await go('DELETE', `/chats/${room}`); await go('DELETE', `/providers/${prov}`, undefined); ok('a picture becomes an Excel file, rows in a sheet after a yes, or a clearer picture')
   }
   await go('DELETE', '/services/drive', undefined); await go('DELETE', '/services/notion', undefined); assert.deepEqual(await go('GET', '/services'), { notion: null, drive: false }); ok('Notion and Drive are linked by the person alone, checked first, and unlinked')
 

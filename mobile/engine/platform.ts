@@ -39,6 +39,7 @@ export interface Platform {
   calendar?: { ready(): boolean; read(from: number, to: number): Promise<{ title: string; at: number; end: number; allDay: boolean; place: string }[]>; add(title: string, note: string, at: number, end: number): Promise<void> }
   /** A folder the person picks. Paths are relative with `/`; the platform refuses links that lead outside. */
   folder?: { pick(): Promise<{ root: string; name: string } | null>; list(root: string): Promise<{ path: string; size: number; at: number }[]>; read(root: string, path: string, tail?: number): Promise<Uint8Array>; write(root: string, path: string, data: Uint8Array): Promise<void>; remove(root: string, path: string): Promise<void> }
+  /** Any picture the device opens (HEIC too), upright, light and as JPEG. */ photo?(data: Uint8Array): Promise<Uint8Array>
   /** Memory in bytes, where a model can run on the device itself. Absent on a phone. */
   memory?: number
   /** Whether the device has any connection right now. */

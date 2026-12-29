@@ -23,6 +23,20 @@ object Gift {
     val end = if ('.' in name) null else MimeTypeMap.getSingleton().getExtensionFromMimeType(c.contentResolver.getType(uri))
     return if (end == null) name else "$name.$end"
   }
+  private const val SHUT = "الملف ده ما اتفتحش من مكانه. احفظه على الموبايل وجرب تاني، أو من التطبيق اللي هو فيه دوس مشاركة واختار وكيلي."
+  /** What a picked file is. Some apps answer only a part of this, so nothing here may fail. */
+  fun about(c: Context, uri: Uri): Map<String, Any?> {
+    val name = try { nameOf(c, uri) } catch (e: Exception) { null }
+    val size = try { c.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null } } catch (e: Exception) { null }
+    val mime = try { c.contentResolver.getType(uri) } catch (e: Exception) { null }
+    return mapOf("uri" to uri.toString(), "name" to (name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"), "size" to (size ?: 0L).toDouble(), "mime" to (mime ?: ""))
+  }
+  fun bytes(c: Context, uri: Uri, max: Long): ByteArray {
+    val s = try { c.contentResolver.openInputStream(uri) } catch (e: Exception) { null } ?: throw Refused(SHUT)
+    return s.use { val b = ByteArrayOutputStream(); val buf = ByteArray(65536)
+      while (true) { val n = try { it.read(buf) } catch (e: java.io.IOException) { throw Refused(SHUT) }; if (n < 0) break; b.write(buf, 0, n); if (b.size() > max) throw Refused("الملف أكبر من ${max / 1_000_000} ميجا") }
+      b.toByteArray() }
+  }
   private val PICTURE = Regex("(?i).+\\.(jpe?g|png|webp)")
   private fun some(s: InputStream): ByteArray? { val b = ByteArrayOutputStream(); val buf = ByteArray(65536); while (true) { val n = s.read(buf); if (n < 0) return b.toByteArray(); b.write(buf, 0, n); if (b.size() > 20_000_000) return null } }
   /** A chat with its pictures, as WhatsApp hands it over: the words and the newest pictures in one light zip, films and recordings left out. */

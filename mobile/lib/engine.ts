@@ -64,7 +64,7 @@ export const engine = createEngine({
     x.onload = () => { const total = Number(x.getResponseHeader('content-range')?.match(/\/(\d+)$/)?.[1]); if (x.status === 206 && total) ok({ data: new Uint8Array(x.response as ArrayBuffer), total }); else if (x.status === 200) { const data = new Uint8Array(x.response as ArrayBuffer); ok({ data, total: data.length }) } else no(new ApiError(502, `التحميل ما كملش (${x.status}). جرب تاني`)) }
     x.send()
   }),
-  runPage: (h, s, sec) => net(Native.runPage(h, s, sec ?? 12)), sayFile: (s, man) => net(Native.sayFile(s, man)), pdf: h => net(Native.pdf(h)), health: Native.health, online: async () => !(await Native.health()).includes('الاتصال: مفيش'), folder, glance: Native.widget,
+  runPage: (h, s, sec) => net(Native.runPage(h, s, sec ?? 12)), sayFile: (s, man) => net(Native.sayFile(s, man)), pdf: h => net(Native.pdf(h)), photo: Native.shrinkPhoto, health: Native.health, online: async () => !(await Native.health()).includes('الاتصال: مفيش'), folder, glance: Native.widget,
   tls: async (host, port) => wire(await net(Native.wireOpen(host, port))),
   lan: { name: Native.deviceName(), addresses: Native.lanAddresses, connect: async (h, port, t) => wire(await net(Native.lanConnect(h, port, t))), async listen(port) { const id = await net(Native.lanListen(port)); return { accept: async () => wire(await net(Native.lanAccept(id))), close: () => Native.lanShut(id) } } },
   calendar: { ready: Native.calendarReady, read: (a, b) => net(Native.calendarRead(a, b)), add: (t, n, a, b) => net(Native.calendarAdd(t, n, a, b)) },

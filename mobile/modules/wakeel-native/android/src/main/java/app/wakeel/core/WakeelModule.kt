@@ -39,6 +39,7 @@ private const val SHOOT = 7432
 private const val FILM = 7434
 private const val WATCH = 7436
 private const val RECORD = 7435
+private const val PICK = 7437
 private const val HEARD = 10_000_000L
 private const val TAKEN = "wakeel_taken"
 private val SHARES = setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)
@@ -55,6 +56,7 @@ class WakeelModule : Module() {
   private var listening: Promise? = null
   private var shooting: Promise? = null
   private var recording: Promise? = null
+  private var picking: Promise? = null
   private val reel get() = File(File(context.cacheDir, "shots").apply { mkdirs() }, "film.mp4")
   private val shot get() = File(File(context.cacheDir, "shots").apply { mkdirs() }, "photo.jpg")
   private val seen get() = File(File(context.cacheDir, "shots").apply { mkdirs() }, "watch.mp4")
@@ -71,7 +73,23 @@ class WakeelModule : Module() {
       val i = gift ?: first; gift = null; first?.putExtra(TAKEN, true)
       i?.let { Gift.read(context, it) }
     } }
-    AsyncFunction("nameOf") { uri: String, promise: Promise -> job(promise) { Gift.nameOf(context, Uri.parse(uri)) } }
+    // The phone's gallery for pictures and its file window for the rest. Both hand over only what the person touches, so no permission is asked for.
+    AsyncFunction("pick") { kind: String, many: Boolean, promise: Promise ->
+      picking?.resolve(null); picking = promise
+      val media = kind != "file"
+      val ways = listOfNotNull(
+        if (media && Build.VERSION.SDK_INT >= 33) Intent(MediaStore.ACTION_PICK_IMAGES).apply { if (kind == "photo") type = "image/*"; if (many) putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, minOf(24, MediaStore.getPickImagesMaxLimit())) } else null,
+        Intent(Intent.ACTION_GET_CONTENT), Intent(Intent.ACTION_OPEN_DOCUMENT),
+      ).onEach { if (it.action != MediaStore.ACTION_PICK_IMAGES) {
+        it.addCategory(Intent.CATEGORY_OPENABLE).setType(if (kind == "photo") "image/*" else "*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many)
+        if (kind == "media") it.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+      } }
+      val a = appContext.throwingActivity
+      if (ways.none { try { a.startActivityForResult(it, PICK); true } catch (e: ActivityNotFoundException) { false } catch (e: SecurityException) { false } }) { picking = null; promise.reject(CodedException("ERR_PICK", "مفيش تطبيق معرض أو ملفات على الموبايل. من أي تطبيق فيه الصورة دوس مشاركة واختار وكيلي.", null)) }
+    }
+    AsyncFunction("readPicked") { uri: String, max: Double, promise: Promise -> job(promise) { Gift.bytes(context, Uri.parse(uri), max.toLong()) } }
+    // A picture of any kind and size the phone can open comes out as a light JPEG.
+    AsyncFunction("photoPicked") { uri: String, promise: Promise -> job(promise) { Photo.shrink(Gift.bytes(context, Uri.parse(uri), 80_000_000)) } }
     AsyncFunction("lightClip") { uri: String, promise: Promise -> job(promise) { Clip.light(context, Uri.parse(uri)) } }
     AsyncFunction("argon2") { password: String, salt: ByteArray, promise: Promise -> job(promise) {
       val out = ByteArray(32)
@@ -150,6 +168,10 @@ class WakeelModule : Module() {
     OnActivityResult { _, r -> if (r.requestCode == SHOOT) {
       val p = shooting; shooting = null
       if (p != null) if (r.resultCode == Activity.RESULT_OK) job(p) { try { Photo.shrink(shot.readBytes()) } finally { shot.delete() } } else p.resolve(null)
+    } else if (r.requestCode == PICK) {
+      val p = picking; picking = null; val d = r.data
+      val all = if (r.resultCode != Activity.RESULT_OK || d == null) listOf() else ((0 until (d.clipData?.itemCount ?: 0)).mapNotNull { d.clipData!!.getItemAt(it).uri }).ifEmpty { listOfNotNull(d.data) }
+      if (p != null) if (all.isEmpty()) p.resolve(null) else job(p) { all.map { Gift.about(context, it) } }
     } else if (r.requestCode == WATCH) { seen.delete()
     } else if (r.requestCode == FILM || r.requestCode == RECORD) {
       val p = recording; recording = null
@@ -165,11 +187,12 @@ class WakeelModule : Module() {
     } }
     // The other app always answers before this one is on the screen again. If it never did, the button that waits for it is freed.
     OnActivityEntersForeground {
-      val a = listening; val b = shooting; val c = recording
-      if (a != null || b != null || c != null) Handler(Looper.getMainLooper()).postDelayed({
+      val a = listening; val b = shooting; val c = recording; val d = picking
+      if (a != null || b != null || c != null || d != null) Handler(Looper.getMainLooper()).postDelayed({
         if (a != null && a === listening) { listening = null; a.resolve(null) }
         if (b != null && b === shooting) { shooting = null; b.resolve(null) }
         if (c != null && c === recording) { recording = null; c.resolve(null) }
+        if (d != null && d === picking) { picking = null; d.resolve(null) }
       }, 3000)
     }
     // ---- using other apps

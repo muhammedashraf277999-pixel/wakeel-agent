@@ -13,7 +13,7 @@ const doable = (f: { name: string; mime: string }): [string, string][] => {
   if (f.mime === 'application/zip') return [[t('إيه اللي جواه؟', 'What is inside?'), t(`افتح الملف ${n} وقول لي جواه إيه.`, `Open ${n} and tell me what is inside.`)]]
   return [
     ...(table ? [[t('حلله وارسمه', 'Analyze and chart'), t(`حلل الجدول ${n}: احسب أهم الأرقام وارسم أوضح رسم ليها، وقول لي أهم 3 ملاحظات.`, `Analyze the table ${n}: compute the main numbers, draw the clearest chart, and give the 3 main findings.`)] as [string, string]] : []),
-    ...(image ? [[t('طلع النص اللي فيه', 'Get its text'), t(`اقرا النص اللي في الصورة ${n} واكتبهولي زي ما هو.`, `Read the text in the picture ${n} and write it out as it is.`)] as [string, string]] : []),
+    ...(image ? [[t('بياناتها إكسل', 'Data to Excel'), t(`طلّع كل البيانات اللي في الصورة ${n} في جدول، وهاتها ملف Excel.`, `Take all the data in the picture ${n} into a table and give it to me as an Excel file.`)], [t('حسّنها', 'Enhance'), t(`حسّن الصورة ${n} ووضّحها وهاتهالي.`, `Make the picture ${n} clearer and give it back to me.`)], [t('ابحث عنها', 'Search it'), t(`شوف إيه اللي في الصورة ${n} وابحث عنه على النت، وهات أهم المعلومات بالروابط.`, `See what is in the picture ${n}, search the web for it and give me the main facts with links.`)], [t('طلع النص اللي فيه', 'Get its text'), t(`اقرا النص اللي في الصورة ${n} واكتبهولي زي ما هو.`, `Read the text in the picture ${n} and write it out as it is.`)]] as [string, string][] : []),
     [t('لخصه', 'Summarize'), t(`لخص لي الملف ${n} بأهم نقاطه وأرقامه.`, `Summarize the file ${n} with its key points and numbers.`)],
     ...(media ? [] : [[t('ترجمه عربي', 'To Arabic'), t(`ترجم الملف ${n} كله للعربي وهاته ملف.`, `Translate the whole file ${n} to Arabic and give me the file.`)], [t('ترجمه إنجليزي', 'To English'), t(`ترجم الملف ${n} كله للإنجليزي وهاته ملف.`, `Translate the whole file ${n} to English and give me the file.`)]] as [string, string][]),
   ]
@@ -25,7 +25,7 @@ export default function Files() {
   const [ask, setAsk] = useState(''), [open, setOpen] = useState('')
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); await q.refetch() } catch (e) { setError((e as Error).message) } setBusy(false) }
   return <Screen back title={t('ملفاتك', 'Your files')} onRefresh={() => q.refetch()} refreshing={q.isRefetching && !q.isLoading}
-    footer={<Button icon="cloud-upload-outline" busy={busy} title={t('ارفع ملف', 'Upload a file')} onPress={() => act(pickAndUpload)} />}>
+    footer={<Button icon="cloud-upload-outline" busy={busy} title={t('ارفع ملف', 'Upload a file')} onPress={() => act(() => pickAndUpload())} />}>
     <T dim>{t('الوكيل يقدر يقرأ الملفات دي ويضيف عليها: نصوص وأكواد، Word وExcel وPowerPoint وPDF، وصور وفيديو وصوت وzip.', 'The agent can read these and add its own: text, code, Word, Excel, PowerPoint, PDF, pictures, video, sound, zip.')}</T>
     {q.data?.length ? <Card style={{ gap: 12 }}><Field label={t('اسأل ملفاتك', 'Ask your files')} placeholder={t('مثال: مدة العقد كام سنة؟', 'Example: how long is the contract?')} value={ask} onChangeText={setAsk} maxLength={1000} />
       <Button icon="search" disabled={busy || !ask.trim()} title={t('هات الإجابة بمكانها', 'Find the answer and its page')} onPress={() => act(async () => { await startChat(t(`دوّر في ملفاتي وجاوبني، وقول اسم الملف ورقم الصفحة: ${ask.trim()}`, `Search my files and answer, with the file name and page: ${ask.trim()}`), ask.trim()); setAsk('') })} /></Card> : null}

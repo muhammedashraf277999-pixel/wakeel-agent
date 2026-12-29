@@ -3,10 +3,11 @@ import { useState } from 'react'
 import { Platform, TextInput, View } from 'react-native'
 import { Button, Card, Glyph, Icon, Note, Press, Row, Screen, T, useColors, type IconName } from '../../components/ui'
 import { OnTime } from '../../components/ontime'
+import { Photos } from '../../components/photos'
 import { Mic } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, t } from '../../lib/i18n'
-import { pickPhoto } from '../../lib/transfer'
+import { pickPhotos } from '../../lib/transfer'
 
 type Mode = 'auto' | 'assistant' | 'teacher'
 /** One light card, only when it is time for it: the morning brief, the evening wrap-up, or the switch that keeps reminders on time. */
@@ -29,12 +30,12 @@ export default function Home() {
     await api('POST', `/chats/${ids.chat}`, { id: ids.message, text: (said ?? text).trim().slice(0, 20_000) || t('اشرح اللي في الصورة', 'Explain this picture'), ...(said ? { spoken: true } : { typed: true }), ...(mode === 'auto' ? {} : { mode }), ...(images.length ? { images } : {}) })
     setText(''); setImages([]); setIds({ chat: uuidv7(), message: uuidv7() }); router.push(`/chat/${ids.chat}`)
   })
-  const photo = (camera: boolean) => act(async () => { const p = await pickPhoto(camera); if (p) setImages(a => [...a, p.id].slice(-5)) })
+  const photo = (camera: boolean) => act(async () => { const l = await pickPhotos(camera); setImages(a => [...a, ...l.map(p => p.id)].slice(-5)) })
   const tool = (icon: IconName, label: string, onPress: () => void) => <Press accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={22} color={c.dim} /></Press>
   return <Screen title={t('وكيلي', 'Wakeel')} action={<Press accessibilityRole="button" accessibilityLabel={t('محادثاتك', 'Your chats')} onPress={() => router.push('/chats')} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name="time-outline" size={24} color={c.text} /></Press>}>
     <View style={{ paddingTop: 40, paddingBottom: 12, gap: 2 }}><T dim style={{ textAlign: 'center' }}>{hour < 12 ? t('صباح الخير', 'Good morning') : t('مساء الخير', 'Good evening')}{name ? (ar ? ` يا ${name}` : `, ${name}`) : ''}</T><T size={27} w={700} style={{ textAlign: 'center' }}>{t('أعمل لك إيه النهارده؟', 'What can I do for you?')}</T></View>
     <View style={{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: 26, padding: 10, boxShadow: '0 12px 34px rgba(3, 30, 20, 0.10)' }}>
-      {images.length ? <Row style={{ flexWrap: 'wrap', paddingBottom: 8 }}>{images.map((x, n) => <Button key={x} kind="soft" icon="close" title={t(`صورة ${n + 1}`, `Picture ${n + 1}`)} onPress={() => setImages(a => a.filter(y => y !== x))} />)}</Row> : null}
+      <Photos images={images} onRemove={x => setImages(a => a.filter(y => y !== x))} onAsk={setText} />
       <TextInput accessibilityLabel={t('اكتب رسالتك', 'Write your message')} multiline maxLength={20000} value={text} onChangeText={setText} placeholder={t('اسأل أو اطلب أي حاجة...', 'Ask or request anything...')} placeholderTextColor={c.dim}
         onKeyPress={e => { const k = e.nativeEvent as { key: string; shiftKey?: boolean; isComposing?: boolean }; if (Platform.OS === 'web' && k.key === 'Enter' && !k.shiftKey && !k.isComposing) { e.preventDefault(); if (can) send() } }}
         style={{ color: c.text, fontFamily: 'Plex_400', fontSize: 17, lineHeight: 28, minHeight: 84, maxHeight: 200, paddingHorizontal: 10, paddingVertical: 8, textAlignVertical: 'top', textAlign: ar ? 'right' : 'left', writingDirection: ar ? 'rtl' : 'ltr', ...(Platform.OS === 'web' ? { outlineWidth: 0 } : {}) }} />

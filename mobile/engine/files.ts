@@ -28,7 +28,9 @@ export function detectMime(name: string, d: Uint8Array) {
   return TEXT[ext]
 }
 export async function saveFile(q: Q, id: string, name: string, data: Uint8Array, runId: string | null = null, mediaMax = MAX_FILE) {
-  const clean = name.replace(/[\u0000-\u001f/\\:*?"<>|]/g, '_').slice(-120), mime = detectMime(clean, data)
+  const given = name.replace(/[\u0000-\u001f/\\:*?"<>|]/g, '_').slice(-120), end = given.match(/\.(\w+)$/)?.[1].toLowerCase() ?? '', real = ['jpg', 'png', 'webp'].find(e => detectMime(`a.${e}`, data))
+  // Phones and other apps often name a picture by the wrong kind, or by none.
+  const clean = real && !detectMime(given, data) && !['pdf', 'zip', ...Object.keys(TEXT), ...Object.keys(ZIP), ...Object.keys(MEDIA)].includes(end) ? `${/^(jpe?g|png|webp|gif|bmp|hei[cf]|jfif|avif|img|tmp|bin)$/.test(end) ? given.slice(0, -end.length - 1) : given}.${real}` : given, mime = detectMime(clean, data)
   const max = mime && (isMedia(mime) || (runId && mime === 'application/pdf')) ? mediaMax : MAX_FILE
   if (!data.length || data.length > max) throw new ApiError(400, `الحد الأقصى للملف ${max / 1e6} ميجا`)
   if (!mime) throw new ApiError(400, 'الأنواع المسموحة: ملفات نصية وأكواد، وcsv وjson وhtml وpdf وWord وExcel وPowerPoint وzip، وصور jpg وpng وwebp، وفيديو mp4 وmov وwebm وavi و3gp، وصوت mp3 وm4a وwav وogg')

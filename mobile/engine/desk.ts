@@ -28,7 +28,7 @@ type Args = Record<string, unknown>
 const S = (description: string) => ({ type: 'string', description })
 const word = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 const need = (a: Args, k: string, max: number) => { const v = word(a[k], max); if (!v) throw new Error(`المعامل ${k} مطلوب`); return v }
-const tool = (title: string, name: string, description: string, properties: object, required: string[], run: Tool['run'], more: Partial<Tool> = {}): Tool => ({ title, def: { type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } }, run, ...more })
+export const tool = (title: string, name: string, description: string, properties: object, required: string[], run: Tool['run'], more: Partial<Tool> = {}): Tool => ({ title, def: { type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } }, run, ...more })
 type Doc = { id: string; name: string; mime: string; data: Uint8Array }
 const letters = (s: string) => (s.match(/\p{L}/gu) ?? []).length
 

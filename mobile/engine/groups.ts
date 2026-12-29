@@ -14,6 +14,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/اتعلم|علمني|كورس|درس|دروس|[اإ]شرح|ذاكر|مذاكرة|امتحان|اختبار|كروت|مادة|learn|course|lesson|study|exam|quiz|cards|teach/i, ['make_cards', 'set_lessons', 'make_quiz', 'note_learner']],
   [/قلت|قولت|قلنا|اتكلمنا|كلمتك|قبل كده|فاكر|محادث|ملاحظ|سبق|المرة اللي فاتت|last time|earlier|before|remember|we (said|talked)|notes?\b/i, ['search_chats']],
   [/صور|ارسم|رسم|رسمة|لوجو|شعار|بوستر|تصميم|صمم|غلاف|[اإ]علان|بوست|بانر|كارت|عرض|شرائح|picture|image|photo|draw|logo|poster|design|banner|cover|slide|presentation|powerpoint/i, ['make_image', 'make_design', 'make_chart', 'draw_shape']],
+  [/صور[ةهت]|الصور|فاتور|فواتير|روشت|وصل|سكان|بخط|حس+ّ?ن|وضّ?ح|استخرج|picture|image|photo|invoice|receipt|scan|enhance|extract/i, ['picture_data', 'enhance_picture', 'list_files']],
   [/مثلث|مربع|مستطيل|مخمس|سداسي|مسدس|مثمن|دايرة|دائرة|هندسي|هندسة|polygon|hexagon|triangle|circle|geometr/i, ['draw_shape', 'make_image']],
   [/فيديو|مونتاج|ريلز|ريل\b|انيميشن|[أا]نيميشن|كرتون|video|reel|animation|cartoon/i, ['make_video']],
   [/رسم بياني|بيان|شارت|تقرير|[اإ]حصا|نسب|مبيعات|أرقام|ارقام|عرض|شرائح|chart|graph|report|statistic|sales|figures|slide|presentation/i, ['make_chart', 'analyze_table']],

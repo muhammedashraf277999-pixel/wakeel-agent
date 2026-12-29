@@ -5,10 +5,11 @@ import { Platform, View } from 'react-native'
 import { Button, Card, Chips, Field, Note, Row, Screen, T } from '../components/ui'
 import { asFile, Kinds, type Kind } from '../components/saveas'
 import { TimeField } from '../components/time'
+import { Photos } from '../components/photos'
 import { Mic } from '../components/voice'
 import { api, useApi, uuidv7 } from '../lib/api'
 import { dayName, t } from '../lib/i18n'
-import { pickPhoto, pickToAsk } from '../lib/transfer'
+import { pickPhotos, pickToAsk } from '../lib/transfer'
 
 export default function New() {
   const client = useQueryClient()
@@ -41,12 +42,12 @@ export default function New() {
   }
   const attach = async () => {
     setBusy('file'); setError('')
-    try { const name = await pickToAsk(); if (name) { setPrompt(p => `${p}${p ? '\n' : ''}${t('الملف', 'File')}: ${name}`); client.invalidateQueries({ queryKey: ['/files'] }) } } catch (e) { setError((e as Error).message) }
+    try { const f = await pickToAsk(); if (f) { if (f.photo) setImages(a => [...a, f].slice(-5)); else setPrompt(p => `${p}${p ? '\n' : ''}${t('الملف', 'File')}: ${f.name}`); client.invalidateQueries({ queryKey: ['/files'] }) } } catch (e) { setError((e as Error).message) }
     setBusy(null)
   }
   const photo = async (camera: boolean) => {
     setBusy('file'); setError('')
-    try { const p = await pickPhoto(camera); if (p) setImages(a => [...a, p].slice(-5)) } catch (e) { setError((e as Error).message) }
+    try { const l = await pickPhotos(camera); setImages(a => [...a, ...l].slice(-5)) } catch (e) { setError((e as Error).message) }
     setBusy(null)
   }
   return <Screen back title={t('مهمة جديدة', 'New task')} footer={<Button icon="send" busy={busy === 'send'} disabled={(!prompt.trim() && !images.length) || !!busy} title={mode === 'now' ? t('نفّذ دلوقتي', 'Run now') : t('احفظ الموعد', 'Schedule')} onPress={send} />}>
@@ -55,7 +56,7 @@ export default function New() {
       {Platform.OS === 'web' ? null : <Button style={{ flex: 1 }} kind="soft" icon="camera" disabled={!!busy} title={t('صوّر', 'Camera')} onPress={() => photo(true)} />}
       <Button style={{ flex: 1 }} kind="soft" icon="image" disabled={!!busy} title={t('صورة', 'Picture')} onPress={() => photo(false)} />
       <Button style={{ flex: 1 }} kind="soft" icon="attach" busy={busy === 'file'} disabled={!!busy} title={t('ملف', 'File')} onPress={attach} /></Row>
-    {images.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{images.map((i, n) => <Button key={i.id} kind="soft" icon="close" title={t(`صورة ${n + 1}`, `Picture ${n + 1}`)} onPress={() => setImages(a => a.filter(x => x.id !== i.id))} />)}</View> : null}
+    <Photos images={images.map(i => i.id)} onRemove={x => setImages(a => a.filter(i => i.id !== x))} onAsk={setPrompt} />
     {from.after ? <Note text={t(`هتشتغل لوحدها كل ما "${from.afterTitle}" تخلص، وهتاخد نتيجتها.`, `Runs by itself whenever "${from.afterTitle}" finishes, using its result.`)} /> : <><T w={500} size={14}>{t('إمتى؟', 'When?')}</T>
     <Chips value={mode} onChange={setMode} items={[{ v: 'now', label: t('دلوقتي', 'Now') }, { v: 'once', label: t('مرة واحدة', 'Once') }, { v: 'daily', label: t('كل يوم', 'Daily') }, { v: 'weekly', label: t('كل أسبوع', 'Weekly') }, { v: 'watch', label: t('تابع ونبّهني', 'Watch') }]} /></>}
     {mode === 'watch' ? <><T size={13} dim>{t('بيراجع كل فترة، ويكلمك بس لو السعر أو الخبر أو الصفحة اتغيرت.', 'Checks regularly and tells you only when the price, news or page changed.')}</T><Chips value={every} onChange={setEvery} items={[{ v: 1, label: t('كل ساعة', 'Hourly') }, { v: 3, label: t('كل 3 ساعات', 'Every 3 h') }, { v: 6, label: t('كل 6 ساعات', 'Every 6 h') }, { v: 24, label: t('مرة في اليوم', 'Once a day') }]} /></> : null}

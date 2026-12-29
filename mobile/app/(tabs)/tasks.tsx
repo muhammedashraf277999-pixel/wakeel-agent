@@ -12,7 +12,7 @@ import { askForPermissions, backgroundOn, hasBackground, unrestricted } from '..
 import { cronText, getLang, t, when } from '../../lib/i18n'
 import { startChat } from '../../lib/ask'
 import { pick } from '../../lib/pick'
-import { pickPhoto } from '../../lib/transfer'
+import { pickPhotos } from '../../lib/transfer'
 
 type Task = { work: Work | null; id: string; title: string; status: string; cron: string | null; watch: number; after: string | null; next_run_at: number | null; last_run_at: number | null; agent: string }
 const open = ['queued', 'running', 'waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'], ended = ['done', 'failed', 'cancelled']
@@ -90,7 +90,7 @@ function Composer({ onSent }: { onSent: () => void }) {
         <Press accessibilityRole="button" accessibilityLabel={t('مهمة جديدة', 'New task')} onPress={() => { router.push({ pathname: '/new', params: { prompt: text } }); setText('') }} style={{ minHeight: 44, paddingHorizontal: 8, flexDirection: 'row', gap: 6, alignItems: 'center' }}><Icon name="options-outline" color="#FFFFFF" />{narrow ? null : <T size={14} color="#FFFFFF">{t('موعد أو ملف', 'Time or file')}</T>}</Press>
         <Press accessibilityRole="switch" accessibilityLabel={t('وضع ألترا', 'Ultra mode')} accessibilityState={{ checked: ultra }} onPress={() => setUltra(!ultra)} style={{ minHeight: 36, paddingHorizontal: 12, borderRadius: 18, flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: ultra ? '#FFFFFF' : 'rgba(255,255,255,0.14)' }}><Icon name={ultra ? 'diamond' : 'diamond-outline'} size={15} color={ultra ? '#0A3B2D' : '#FFFFFF'} /><T size={13} w={500} color={ultra ? '#0A3B2D' : '#FFFFFF'}>{t('ألترا', 'Ultra')}</T></Press>
         <View style={{ flex: 1 }} />
-        <Press accessibilityRole="button" accessibilityLabel={t('مهمة من صورة', 'Task from a picture')} onPress={async () => { setError(''); try { const p = await pickPhoto(Platform.OS !== 'web'); if (p) { router.push({ pathname: '/new', params: { prompt: text, photo: JSON.stringify(p) } }); setText('') } } catch (e) { setError((e as Error).message) } }} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}><Icon name="camera" size={22} color="#FFFFFF" /></Press>
+        <Press accessibilityRole="button" accessibilityLabel={t('مهمة من صورة', 'Task from a picture')} onPress={async () => { setError(''); try { const [p] = await pickPhotos(Platform.OS !== 'web', false); if (p) { router.push({ pathname: '/new', params: { prompt: text, photo: JSON.stringify(p) } }); setText('') } } catch (e) { setError((e as Error).message) } }} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}><Icon name="camera" size={22} color="#FFFFFF" /></Press>
         <Mic light onError={setError} onText={s => (text.trim() ? setText(p => `${p} ${s}`) : startChat(s, undefined, { talk: true }).catch(e => setError((e as Error).message)))} />
         <Press accessibilityRole="button" accessibilityLabel={t('ابعت المهمة', 'Send task')} disabled={!text.trim() || busy} onPress={send} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', opacity: text.trim() && !busy ? 1 : 0.5 }}><Icon name="arrow-up" size={24} color="#0A3B2D" /></Press>
       </Row>

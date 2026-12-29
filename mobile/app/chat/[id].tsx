@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, Platform, Pressable, Share, TextInput, useWindowDimensions, View } from 'react-native'
 import { asksWords, Asks, pretty, question } from '../../components/asks'
+import { Photos } from '../../components/photos'
 import { Picture } from '../../components/picture'
 import { Progress, type Work } from '../../components/progress'
 import { Trouble, Waiting } from '../../components/trouble'
@@ -17,7 +18,7 @@ import { Wrong } from '../../components/wrong'
 import { Call, Mic, Speak, type Heed } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, t } from '../../lib/i18n'
-import { copyText, pickPhoto, pickToAsk } from '../../lib/transfer'
+import { copyText, pickPhotos, pickToAsk } from '../../lib/transfer'
 
 type Mode = 'auto' | 'assistant' | 'teacher'
 type Message = { mode: 'assistant' | 'teacher' | null; id: string; prompt: string; status: string; images: number; quiz: string | null; result: string | null; error: string | null; notes: Notes; files: { id: string; name: string }[]; steps: { id: string; name: string; title: string; status: string; args: string | null }[] }
@@ -55,10 +56,10 @@ export default function Chat() {
     Alert.alert(t('حذف المحادثة؟', 'Delete this chat?'), q.data?.course ? t('هيتمسح معاها الكورس ودروسه ودرجاتك.', 'The course, its lessons and your marks go too.') : t('هتتمسح كل رسايلها.', 'All its messages go too.'), [{ text: t('إلغاء', 'Cancel'), style: 'cancel' }, { text: t('حذف', 'Delete'), style: 'destructive', onPress: go }])
   }
   const tool = (icon: IconName, label: string, onPress: () => void) => <Press accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={22} color={c.dim} /></Press>
-  const photo = (camera: boolean) => act(async () => { const p = await pickPhoto(camera); if (p) setImages(a => [...a, p.id].slice(-5)); setAdds(false) })
+  const photo = (camera: boolean) => act(async () => { const l = await pickPhotos(camera); setImages(a => [...a, ...l.map(p => p.id)].slice(-5)); setAdds(false) })
   useEffect(() => { if (camera === '1') photo(Platform.OS !== 'web') }, [])
   const attach = <>
-    {tool('attach', t('أرفق ملف', 'Attach a file'), () => act(async () => { const name = await pickToAsk(); if (name) setText(s => `${s}${s ? '\n' : ''}${t('الملف', 'File')}: ${name}`) }))}
+    {tool('attach', t('أرفق ملف', 'Attach a file'), () => act(async () => { const f = await pickToAsk(); if (f?.photo) setImages(a => [...a, f.id].slice(-5)); else if (f) setText(s => `${s}${s ? '\n' : ''}${t('الملف', 'File')}: ${f.name}`); setAdds(false) }))}
     {tool('image-outline', t('أرفق صورة', 'Attach a picture'), () => photo(false))}
     {Platform.OS === 'web' ? null : tool('camera-outline', t('صوّر', 'Camera'), () => photo(true))}
   </>
@@ -67,7 +68,7 @@ export default function Chat() {
     footer={<View style={{ gap: 8 }}>
       {error ? <Note bad text={error} /> : null}
       {call ? <Call voice={voice} last={heed} onSay={say} onStop={halt} onAllow={(step, yes) => act(async () => { await api('POST', `/steps/${step}`, { approve: yes }); await fresh() })} onEnd={() => setCall(false)} onError={setError} /> : null}
-      {images.length ? <Row style={{ flexWrap: 'wrap' }}>{images.map((x, n) => <Button key={x} kind="soft" icon="close" title={t(`صورة ${n + 1}`, `Picture ${n + 1}`)} onPress={() => setImages(a => a.filter(y => y !== x))} />)}</Row> : null}
+      <Photos images={images} onRemove={x => setImages(a => a.filter(y => y !== x))} onAsk={setText} />
       <View style={{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: 24, padding: 8, boxShadow: '0 10px 30px rgba(3, 30, 20, 0.10)' }}>
         <TextInput accessibilityLabel={t('اكتب رسالتك', 'Write your message')} multiline maxLength={20000} value={text} onChangeText={setText} placeholder={images.length ? t('اسأل عن الصورة، بالكتابة أو بالصوت...', 'Ask about the picture, typed or spoken...') : t('اكتب رسالتك...', 'Write your message...')} placeholderTextColor={c.dim}
           onKeyPress={e => { const k = e.nativeEvent as { key: string; shiftKey?: boolean; isComposing?: boolean }; if (Platform.OS === 'web' && k.key === 'Enter' && !k.shiftKey && !k.isComposing) { e.preventDefault(); send() } }}
@@ -75,8 +76,8 @@ export default function Chat() {
         <View accessibilityRole="radiogroup" accessibilityLabel={t('طريقة الرد', 'Way of answering')} style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 4, paddingBottom: 4 }}>{([['auto', 'sparkles-outline', t('تلقائي', 'Auto')], ['assistant', 'flash-outline', t('مساعد', 'Assistant')], ['teacher', 'school-outline', t('مدرس', 'Teacher')]] as [Mode, IconName, string][]).map(([v, icon, label]) => { const on = v === mode; return <Press key={v} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: on }} hitSlop={6} onPress={() => setPicked(v)} style={{ minHeight: 34, paddingHorizontal: 12, borderRadius: 17, flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: on ? c.soft : 'transparent' }}><Icon name={icon} size={14} color={on ? c.accent : c.dim} /><T size={13} w={500} color={on ? c.accent : c.dim}>{label}</T></Press> })}</View>
         {narrow && adds ? <Row style={{ gap: 2 }}>{attach}</Row> : null}
         <Row style={{ gap: 2 }}>
-          {narrow ? tool(adds ? 'close' : 'add', t('أرفق', 'Attach'), () => setAdds(!adds)) : attach}
-          <Press accessibilityRole="switch" accessibilityLabel={t('وضع ألترا', 'Ultra mode')} accessibilityState={{ checked: ultra }} onPress={() => setUltra(!ultra)} style={{ minHeight: 36, marginStart: 4, paddingHorizontal: 12, borderRadius: 18, flexDirection: 'row', gap: 6, alignItems: 'center', borderWidth: 1, borderColor: ultra ? c.accent : c.line, backgroundColor: ultra ? c.soft : 'transparent' }}><Icon name={ultra ? 'diamond' : 'diamond-outline'} size={15} color={ultra ? c.accent : c.dim} /><T size={13} w={500} color={ultra ? c.accent : c.dim}>{t('ألترا', 'Ultra')}</T></Press>
+          {narrow ? <>{tool(adds ? 'close' : 'add', t('أرفق', 'Attach'), () => setAdds(!adds))}{adds ? null : tool('image-outline', t('أرفق صورة', 'Attach a picture'), () => photo(false))}</> : attach}
+          <Press accessibilityRole="switch" accessibilityLabel={t('وضع ألترا', 'Ultra mode')} accessibilityState={{ checked: ultra }} onPress={() => setUltra(!ultra)} style={{ minHeight: 36, marginStart: 4, paddingHorizontal: 12, borderRadius: 18, flexDirection: 'row', gap: 6, alignItems: 'center', borderWidth: 1, borderColor: ultra ? c.accent : c.line, backgroundColor: ultra ? c.soft : 'transparent' }}><Icon name={ultra ? 'diamond' : 'diamond-outline'} size={15} color={ultra ? c.accent : c.dim} />{narrow ? null : <T size={13} w={500} color={ultra ? c.accent : c.dim}>{t('ألترا', 'Ultra')}</T>}</Press>
           <View style={{ flex: 1 }} />
           {call ? null : tool('headset', t('محادثة صوتية', 'Voice conversation'), () => setCall(true))}
           <Mic onError={setError} onText={dictated} />

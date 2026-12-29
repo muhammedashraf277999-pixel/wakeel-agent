@@ -1,8 +1,12 @@
 import { requireNativeModule } from 'expo-modules-core'
 
+export type Picked = { uri: string; name: string; size: number; mime: string }
 export default requireNativeModule<{
-  /** The real name of a picked file, or null when its app gives none. */
-  nameOf(uri: string): Promise<string | null>
+  /** The gallery for pictures, the file window for the rest. Null when closed without choosing; anything that goes wrong is an error with its reason. */
+  pick(kind: 'photo' | 'media' | 'file', many: boolean): Promise<Picked[] | null>
+  readPicked(uri: string, max: number): Promise<Uint8Array>
+  /** Any picture the phone can open, as a light JPEG. */
+  photoPicked(uri: string): Promise<Uint8Array>
   /** The sound of a long video and frames with their times on one picture. `sound` is null when none can be read. */
   lightClip(uri: string): Promise<{ sound: Uint8Array | null; sheet: Uint8Array | null }>
   argon2(password: string, salt: Uint8Array): Promise<Uint8Array>
