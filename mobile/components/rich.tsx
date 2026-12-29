@@ -33,7 +33,7 @@ export function Rich({ text }: { text: string }) {
     return p
   })
   // Each line stands on the side of its own language, whatever the language of the app. The unseen mark keeps an Arabic line that begins with a foreign name on the right.
-  const ui = getLang() === 'ar', all = rtlOf(text), side = (s: string) => { const r = lineRtl(s, all); return { mark: r ? '\u200f' : '\u200e', turned: r !== ui, style: r === ui ? undefined : { writingDirection: r ? 'rtl' as const : 'ltr' as const, textAlign: Platform.OS === 'web' ? r ? 'right' as const : 'left' as const : 'right' as const } } }
+  const ui = getLang() === 'ar', all = rtlOf(text), side = (s: string) => { const r = lineRtl(s, all), first = /[a-z\u0600-\u06ff]/i.exec(s)?.[0] ?? '', starts = /[\u0600-\u06ff]/.test(first); return { mark: !first || starts === r ? '' : r ? '\u200f' : '\u200e', turned: r !== ui, style: r === ui ? undefined : { writingDirection: r ? 'rtl' as const : 'ltr' as const, textAlign: Platform.OS === 'web' ? r ? 'right' as const : 'left' as const : 'right' as const } } }
   const out: ReactNode[] = [], lines = text.replace(/\r/g, '').split('\n')
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i], k = out.length
