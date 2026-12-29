@@ -114,7 +114,7 @@ export const folderName = (goal: string) => goal.replace(INSIDE, ' ').replace(FO
 const MANY = /(?:فولدر|مجلد)(?:ات|ين)|\bfolders\b|صفح(?:ات|تين)|لكل|كل واحد|\bpages\b|\beach\b/i
 /** A thing already made in this run, or about to be, that a call would make a second time. One page asked for is one page, whatever the second is called. */
 export function twinOf(request: string, name: string, args: string, before: { name: string; args: string }[]): boolean {
-  const key = (n: string, s: string) => { try { const a = JSON.parse(s || '{}'), t = String(a.title ?? a.name ?? '').replace(/\s+/g, ' ').trim().toLowerCase(); return n === 'notion_add' && t ? (MANY.test(request) ? `${n}|${t}` : `${n}|${a.folder === true}`) : n === 'notion_task' && t ? `${n}|${t}|${a.due ?? ''}` : (n === 'notion_table' && !a.id) || n === 'sheet_new' ? `${n}|${t}` : ['sheet_add', 'notion_add', 'notion_comment'].includes(n) ? `${n}|${s}` : null } catch { return null } }, k = key(name, args)
+  const key = (n: string, s: string) => { try { const a = JSON.parse(s || '{}'), t = String(a.title ?? a.name ?? '').replace(/\s+/g, ' ').trim().toLowerCase(); return n === 'notion_add' && t ? (MANY.test(request) ? `${n}|${t}` : `${n}|${a.folder === true}`) : n === 'notion_task' && t ? `${n}|${t}|${a.due ?? ''}` : (n === 'notion_table' && !a.id) || n === 'sheet_new' ? `${n}|${t}` : ['sheet_add', 'notion_add', 'notion_comment', 'enhance_picture'].includes(n) ? `${n}|${s}` : null } catch { return null } }, k = key(name, args)
   return !!k && before.some(b => key(b.name, b.args) === k)
 }
 
