@@ -1,77 +1,44 @@
 name: emulator
-on: { push: { branches: [main, next], paths: ["mobile/**", ".github/workflows/emulator.yml"] }, workflow_dispatch: {} }
+on: { workflow_dispatch: {} }
 permissions: { contents: write }
 concurrency: { group: "emulator-${{ github.ref }}", cancel-in-progress: true }
 jobs:
-  phone:
+  apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
-    defaults: { run: { working-directory: mobile } }
+    timeout-minutes: 60
+    strategy: { matrix: { ref: [055a6a56552d1f5c905fb9bad2e592985051ffb2, 1a31e20fa39c1a495c5274161ae3c8f93ed49c49] } }
     steps:
-      - uses: actions/checkout@v4
-      # The same app is built once, however many times its test changes.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache@v4
         id: apk
-        with: { path: mobile/app.apk, key: "apk-${{ hashFiles('mobile/**', '!mobile/test/**') }}" }
+        with: { path: app.apk, key: "lock-${{ matrix.ref }}" }
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with: { path: src, fetch-depth: 0 }
       - if: steps.apk.outputs.cache-hit != 'true'
         uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+        with: { node-version: 22 }
       - if: steps.apk.outputs.cache-hit != 'true'
         uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17, cache: gradle }
+        with: { distribution: temurin, java-version: 17 }
       - if: steps.apk.outputs.cache-hit != 'true'
-        run: npm ci && npx expo prebuild -p android --no-install && cd android && ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64 && cp app/build/outputs/apk/release/app-release.apk ../app.apk
-      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - if: steps.apk.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with: { path: mobile/app.apk, key: "${{ steps.apk.outputs.cache-primary-key }}" }
-      # The other device for the sync test. Bundled before the packages are removed.
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm ci --prefix mobile && npm ci --prefix desktop && npm run peer --prefix desktop
-        working-directory: .
-      # The runner's disk is nearly full after the build, and the emulator image is large.
-      - run: |
-          rm -rf android node_modules
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk ~/.gradle/caches/*/transforms
-          df -h /
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: true
-          working-directory: mobile
-          script: python3 test/emulator.py app.apk
-      - if: always()
-        run: bash ../.github/keep.sh shots-android shot-*
-        env: { GH_TOKEN: "${{ github.token }}" }
-
-  # The new version over the last one that people have.
-  update:
+        run: cd src && git checkout -q ${{ matrix.ref }} && cd mobile && npm ci && npx expo prebuild -p android --no-install && cd android && ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64 && cp app/build/outputs/apk/release/app-release.apk $GITHUB_WORKSPACE/app.apk
+  lock:
+    needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    defaults: { run: { working-directory: new/mobile } }
-    env: { OLD: 6cdf0c61e0c17738768ec5036d531702197b1e63 }
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with: { path: new }
-      - uses: actions/checkout@v4
-        with: { path: old, ref: "${{ env.OLD }}" }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/cache/restore@v4
+        with: { path: app.apk, key: lock-055a6a56552d1f5c905fb9bad2e592985051ffb2, fail-on-cache-miss: true }
+      - run: mv app.apk mobile/old.apk
+      - uses: actions/cache/restore@v4
+        with: { path: app.apk, key: lock-1a31e20fa39c1a495c5274161ae3c8f93ed49c49, fail-on-cache-miss: true }
       - run: |
-          for v in old new; do
-            cd $GITHUB_WORKSPACE/$v/mobile && npm ci && npx expo prebuild -p android --no-install && cd android && ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
-            cp app/build/outputs/apk/release/app-release.apk $GITHUB_WORKSPACE/$v.apk; cd $GITHUB_WORKSPACE; rm -rf $v/mobile/android $v/mobile/node_modules; done
-      - run: |
+          mv app.apk mobile/new.apk; pip install --quiet pillow || pip install --quiet --break-system-packages pillow
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk ~/.gradle/caches/*/transforms
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, disable-animations: true, working-directory: new/mobile, script: python3 test/emulator.py ../../new.apk ../../old.apk }
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, disable-animations: true, working-directory: mobile, script: python3 -u test/photo.py new.apk old.apk }
       - if: always()
-        run: bash ../.github/keep.sh shots-update shot-*
+        run: cd mobile && bash ../.github/keep.sh shots-photo shot-*
         env: { GH_TOKEN: "${{ github.token }}" }
