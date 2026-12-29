@@ -2,7 +2,8 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { Linking, Platform, ScrollView, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { openFile } from '../lib/transfer'
-import { t } from '../lib/i18n'
+import { lineRtl, rtlOf } from '../engine/side'
+import { getLang, t } from '../lib/i18n'
 import { Icon, Press, T, useColors, type IconName } from './ui'
 
 const inline = /(\*\*[^*\n]+\*\*|~~[^~\n]+~~|(?<![*\w])\*(?!\s)[^*\n]+(?<!\s)\*(?![*\w])|(?<![_\w])_(?!\s)[^_\n]+(?<!\s)_(?![_\w])|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()،؛]+)/g
@@ -31,6 +32,8 @@ export function Rich({ text }: { text: string }) {
     if (/^https?:\/\//.test(p)) { const url = p.replace(/[.,:;!?]+$/, ''); return <Fragment key={i}>{link(url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 48), url, i)}{p.slice(url.length)}</Fragment> }
     return p
   })
+  // Each line stands on the side of its own language, whatever the language of the app. The unseen mark keeps an Arabic line that begins with a foreign name on the right.
+  const ui = getLang() === 'ar', all = rtlOf(text), side = (s: string) => { const r = lineRtl(s, all); return { mark: r ? '\u200f' : '\u200e', turned: r !== ui, style: r === ui ? undefined : { writingDirection: r ? 'rtl' as const : 'ltr' as const, textAlign: Platform.OS === 'web' ? r ? 'right' as const : 'left' as const : 'right' as const } } }
   const out: ReactNode[] = [], lines = text.replace(/\r/g, '').split('\n')
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i], k = out.length
@@ -42,16 +45,16 @@ export function Rich({ text }: { text: string }) {
       const cells = (s: string) => s.trim().replace(/^\||\|$/g, '').split('|').map(x => x.trim()), rows = [cells(l)]
       for (i += 2; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) rows.push(cells(lines[i]))
       i--
-      out.push(<ScrollView key={k} horizontal contentContainerStyle={{ flexGrow: 1 }} style={{ borderColor: c.line, borderWidth: 1, borderRadius: 14 }}><View style={{ flexGrow: 1 }}>{rows.map((r, n) => <View key={n} style={{ flexDirection: 'row', backgroundColor: n ? undefined : c.soft, borderTopWidth: n ? 1 : 0, borderColor: c.line }}>{rows[0].map((_, m) => <View key={m} style={{ flexGrow: 1, flexBasis: 130, width: 130, padding: 10 }}><T size={14} w={n ? 400 : 700} selectable style={/[\u0600-\u06ff]/.test(r[m] ?? '') ? undefined : { writingDirection: 'ltr' }}>{say(r[m] ?? '')}</T></View>)}</View>)}</View></ScrollView>)
+      out.push(<ScrollView key={k} horizontal contentContainerStyle={{ flexGrow: 1 }} style={{ borderColor: c.line, borderWidth: 1, borderRadius: 14 }}><View style={{ flexGrow: 1 }}>{rows.map((r, n) => <View key={n} style={{ flexDirection: side(rows.flat().join(' ')).turned ? 'row-reverse' : 'row', backgroundColor: n ? undefined : c.soft, borderTopWidth: n ? 1 : 0, borderColor: c.line }}>{rows[0].map((_, m) => <View key={m} style={{ flexGrow: 1, flexBasis: 130, width: 130, padding: 10 }}><T size={14} w={n ? 400 : 700} selectable style={/[\u0600-\u06ff]/.test(r[m] ?? '') ? undefined : { writingDirection: 'ltr' }}>{say(r[m] ?? '')}</T></View>)}</View>)}</View></ScrollView>)
     } else if (/^\s*([-*_])\1\1+\s*$/.test(l)) out.push(<View key={k} style={{ height: 1, backgroundColor: c.line, marginVertical: 4 }} />)
-    else if (/^#{1,6}\s/.test(l)) out.push(<T key={k} selectable size={/^#{1,2}\s/.test(l) ? 19 : 17} w={700} style={{ marginTop: k ? 8 : 0 }}>{say(l.replace(/^#+\s+/, '').replace(/\*\*/g, ''))}</T>)
+    else if (/^#{1,6}\s/.test(l)) out.push(<T key={k} selectable size={/^#{1,2}\s/.test(l) ? 19 : 17} w={700} style={[{ marginTop: k ? 8 : 0 }, side(l).style]}>{side(l).mark}{say(l.replace(/^#+\s+/, '').replace(/\*\*/g, ''))}</T>)
     else if (/^\s*>/.test(l)) {
       const from = i; while (i + 1 < lines.length && /^\s*>/.test(lines[i + 1])) i++
       out.push(<View key={k} style={{ flexDirection: 'row', overflow: 'hidden', backgroundColor: c.soft, borderRadius: 10 }}><View style={{ width: 3, backgroundColor: c.accent }} /><View style={{ flex: 1, paddingHorizontal: 14, paddingVertical: 10 }}><T size={15} selectable>{say(lines.slice(from, i + 1).map(x => x.replace(/^\s*>\s?/, '')).join('\n'))}</T></View></View>)
     } else {
       const b = l.match(/^(\s*)([-*•]|\d+[.)]|[٠-٩]+[.)-])\s+(.*)$/)
-      if (b) out.push(<View key={k} style={{ flexDirection: 'row', gap: 8, paddingStart: Math.min(b[1].length, 8) * 5 }}><T size={16} w={500} color={c.accent}>{/\d|[٠-٩]/.test(b[2]) ? b[2] : '•'}</T><T size={16} selectable style={{ flex: 1 }}>{say(b[3])}</T></View>)
-      else if (l.trim()) out.push(<T key={k} size={16} selectable>{say(l)}</T>)
+      if (b) out.push(<View key={k} style={{ flexDirection: side(b[3]).turned ? 'row-reverse' : 'row', gap: 8, paddingStart: Math.min(b[1].length, 8) * 5 }}><T size={16} w={500} color={c.accent}>{/\d|[٠-٩]/.test(b[2]) ? b[2] : '•'}</T><T size={16} selectable style={[{ flex: 1 }, side(b[3]).style]}>{side(b[3]).mark}{say(b[3])}</T></View>)
+      else if (l.trim()) out.push(<T key={k} size={16} selectable style={side(l).style}>{side(l).mark}{say(l)}</T>)
     }
   }
   return <View style={{ gap: 8 }}>{out}</View>

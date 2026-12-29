@@ -10,6 +10,7 @@ import { csv, num } from './desk'
 import { pagesOf, parts, type PageSet, type Style } from './pages'
 import { mergePdf } from './pdf'
 import { sheetsOf } from './office'
+import { rtlOf } from './side'
 import { aside, SEALED } from './page'
 import type { RunCtx, Tool } from './tools'
 
@@ -345,16 +346,19 @@ function run(a) {
       const down = row + a.rows.length - 1 - s.getMaxRows(), wide = col + a.rows[0].length - 1 - s.getMaxColumns();
       if (down > 0) s.insertRowsAfter(s.getMaxRows(), down);
       if (wide > 0) s.insertColumnsAfter(s.getMaxColumns(), wide);
-      s.getRange(row, col, a.rows.length, a.rows[0].length).setValues(a.rows); SpreadsheetApp.flush();
-      const out = { grows: 1, url: b.getUrl(), name: b.getName(), tab: s.getName(), row: row, count: a.rows.length };
+      s.getRange(row, col, a.rows.length, a.rows[0].length).setValues(a.rows);
+      if (a.turn) { const t = s.getRange(1, 1, Math.min(5, s.getLastRow()), s.getLastColumn()).getDisplayValues().join(' '), ar = (t.match(/[ء-ي]/g) || []).length, en = (t.match(/[a-z]/gi) || []).length; if (ar + en) s.setRightToLeft(ar * 2 >= en && ar > 0); }
+      SpreadsheetApp.flush();
+      const out = { grows: 1, turns: 1, url: b.getUrl(), name: b.getName(), tab: s.getName(), row: row, count: a.rows.length };
       seen.put(a.key, JSON.stringify(out), 21600); return out;
     } finally { lock.releaseLock(); }
   }
+  if (a.act === 'turn') { const b = SpreadsheetApp.openById(a.id), s = tab(b, a.tab); s.setRightToLeft(!!a.rtl); return { url: b.getUrl(), name: b.getName(), tab: s.getName() }; }
   return { error: 'act' };
 }
 function names(b) { return b.getSheets().map(s => s.getName()); }
 function tab(b, n) { const s = n ? b.getSheetByName(n) : b.getSheets()[0]; if (!s) throw new Error('مفيش ورقة اسمها ' + n + '. الموجود: ' + names(b).join('، ')); return s; }`
-const OLD_SCRIPT = 'الكود اللي في حسابك قديم وما بيعرفش يكتب في الجداول. من الأقسام > "Notion وGoogle Drive" دوس "انسخ الكود الجديد"، والصقه مكان القديم واحفظ، وبعدها Deploy > Manage deployments > القلم > New version > Deploy.'
+const NEW_CODE = 'من الأقسام > "Notion وGoogle Drive" دوس "انسخ الكود الجديد"، والصقه مكان القديم واحفظ، وبعدها Deploy > Manage deployments > القلم > New version > Deploy.', OLD_SCRIPT = `الكود اللي في حسابك قديم وما بيعرفش يعمل ده. ${NEW_CODE}`
 export async function drive(p: Platform, d: Drive, body: object): Promise<Row> {
   if (!DRIVE_URL.test(d.url)) throw new ApiError(400, 'الرابط لازم يبدأ بـ https://script.google.com وينتهي بـ exec')
   let r = await p.fetch(d.url, { method: 'POST', timeout: 90_000, max: 2_000_000, headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ ...body, secret: d.secret }) })
@@ -381,6 +385,7 @@ function driveTools(x: RunCtx, d: Drive): Tool[] {
 /** A value as a sheet should keep it. A phone number stays text with its zero, and a formula that calls an outside address is only text. */
 export const cellFor = (v: unknown): string | number | boolean => { if (typeof v === 'number' || typeof v === 'boolean') return v; const s = String(v ?? '').slice(0, 5000); return /^[+0]\d{5,}$/.test(s.replace(/[\s-]/g, '')) || (/^[=+@-]/.test(s) && /import|hyperlink|image|https?:|url/i.test(s)) ? `'${s}` : s }
 const MOST_ROWS = 5000
+export const TURNS_LATER = 'البيانات اتكتبت، بس اتجاه الشيت ما اتقلبش لليمين لأن الكود اللي في حسابك قديم. حدّثه مرة واحدة والاتجاه يتظبط لوحده بعد كده:'
 /** Rows that a small program makes, in a page and a worker that may load nothing. Its chance and its clock are fixed, so it gives the very same rows each time. */
 async function grown(x: RunCtx, code: string, day: number): Promise<unknown> {
   if (!x.p.runPage) throw new Error('الكود مش متاح على الجهاز ده. اكتب الصفوف في rows')
@@ -414,16 +419,18 @@ function sheetTools(x: RunCtx, d: Drive): Tool[] {
   const put = async (body: Row, part = 0) => { const b = JSON.stringify(body); return drive(x.p, d, { act: 'put', key: hex(sha256(bytes(`${x.runId}|${part ? `${part}|` : ''}${b}`))), ...body }) }
   /** Any number of rows, in parts, then counted in the sheet itself: what is said to be there is there. */
   const pour = async (to: Row, rows: unknown[][]): Promise<Row> => {
-    const few = rows.length <= 20, first = await put({ ...to, rows: few ? rows : rows.slice(0, 1) }), id = to.id ?? String(first.url).match(/\/d\/([\w-]+)/)?.[1], at = { id, tab: to.id ? to.tab : '' }, end = first.row + rows.length - 1, fits = () => cells(id, at, `A${end}`).then(() => true, e => { if (e instanceof ApiError) return false; throw e })
+    const few = rows.length <= 20, first = await put({ ...to, turn: true, rows: few ? rows : rows.slice(0, 1) }), id = to.id ?? String(first.url).match(/\/d\/([\w-]+)/)?.[1], at = { id, tab: to.id ? to.tab : '' }, end = first.row + rows.length - 1, fits = () => cells(id, at, `A${end}`).then(() => true, e => { if (e instanceof ApiError) return false; throw e })
     if (!few) {
       // A sheet starts with 1000 rows, and the script from before 5.2.4 cannot add any. A formula that runs over the end makes Google add them, and the rows then take its place.
       const spill = !first.grows && !await fits(), from = first.row + 1
-      if (spill) { await put({ ...at, range: `A${from}`, rows: [[`=SEQUENCE(${rows.length - 1})`]] }); if (!await fits()) { await put({ ...at, range: `A${first.row}`, rows: [rows[0].map(() => ''), rows[0].map(() => '')] }); throw new ApiError(502, `الشيت مفيهوش مكان لـ ${rows.length} صف، وما اتضافش حاجة. ${OLD_SCRIPT.replace(' وما بيعرفش يكتب في الجداول', '')}`) } }
+      if (spill) { await put({ ...at, range: `A${from}`, rows: [[`=SEQUENCE(${rows.length - 1})`]] }); if (!await fits()) { await put({ ...at, range: `A${first.row}`, rows: [rows[0].map(() => ''), rows[0].map(() => '')] }); throw new ApiError(502, `الشيت مفيهوش مكان لـ ${rows.length} صف، وما اتضافش حاجة. الكود اللي في حسابك قديم. ${NEW_CODE}`) } }
       for (let i = 1, part = 1; i < rows.length; i += 500, part++) await put({ ...at, ...(spill ? { range: `A${first.row + i}` } : {}), rows: rows.slice(i, i + 500) }, part)
     }
     const total = Number((await cells(id, at, 'A1')).total); if (total < end) throw new ApiError(502, `الشيت فيه ${total} صف بس، والمفروض يبقوا ${end}. افتحه وشوف وصل لفين: ${first.url}`)
     return { ...first, end, total }
   }
+  /** The script from before 5.2.7 writes the rows and cannot turn the sheet. */
+  const side = (r: Row, rows: unknown[][]) => (r.turns || !rtlOf(rows.slice(0, 5).flat().join(' ')) ? '' : `\n${TURNS_LATER} ${NEW_CODE}`)
   const sheetPdf = async (a: Row) => {
     const id = await sheetOf(a), first = await cells(id, a, ''), got = first.rows as [number, string[]][]
     if (!opt(a, 'find')) while (got.length < first.total && got.length <= 2001) got.push(...((await cells(id, { tab: a.tab }, `A${got.length + 1}:${after(`A${got.length + 1}`, Math.min(1000, first.total - got.length), first.cols)}`)).rows as [number, string[]][]))
@@ -448,12 +455,13 @@ function sheetTools(x: RunCtx, d: Drive): Tool[] {
     tool('قراءة من Google Sheets', 'sheet_read', "Read rows of the user's Google Sheet with their row numbers, and the names of its tabs. Use it to answer from the data in a sheet, and before adding to one or changing it.", { sheet: SHEET, tab: TAB, range: S('A1 notation, only for a part'), find: S('only rows that hold these words') }, ['sheet'], async a => {
       const r = await cells(await sheetOf(a), a); return `${r.name}، ورقة "${r.tab}" (الأوراق: ${(r.tabs as string[]).join('، ')})، ${r.total} صف\n${(r.rows as [number, string[]][]).map(([n, v]) => `${n} | ${v.map(c => String(c).replace(/[|\n]+/g, ' ')).join(' | ')}`).join('\n')}`.slice(0, 60_000)
     }),
-    { settle, resumes: true, ...tool('إضافة في Google Sheets', 'sheet_add', "Add rows at the end of the user's Google Sheet, only when they ask. It writes in the sheet itself, up to 5000 rows in one call, and counts them there. Never make a file for them to import instead.", { sheet: SHEET, tab: TAB, rows: ROWS, ...MANY }, ['sheet'], async a => { const { id, rows } = await adding(a), r = await pour({ id, tab: opt(a, 'tab') }, rows); return `اتضاف ${rows.length} صف في "${r.name}"، ورقة "${r.tab}"، من صف ${r.row} لصف ${r.end}. اتعدّوا في الشيت نفسه، وفيه دلوقتي ${r.total} صف: ${r.url}` },
+    { settle, resumes: true, ...tool('إضافة في Google Sheets', 'sheet_add', "Add rows at the end of the user's Google Sheet, only when they ask. It writes in the sheet itself, up to 5000 rows in one call, and counts them there. Never make a file for them to import instead.", { sheet: SHEET, tab: TAB, rows: ROWS, ...MANY }, ['sheet'], async a => { const { id, rows } = await adding(a), r = await pour({ id, tab: opt(a, 'tab') }, rows); return `اتضاف ${rows.length} صف في "${r.name}"، ورقة "${r.tab}"، من صف ${r.row} لصف ${r.end}. اتعدّوا في الشيت نفسه، وفيه دلوقتي ${r.total} صف: ${r.url}${side(r, rows)}` },
       async a => { const { id, rows } = await adding(a), now = await cells(id, { tab: a.tab }, 'A1'); return `إضافة ${rows.length} صف في Google Sheets\n"${now.name}"، ورقة "${now.tab}"\n${show(rows)}` }) },
     ...(x.p.pdf ? [{ resumes: true, ...tool('PDF من Google Sheets', 'sheet_pdf', "Make one designed PDF straight from the user's Google Sheet, with a full page for each row (each patient, client or student): a summary, an invoice or a printed filled form. Their logo and name go on by themselves. It reads the rows itself, all of them, so do not read the sheet first and do not write its rows in make_document.", { sheet: SHEET, tab: TAB, style: { type: 'string', enum: ['summary', 'invoice', 'form'], description: 'summary for a file of data, invoice for money, form for boxes with a place to sign' }, title: S("title on every page, in the user's language, such as ملخص بيانات المريض"), find: S('only rows that hold these words. Leave it out for all'), columns: { type: 'array', items: { type: 'string' }, description: 'only when they name the columns to show, in order' }, heading: S('column whose value stands big at the top, when it is not the name'), amounts: { type: 'array', items: { type: 'string' }, description: 'for an invoice: the columns to charge and add up, when they say which' }, currency: S('for an invoice, when known'), theme: { type: 'string', enum: ['brand', 'green', 'blue', 'purple', 'orange', 'black'] }, name: S('file name') }, ['sheet', 'title'], sheetPdf) } as Tool] : []),
     tool('تعديل في Google Sheets', 'sheet_edit', "Change cells of the user's Google Sheet, only when they ask. Read the sheet first to find the cells.", { sheet: SHEET, tab: TAB, range: S('the first cell to change, such as B5'), rows: ROWS }, ['sheet', 'range', 'rows'], async a => { const { id, at, rows, now } = await changing(a), r = await put({ id, tab: opt(a, 'tab'), range: at, rows }); return `اتعدل "${r.name}"، ورقة "${r.tab}"، من ${at}: ${r.url}\nاللي كان مكتوب قبلها:\n${show((now.rows as [number, string[]][]).map(z => z[1]))}` },
       async a => { const { at, rows, now } = await changing(a); return `تعديل في Google Sheets\n"${now.name}"، ورقة "${now.tab}"، من ${at}\nقبل:\n${show((now.rows as [number, string[]][]).map(z => z[1]))}\nبعد:\n${show(rows)}` }),
-    { settle, resumes: true, ...tool('جدول جديد في Google Sheets', 'sheet_new', "Make a new Google Sheet in the user's Drive, only when they ask. The first row holds the headings.", { name: S('its name'), rows: ROWS, ...MANY }, ['name'], async a => { const rows = await rowsOf(a), r = await pour({ name: str(a, 'name', 200) }, rows); return `اتعمل الجدول "${r.name}" وفيه ${rows.length} صف: ${r.url}` }, async a => { const rows = await rowsOf(a); return `جدول جديد في Google Sheets: "${str(a, 'name', 200)}" (${rows.length} صف)\n${show(rows)}` }) },
+    tool('اتجاه Google Sheets', 'sheet_direction', "Turn the user's Google Sheet right to left or left to right, when they ask. New sheets and added rows already get the side of their language by themselves, so never explain how to do it by hand.", { sheet: SHEET, tab: TAB, rtl: { type: 'boolean', description: 'true for right to left' } }, ['sheet', 'rtl'], async a => { const r = await drive(x.p, d, { act: 'turn', id: await sheetOf(a), tab: opt(a, 'tab'), rtl: a.rtl === true }); return `الشيت "${r.name}"، ورقة "${r.tab}"، بقى ${a.rtl === true ? 'من اليمين للشمال' : 'من الشمال لليمين'}: ${r.url}` }, async a => `اتجاه Google Sheets: "${str(a, 'sheet', 200)}" يبقى ${a.rtl === true ? 'من اليمين للشمال' : 'من الشمال لليمين'}`),
+    { settle, resumes: true, ...tool('جدول جديد في Google Sheets', 'sheet_new', "Make a new Google Sheet in the user's Drive, only when they ask. The first row holds the headings.", { name: S('its name'), rows: ROWS, ...MANY }, ['name'], async a => { const rows = await rowsOf(a), r = await pour({ name: str(a, 'name', 200) }, rows); return `اتعمل الجدول "${r.name}" وفيه ${rows.length} صف: ${r.url}${side(r, rows)}` }, async a => { const rows = await rowsOf(a); return `جدول جديد في Google Sheets: "${str(a, 'name', 200)}" (${rows.length} صف)\n${show(rows)}` }) },
   ]
 }
 /** The last cell of a block that starts at `at`. */

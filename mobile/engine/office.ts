@@ -2,6 +2,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate'
 import { b64 } from './mail'
 import { bytes, text } from './platform'
 import type { Brand } from './brand'
+import { rtlOf } from './side'
 import { setOf, THEMES, type Look } from './themes'
 
 // Word, Excel, PowerPoint and the page a PDF is printed from. The model writes Markdown or rows; the file format is built here.
@@ -33,7 +34,7 @@ export function sheetsFrom(md: string): Sheet[] {
   return [{ name: ar ? 'النتيجة' : 'Result', rows }]
 }
 export const esc = (s: unknown) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-export const isRtl = (s: string) => /[\u0590-\u08ff]/.test(s)
+export const isRtl = rtlOf
 /** Text split at **bold**; other marks are dropped. */
 const runs = (s: string) => s.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1 ($2)').split(/\*\*/).map((x, i) => ({ text: x.replace(/`|__/g, ''), b: i % 2 === 1 })).filter(r => r.text)
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', OFF = 'http://schemas.openxmlformats.org', REL = `${OFF}/officeDocument/2006/relationships`

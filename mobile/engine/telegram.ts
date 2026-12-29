@@ -1,5 +1,6 @@
 /** What the app writes (Markdown) in the forms that Telegram shows. Every word is escaped here, so text from a page can not become a button, a picture or a tag. */
-const MAX = 3500, AR = /[\u0600-\u06ff]/, RLM = '\u200f'
+import { lineRtl, rtlOf } from './side'
+const MAX = 3500, RLM = '\u200f'
 const RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/, LINE = /^\s*([-*_])(\s*\1){2,}\s*$/, HEAD = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/, ITEM = /^(\s*)(?:([-*+•])|(\d{1,3})[.)])\s+(.*)$/
 type Block = { kind: 'text' | 'quote'; text: string } | { kind: 'head'; text: string; level: number } | { kind: 'item'; text: string; deep: number; n?: string } | { kind: 'code'; text: string } | { kind: 'table'; rows: string[][] } | { kind: 'gap' }
 const isTable = (l: string[], i: number) => l[i].includes('|') && !!l[i + 1]?.includes('|') && RULE.test(l[i + 1])
@@ -45,7 +46,7 @@ const opens = (l: Block[], i: number) => { const b = l[i], next = l.slice(i + 1)
 
 /** For any Telegram, old or new: bold headings, real bullets, and a table told row by row. */
 export function classic(md: string): string {
-  const out: string[] = [], put = (s: string) => out.push(s), rtl = AR.test(md)
+  const out: string[] = [], put = (s: string) => out.push(s), rtl = rtlOf(md)
   const l = blocks(md), parts = l.some((_, i) => opens(l, i))
   for (const [i, b] of l.entries()) {
     if (b.kind === 'gap') put('')
@@ -56,8 +57,8 @@ export function classic(md: string): string {
     else if (b.kind === 'text') put(inline(b.text))
     else if (b.kind === 'table') { const [top, ...rows] = b.rows; for (const [n, r] of rows.entries()) { if (!n || r[0] !== rows[n - 1][0]) { if (out.length && out.at(-1)) put(''); put(`▪️ <b>${esc(flat(r[0]))}</b>`) } r.slice(1).forEach((c, i) => { if (c) put(`• ${inline(top[i + 1] ? `${top[i + 1]}: ${c}` : c)}`) }) } }
   }
-  // A line that begins with an English name would turn to the left, and its Arabic words with it.
-  return out.map(s => (rtl && s && !s.startsWith('<pre>') ? RLM + s : s)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  // A whole English line stands on the left. An Arabic one that begins with an English name would turn to the left, and its Arabic words with it.
+  return out.map(s => (s && !s.startsWith('<pre>') && lineRtl(strip(s), rtl) ? RLM + s : s)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 /** The same words without any marks, as Telegram gives them back in a reply. */
 export const readBack = (md: string) => strip(classic(md)).replace(/[\u200f\s]+/g, ' ').trim()
@@ -86,7 +87,7 @@ export function rich(md: string): { html: string; is_rtl: boolean } | null {
     else if (b.kind === 'text') html += `<p>${inline(b.text)}</p>`
     i++
   }
-  return { html, is_rtl: AR.test(md) }
+  return { html, is_rtl: rtlOf(md) }
 }
 
 /** Cuts a long text between its parts, never inside a word, a row or a mark. A table that is cut has its headings again. The same text is always cut the same way. */

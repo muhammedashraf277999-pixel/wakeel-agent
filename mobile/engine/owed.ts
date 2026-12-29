@@ -41,7 +41,7 @@ export const causeOf = (output: string) => {
   const s = output.replace(/^خطأ: /, '').split('\n')[0].trim(), table = s.startsWith('فيه أكتر من جدول'), names = table || s.startsWith('فيه أكتر من صفحة') ? [...output.matchAll(/^[0-9a-f-]{32,36} \| (.+)$/gm)].map(m => m[1]) : []
   if (names.length) return `عندك أكتر من ${table ? 'جدول' : 'صفحة'} في نوشن: ${names.join('، ')}. قولي ${table ? 'أضيفها في أنهي واحد' : 'أحطها جوه أنهي واحدة'}.`
   if (/^Notion رد بخطأ/.test(s)) return s
-  return !s || s.length > 300 || /\b(id|table|args|jobs|find|\w+_\w+)\b|اسأل المستخدم|الأداة/.test(s) ? null : s
+  return !s || s.length > 300 || /^الكود ما رجّعش|\b(id|table|args|jobs|find|\w+_\w+)\b|اسأل المستخدم|الأداة/.test(s) ? null : s
 }
 export const UNDONE = 'مراجعة قبل التسليم (مش كلام صاحبك): مفيش أي خطوة اتنفذت في الطلب ده'
 
@@ -63,7 +63,8 @@ const SHEET = /شيت|سيتس|جداول جوجل|جدول جوجل|\bsheets?\b
 const PRINT = /pdf|بي ?دي ?[إا]ف|فاتور|فواتير|فورم|نموذج|نماذج|استمار|كارت|\b(?:invoices?|forms?)\b/iu, PUTS = /(?<!\p{L})[وف]?(?:ضيف|[اأ]ضف|زود|سجل|املا|حط|عدل|حدث|add|append|insert)/iu
 /** A request to write in the person's own Google Sheet, which no file made here can stand for. `past` is the talk before it. */
 export function sheetWay(s: string, past: string[] = [], linked = false): boolean {
-  if (s.length > 3000 || !(WRITE.test(s) || ADDS.test(s)) || NOTION.test(s) || /[إا]زاي|كيف|(?<!\p{L})(?:هل|ليه|لماذا)(?!\p{L})|\b(?:how|why)\b/iu.test(s)) return false
+  if (s.length > 3000 || !(WRITE.test(s) || ADDS.test(s) || TURN.test(s)) || NOTION.test(s) || /[إا]زاي|كيف|(?<!\p{L})(?:هل|ليه|لماذا)(?!\p{L})|\b(?:how|why)\b/iu.test(s)) return false
+  if (TURN.test(s) && s.length < 300 && (SHEET.test(s) || (linked && past.slice(-2).some(m => SHEET.test(m) && GOOGLE.test(m))))) return true
   if (PRINT.test(s) && !PUTS.test(s)) return false
   if (!ADDS.test(s) && /لخص|ملخص|تقرير|حلل|تحليل|رسم|summary|report|chart/iu.test(s)) return false
   if (GOOGLE.test(s) && (SHEET.test(s) || /spreadsheets/i.test(s))) return !/(?<!\p{L})من\s+(?:ال)?(?:جوجل|شيت|google)/iu.test(s)
@@ -71,6 +72,21 @@ export function sheetWay(s: string, past: string[] = [], linked = false): boolea
   if (/(?<!\p{L})(?:في|ف|على|علي|جوه|لل)\s*(?:ال)?شيت|(?<!\p{L})(?:ضيف|زود|املا|عدل|حدث)\p{L}*\s+(?:ال)?شيت|\b(?:in|to|into|on) (?:the|my) sheet/iu.test(s)) return true
   return ADDS.test(s) && !ELSEWHERE.test(s) && !/موعد|ميعاد|مصروف|مهم[ةه]|تذكير|صور[ةه]|فيديو|فولدر|بوست|عرض/u.test(s) && past.slice(-2).some(m => SHEET.test(m) && GOOGLE.test(m))
 }
+const TURN = /(?:ال)?يمين|(?:ال)?شمال|(?:ال)?يسار|اتجاه|\brtl\b|right.to.left|left.to.right/iu
+const GO_ON = /(?<!\p{L})[اإأ]نت\p{L}*\s+(?:ال+[يى]\s+)?[تب]\p{L}{2,}|(?<!\p{L})[وف]?(?:[إاأ]عمل|تعمل|ضيف|تضيف|زود|سجل|[اإ]ملا|حط|دخل|[اإأ]كتب|تكتب)(?:هم|ها|ه|هولي|هالي)(?!\p{L})|حاول تاني|جرب تاني|(?<!\p{L})(?:كمل|نفذ)(?!\p{L})|\b(?:you do it|do it yourself|try again|go on|add them)\b/iu
+/** "I want you to make them": a short word that carries on the request before it, when that one was to write in a sheet. */
+export function sheetAgain(s: string, asked: string[], linked = false) {
+  const goes = (z: string) => z.length < 200 && GO_ON.test(z)
+  if (!goes(s) || NOTION.test(s) || FILM.test(s) || KIND.some(([r]) => r.test(s)) || /صور[ةه]|(?<!\p{L})(?:هل|ليه|[إا]زاي)(?!\p{L})/u.test(s)) return false
+  for (let i = asked.length - 1; i >= Math.max(0, asked.length - 5); i--) { if (sheetWay(asked[i], asked.slice(0, i), linked)) return true; if (!goes(asked[i]) && !sheetShort(asked[i])) return false }
+  return false
+}
+/** Only the side of the sheet is to change, and no rows with it. */
+export const turnOnly = (s: string) => TURN.test(s) && !GO_ON.test(s) && !ADDS.test(s.replace(/(?:عدل|حط|حدث)\p{L}*\s+(?:ال)?(?:اتجاه|شيت)/u, ''))
+/** The reply says that a Google Sheet was made or filled, in however long a text. */
+export const claimsSheet = (out: string) => out.split(/\n|[.؟!]\s/).some(l => SAYS_DONE.test(l) && SHEET.test(l) && GOOGLE.test(l))
+/** Work given back to the person, or a promise for later, where the sheet itself is what they want. */
+export const HAND_BACK = /خطوات|[اإ]ضغط|دوس|انقر|استيراد|سيتم (?:[إا]رسال|[إا]نشاء)|هبعتلك|(?<!\p{L})(?:File|Format|Import)(?!\p{L})/iu
 /** A designed file made out of the rows of their sheet: "a page for each patient". */
 export const sheetPage = (s: string, past: string[] = []) => s.length < 3000 && PRINT.test(s) && !PUTS.test(s) && !NOTION.test(s) && (SHEET.test(s) || (/(?:ل?كل|لل?)\s*(?:واحد|مريض|عميل|طالب|موظف|صف|المرض|العملا|الطل)|\b(?:each|every|all)\b/iu.test(s) && past.slice(-4).some(m => SHEET.test(m))))
 /** "I looked in the sheet and only found the old ones." */
