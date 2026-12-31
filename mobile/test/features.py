@@ -31,6 +31,24 @@ print(adb('install', '-r', sys.argv[2])); launch(); find('اعمل الحساب'
 type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); tap('اكتبها تاني', edit=True); adb('shell', 'input', 'text', 'testpass2026'); hide_keyboard(); tap('اعمل الحساب', scroll=True); find('وصّل المساعد الأول', wait=60)
 tabs(); tap('المهام'); tap('وصّل المساعد الأول', wait=30); tap('FreeLLMAPI'); type_in('المفتاح', 'kkkk'); tap('جرّب الاتصال واحفظ', wait=30); find('خليه شغال والموبايل نايم')
 print(adb('install', '-r', sys.argv[1])); adb('logcat', '-c'); launch(); time.sleep(10); tabs(); shot('home')
+# A medicine is saved on a phone that never allowed notifications. Its alert has to come with the app away, the phone asleep, and the app killed.
+def alerts(): return len(re.findall(r'NotificationRecord\([^\n]*channel=alerts', adb('shell', 'dumpsys', 'notification', '--noredact')))
+def saved():
+    go('مواعيد الدوا'); shot('dose-blocked'); says('التنبيهات مقفولة'); type_in('اسم الدوا', 'Concor'); tap('احفظ وفكرني', scroll=True); time.sleep(4); shot('dose-ask')
+    tap('السماح'); time.sleep(3); top(); shot('dose-saved'); print('   ', says('التنبيه الجاي')); says('Concor'); return says('التنبيه في ميعاده')
+def rings(day, first):
+    def run():
+        first(); had = alerts(); adb('shell', 'settings', 'put', 'global', 'auto_time', '0'); print('   clock', adb('shell', 'date', f'01{day:02}08582027.40').strip()); end = time.time() + 240
+        while time.time() < end:
+            if alerts() > had: when = adb('shell', 'date').strip(); shot(f'dose-rang-{day}'); return when
+            time.sleep(4)
+        print(adb('shell', 'dumpsys', 'alarm')[:0], re.findall(r'[^\n]*wakeel[^\n]*', adb('shell', 'dumpsys', 'alarm'))[:12]); raise Miss('no alert came')
+    return run
+def away(): adb('shell', 'input', 'keyevent', '3')
+def asleep(): adb('shell', 'dumpsys', 'battery', 'unplug'); adb('shell', 'input', 'keyevent', '26'); time.sleep(2); print('   ', adb('shell', 'dumpsys', 'deviceidle', 'force-idle').strip())
+def dead(): adb('shell', 'kill', '-9', adb('shell', 'pidof', APP).strip())
+step('dose saved', saved); step('dose rings, app away', rings(4, away)); step('dose rings, asleep', rings(5, asleep)); step('dose rings, killed asleep', rings(6, dead))
+adb('shell', 'dumpsys', 'deviceidle', 'unforce'); adb('shell', 'dumpsys', 'battery', 'reset'); adb('shell', 'input', 'keyevent', '224'); adb('shell', 'wm', 'dismiss-keyguard'); adb('shell', 'cmd', 'statusbar', 'expand-notifications'); time.sleep(2); shot('dose-shade'); adb('shell', 'cmd', 'statusbar', 'collapse'); launch(); time.sleep(5)
 LIST = ['يومك', 'إنتاجيتك', 'مواعيد الدوا', 'الصحة والرياضة', 'الأكل والمشتريات', 'متابعة سعر منتج', 'الاشتراكات والضمانات', 'الأقساط والجمعيات', 'هدف التحويش', 'فواتير البيت', 'صيانة العربية والأجهزة', 'مناسبات العيلة', 'حاسبة الزكاة', 'الورد اليومي', 'قارئ الباركود', 'كاشف النصب', 'مجلس الآراء', 'يكتب بأسلوبك', 'يومياتك', 'شجرة العيلة']
 for i, n in enumerate(LIST):
     def one():
@@ -41,7 +59,7 @@ for i, n in enumerate(LIST):
 def goal(): go('هدف التحويش'); type_in('بتحوش لإيه؟', 'laptop'); type_in('المبلغ', '20000'); tap('احسب وابدأ', scroll=True); top(); return says('laptop')
 def water(): go('الصحة والرياضة'); tap('كوباية'); return says('1 من')
 def pressure(): go('الصحة والرياضة'); type_in('الكبير', '120'); type_in('الصغير', '80'); tap('احفظ', scroll=True); return says('120/80')
-def med(): go('مواعيد الدوا'); type_in('اسم الدوا', 'Concor'); tap('احفظ وفكرني', scroll=True); top(); return says('Concor')
+def med(): go('مواعيد الدوا'); tap('دوا جديد'); type_in('اسم الدوا', 'Panadol'); tap('احفظ وفكرني', scroll=True); top(); return says('Panadol')
 def habit(): go('إنتاجيتك'); type_in('عادة جديدة', 'walking'); tap('ضيف', scroll=True); return says('walking')
 def focus(): go('إنتاجيتك'); tap('ابدأ التركيز', scroll=True); return says('وقّف')
 def due(): go('الأقساط والجمعيات'); l = [n for n in nodes() if 'EditText' in n[1]]; print('   fields', [(x[0], x[2]) for x in l]); type_in(l[0][2] or l[0][0], 'phone'); type_in((l[1][2] or l[1][0]), '500'); tap('احفظ', scroll=True); top(); return says('phone')
