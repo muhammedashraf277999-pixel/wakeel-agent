@@ -1,7 +1,15 @@
+import { LIVE, LIVE_TOOLS } from './live'
+
 /** Notion by its name, and by the ways it is mistyped. */
 export const NOTION = /نو[شسص]ن|[لتي]وشن|نوتش[يو]?ن|نوش[يو]ن|notion/i
 /** Tools that go with a request only when its words call for them, so each step sends less. `more_tools` opens the rest. */
 const GROUPS: [RegExp, string[]][] = [
+  [LIVE, LIVE_TOOLS],
+  [/موقع|مواقع|منتد|جروب|قناة|قناه|قنوات|صفحات|كل الصفح|t\.me\/|forum|thread|website|\bsite\b|channel|group|https?:/i, ['read_site']],
+  [/عاد[ةه]|عادات|يوميا|كل يوم|habit/i, ['habits']],
+  [/ملاحظ|نوت|دوّ?ن|فكرة|افكار|أفكار|قايم|قائم|مشتريات|لست[ةه]|note|list|idea/i, ['notes']],
+  [/ركز|تركيز|بومودورو|مؤقت|تايمر|focus|pomodoro|timer/i, ['focus_timer']],
+  [/نبه|تنبيه|بلغني|عرفني|alert|notify/i, ['smart_alert']],
   [/موعد|مواعيد|يومي كان|عملت [إا]يه|متأخر|متاخر|مراجعة اليوم|wrap.?up|overdue|ميعاد|فكرني|ذكرني|تذكير|تنبيه|تقويم|جدول|كل يوم|يومي|[اأ]سبوع|شهري|بكرة|بكره|النهارده|الساعة|رتب|خطة|تابع|متابعة|remind|calendar|schedule|appointment|every|daily|weekly|tomorrow|today|plan|follow/i, ['add_event', 'list_events', 'finish_event', 'change_event', 'plan_day', 'review_day', 'schedule_task', 'read_calendar', 'add_to_calendar', 'daily_follow', 'make_flow']],
   [/[اأ]خبار|موضوع|مواضيع|[اأ]سعار|سعر|ملخص|راقب|مراقب|شيل|news|topic|price|watch|summary/i, ['daily_follow']],
   [/صرف|مصروف|مصاريف|دفعت|اشتريت|ميزانية|فلوس|spen[dt]|expense|budget|paid/i, ['add_expense', 'expense_report']],
@@ -14,7 +22,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/اتعلم|علمني|كورس|درس|دروس|[اإ]شرح|ذاكر|مذاكرة|امتحان|اختبار|كروت|مادة|learn|course|lesson|study|exam|quiz|cards|teach/i, ['make_cards', 'set_lessons', 'make_quiz', 'note_learner']],
   [/قلت|قولت|قلنا|اتكلمنا|كلمتك|قبل كده|فاكر|محادث|ملاحظ|سبق|المرة اللي فاتت|last time|earlier|before|remember|we (said|talked)|notes?\b/i, ['search_chats']],
   [/صور|ارسم|رسم|رسمة|لوجو|شعار|بوستر|تصميم|صمم|غلاف|[اإ]علان|بوست|بانر|كارت|عرض|شرائح|picture|image|photo|draw|logo|poster|design|banner|cover|slide|presentation|powerpoint/i, ['make_image', 'make_design', 'make_chart', 'draw_shape']],
-  [/صور[ةهت]|الصور|فاتور|فواتير|روشت|وصل|سكان|بخط|حس+ّ?ن|وضّ?ح|استخرج|picture|image|photo|invoice|receipt|scan|enhance|extract/i, ['picture_data', 'enhance_picture', 'list_files']],
+  [/صور[ةهت]|الصور|فاتور|فواتير|روشت|وصل|سكان|بخط|خلفي[ةه]|برواز|حس+ّ?ن|وضّ?ح|استخرج|picture|image|photo|invoice|receipt|scan|enhance|extract/i, ['picture_data', 'enhance_picture', 'edit_picture', 'change_picture', 'list_files']],
   [/مثلث|مربع|مستطيل|مخمس|سداسي|مسدس|مثمن|دايرة|دائرة|هندسي|هندسة|polygon|hexagon|triangle|circle|geometr/i, ['draw_shape', 'make_image']],
   [/فيديو|مونتاج|ريلز|ريل\b|انيميشن|[أا]نيميشن|كرتون|video|reel|animation|cartoon/i, ['make_video']],
   [/رسم بياني|بيان|شارت|تقرير|[اإ]حصا|نسب|مبيعات|أرقام|ارقام|عرض|شرائح|chart|graph|report|statistic|sales|figures|slide|presentation/i, ['make_chart', 'analyze_table']],

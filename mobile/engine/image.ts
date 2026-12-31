@@ -1,4 +1,4 @@
-import type { Platform } from './platform'
+import type { Platform, Res } from './platform'
 import { bytes, hex, NetworkError, text } from './platform'
 
 /** The person's own Cloudflare account. Its free plan stops with an error at the daily limit and never charges. */
@@ -12,12 +12,25 @@ export async function cloudflareImage(p: Platform, c: Cloudflare, prompt: string
   const [width, height] = shape === 'square' ? [1024, 1024] : SIZES[shape] ?? [1024, 1024], mark = `w${hex(p.random(12))}`, said = prompt.slice(0, 2048)
   let r = test ? null : await run('flux-2-klein-4b', `multipart/form-data; boundary=${mark}`, bytes(`${Object.entries({ prompt: said, width, height }).map(([k, v]) => `--${mark}\r\ncontent-disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`).join('')}--${mark}--\r\n`))
   if (!r || (r.status !== 200 && ![401, 403, 429].includes(r.status))) r = await run('flux-1-schnell', 'application/json', JSON.stringify({ prompt: shape === 'square' ? said : `${said.slice(0, 2000)}, ${shape} composition`, steps: test ? 1 : 8 }))
+  return pictureIn(r)
+}
+/** The picture in Cloudflare's answer, or why there is none. */
+function pictureIn(r: Res): Uint8Array {
   const j = (() => { try { return JSON.parse(text(r.body)) as { result?: { image?: string }; errors?: { code?: number; message?: string }[] } } catch { return {} } })()
   if (r.status === 401 || r.status === 403) throw new Error('Cloudflare رفض المفتاح. اتأكد من رقم الحساب، وإن المفتاح له صلاحية Workers AI.')
   if (r.status === 404 || (r.status === 400 && /account|route/i.test(j.errors?.[0]?.message ?? ''))) throw new Error('رقم حساب Cloudflare مش صحيح. انسخه من صفحة Workers AI.')
   if (r.status === 429 || /neurons|allocation/i.test(j.errors?.[0]?.message ?? '')) throw new Error('الصور المجانية في Cloudflare خلصت النهارده. بترجع 2 أو 3 الفجر بتوقيت مصر.')
   if (r.status !== 200 || !j.result?.image) throw new Error(`Cloudflare معملش الصورة: ${(j.errors?.[0]?.message ?? `خطأ ${r.status}`).slice(0, 200)}`)
   return Uint8Array.from(atob(j.result.image), x => x.charCodeAt(0))
+}
+/** A picture drawn again from the person's own ones, with one change. */
+export async function changeImage(p: Platform, c: Cloudflare, change: string, pictures: Uint8Array[], [width, height]: number[]): Promise<Uint8Array> {
+  if (!change.trim()) throw new Error('اكتب التغيير المطلوب')
+  if (BANNED.test(change) || /عريان|عاري|ملط|(?<!\p{L})ملابس داخلي|[إا]باحي/u.test(change)) throw new Error('التعديل ده مش مسموح بيه')
+  const mark = `w${hex(p.random(12))}`, parts: Uint8Array[] = Object.entries({ prompt: `${change}. Keep everything else in image 0 the same.`, width, height }).map(([k, v]) => bytes(`--${mark}\r\ncontent-disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`))
+  for (const [i, d] of pictures.entries()) parts.push(bytes(`--${mark}\r\ncontent-disposition: form-data; name="input_image_${i}"; filename="${i}.jpg"\r\ncontent-type: image/jpeg\r\n\r\n`), d, bytes('\r\n'))
+  parts.push(bytes(`--${mark}--\r\n`)); const body = new Uint8Array(parts.reduce((n, z) => n + z.length, 0)); let at = 0; for (const z of parts) { body.set(z, at); at += z.length }
+  return pictureIn(await p.fetch(`${CF}${c.account}/ai/run/@cf/black-forest-labs/flux-2-klein-4b`, { method: 'POST', timeout: 120_000, max: 20_000_000, headers: { authorization: `Bearer ${c.token}`, 'content-type': `multipart/form-data; boundary=${mark}` }, body }))
 }
 /** A public service that needs no key: smaller pictures, one every 45 seconds, and anyone with the address can see the result. */
 async function publicImage(p: Platform, prompt: string, shape: string): Promise<Uint8Array> {

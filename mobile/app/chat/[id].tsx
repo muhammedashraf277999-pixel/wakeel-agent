@@ -18,10 +18,12 @@ import { Wrong } from '../../components/wrong'
 import { Call, Mic, Speak, type Heed } from '../../components/voice'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, t } from '../../lib/i18n'
+import { nextSteps } from '../../lib/next'
 import { copyText, pickPhotos, pickToAsk } from '../../lib/transfer'
 
 type Mode = 'auto' | 'assistant' | 'teacher'
 type Message = { mode: 'assistant' | 'teacher' | null; id: string; prompt: string; status: string; images: number; quiz: string | null; result: string | null; error: string | null; notes: Notes; files: { id: string; name: string }[]; steps: { id: string; name: string; title: string; status: string; args: string | null }[] }
+
 const ended = ['done', 'failed', 'cancelled']
 const starts = (): [IconName, string][] => [['bulb-outline', t('اشرحلي ببساطة: ', 'Explain simply: ')], ['search-outline', t('ابحثلي عن آخر أخبار ', 'Find the latest news about ')], ['logo-youtube', t('لخصلي الفيديو ده بأهم نقاطه: ', 'Summarize this video with its key points: ')], ['document-text-outline', t('اعمل لي ملف Word عن ', 'Make me a Word file about ')], ['image-outline', t('ارسم لي صورة: ', 'Draw me a picture: ')]]
 
@@ -104,6 +106,7 @@ export default function Chat() {
         {m.result ? <NotesLine notes={m.notes} /> : null}
         {m === newest && m.result ? <Acts><Act icon={copied === m.id ? 'checkmark' : 'copy-outline'} title={copied === m.id ? t('اتنسخ', 'Copied') : t('انسخ', 'Copy')} onPress={() => { copyText(m.result!).then(() => setCopied(m.id), () => {}) }} /><Speak text={m.result} /><Act icon="share-social-outline" title={t('مشاركة', 'Share')} onPress={() => { Share.share({ message: m.result! }).catch(() => {}) }} />
           {m.status === 'done' && !call ? <><SaveAs title={m === list[0] && q.data?.title ? q.data.title : m.prompt} text={m.result} /><EditPart key={`e${m.id}`} task={m.id} text={m.result} onDone={fresh} /><Wrong task={m.id} onDone={fresh} /></> : null}</Acts> : null}
+        {m === newest && m.result && m.status === 'done' && !call && !q.data?.course ? <Acts>{nextSteps({ result: m.result, files: m.files.map(f => f.name), used: m.steps.filter(s => s.status === 'done').map(s => s.name) }).map(s => <Act key={s.label} icon="arrow-redo-outline" title={s.label} disabled={busy} onPress={() => (s.fill ? setText(s.say) : act(async () => { await api('POST', `/chats/${id}`, { id: uuidv7(), typed: true, ...how, text: s.say }); await fresh() }))} />)}</Acts> : null}
       </> : m.status === 'waiting_approval' ? null : <Saying chat={id} id={m.id} onEnd={fresh}><Waiting status={m.status} /><Row><ActivityIndicator color={c.accent} /><T size={14} dim style={{ flex: 1 }}>{m.status === 'scheduled' ? t('في الدور', 'In line') : m.status.startsWith('waiting') ? t('محفوظ، وهيكمل لوحده', 'Saved, and goes on by itself') : step && step.status !== 'done' ? step.title : step ? t(`خلّص: ${step.title}، وبيكمّل`, `Finished: ${step.title}, continuing`) : t('بيفكر', 'Thinking')}</T></Row></Saying>}
     </View> })}
     {q.data && list.length && !live && !call ? <Room kind="chat" id={id} now={q.data.space} /> : null}

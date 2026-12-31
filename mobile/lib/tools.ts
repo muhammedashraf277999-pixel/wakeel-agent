@@ -51,6 +51,8 @@ export const sections = (): Section[] => [
     { label: t('اكتب رسالة', 'Write a message'), hint: t('اعتذار للمدير عن تأخير التقرير يومين', 'An apology to my manager for a late report'), want: 'اكتب لي الرسالة دي جاهزة للنسخ، بنسختين: واحدة رسمية وواحدة ودودة. قصيرة ومن غير كلام محفوظ. ما تبعتهاش.' },
     { label: t('خطة', 'A plan'), hint: t('أنقل شقة خلال شهر', 'Move to a new flat within a month'), want: 'اعمل لي خطة تنفيذ خطوة بخطوة بمواعيد في جدول، واللي محتاجه لكل خطوة، وإيه ممكن يعطلها. لو ناقص معلومة تفرق اسألني قبل ما تبدأ.' },
   ], lists: [{ title: t('يومك ومهامك', 'Your day and tasks'), list: [
+      ['partly-sunny', t('يومك', 'Your day'), '/day', 'طقس جو حرارة مطر صلاة أذان مواقيت دولار عملات دهب ذهب أسعار تنبيه weather prayer currency gold alert today'],
+      ['timer', t('إنتاجيتك', 'Your focus'), '/focus', 'تركيز بومودورو مؤقت عادات عادة ملاحظات نوت قايمة مشتريات إنتاجية focus pomodoro habits notes lists productivity'],
       ['briefcase', t('العملاء والمشاريع', 'Clients and projects'), '/spaces', 'عميل عملاء مشروع مساحة مساحات فولدر قفل بصمة متابعة client customer room lock'],
       ['receipt', t('الفواتير وعروض السعر', 'Invoices and quotes'), '/bills', 'فاتورة فواتير دفع متأخر عرض سعر تحصيل فلوس invoice quote paid late'],
       ['stats-chart', t('تقرير الأسبوع', 'Weekly report'), '/weekly', 'أسبوعي شغل مصاريف ملخص week report'],

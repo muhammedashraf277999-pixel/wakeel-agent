@@ -55,7 +55,7 @@ export const CLOSED = /(^|\.)(facebook|fb|instagram|tiktok|twitter|x|snapchat|ne
 /** These sites need the person's own login or forbid automatic reading. Said plainly, so the agent takes the other way at once. */
 export const closedSite = (url: string) => {
   const host = url.match(/^https?:\/\/([^/?#:]+)/i)?.[1].toLowerCase() ?? '', on = (d: string) => host === d || host.endsWith(`.${d}`)
-  if (CLOSED.test(host)) return 'الموقع ده محتاج تسجيل دخول وشروطه بتمنع القراءة الآلية، فمش هفتحه. اعتمد على العنوان والوصف اللي في نتايج البحث، أو اطلب من صاحبك ينسخ البوست أو يرفع الفيديو أو الملف هنا.'
+  if (CLOSED.test(host)) return 'الموقع ده محتاج تسجيل دخول وشروطه بتمنع القراءة الآلية، فمش هفتحه. اعتمد على العنوان والوصف اللي في نتايج البحث، أو اطلب من صاحبك ينسخ البوست أو يبعت سكرين شوت منه أو يرفع الفيديو أو الملف هنا.'
   if (on('coursera.org')) return 'شروط Coursera بتمنع القراءة الآلية والذكاء الاصطناعي. رشّح الكورس من عنوانه ووصفه في نتايج البحث، ودوّر على بديل مفتوح زي يوتيوب أو MIT OpenCourseWare لو محتاج تلخص المحتوى نفسه.'
   if ((on('youtube.com') && !/\/(playlist|channel\/)/.test(url)) || on('youtu.be')) return 'لو ده فيديو استخدم watch_video. ولو قناة أو نتايج بحث، ابحث بـ web_search واكتب site:youtube.com مع الموضوع، أو اطلب رابط قايمة تشغيل.'
   return null
@@ -171,21 +171,24 @@ function densest(doc: HTMLElement) {
   const top = [...by].sort((a, b) => b[1] - a[1])[0]; return top && top[1] > 600 && top[1] > all * 0.6 ? top[0] : null
 }
 /** The article itself, without menus and side columns. */
-export function pageText(html: string, most = 12_000) {
+export function pageText(html: string, most = 12_000, /** The page's own address, for links written without it. */ at0 = '') {
   const doc = parse(html, { blockTextElements: { script: true, style: false, noscript: false } })
   let told = ''
   const paid = /"isAccessibleForFree"\s*:\s*"?false/i.test(html) // the publisher asks for a subscription, so only what it shows to everyone is used
   if (!paid) for (const s of doc.querySelectorAll('script')) if (s.getAttribute('type') === 'application/ld+json') told = [told, ...[...s.rawText.matchAll(/"articleBody"\s*:\s*("(?:[^"\\]|\\.)*")/g)].map(m => { try { return parse(JSON.parse(m[1].replace(/[\n\r\t]/g, ' '))).structuredText } catch { return '' } })].sort((a, b) => b.length - a.length)[0]
   const day = pageDates(html), title = clean(doc.querySelector('title')?.text), summary = doc.querySelector('meta[name=description]')?.getAttribute('content') ?? '', about = [stamp(day.made, day.changed), summary].filter(Boolean).join(' ')
   if (paid) return `${title}\n${about}\n\n(المقال باشتراك مدفوع، وده اللي الجريدة بتعرضه للكل. اكتفي بيه وقول إنه باشتراك.)`
-  const scripts = doc.querySelectorAll('script').map(s => s.rawText)
+  const gate = !!doc.querySelector('input[type=password]'), scripts = doc.querySelectorAll('script').map(s => s.rawText)
   doc.querySelectorAll('script,style,noscript,svg,nav,footer,aside,form,iframe,button').forEach(n => n.remove())
   const size = (n: HTMLElement) => n.structuredText.length
   const story = [...doc.querySelectorAll('article'), ...doc.querySelectorAll('main'), ...doc.querySelectorAll('[role=main]')].sort((a, b) => size(b) - size(a))[0]
-  const at = story && size(story) > 300 ? story : densest(doc) ?? doc, body = at.structuredText.replace(/<!doctype[^>]*>/i, '').replace(/\n{3,}/g, '\n\n').trim()
-  const links = at.querySelectorAll('a').filter(a => web(a.getAttribute('href') ?? '') && clean(a.text)).slice(0, 40).map(a => `${clean(a.text).slice(0, 80)}: ${a.getAttribute('href')}`)
+  // In a forum each post is an article of its own, so the longest one is not the page.
+  const posts = doc.querySelectorAll('article').filter(n => size(n) > 60 && !n.parentNode?.closest?.('article')), thread = posts.length > 2 && !!story && posts.reduce((n, z) => n + size(z), 0) > size(story) * 1.6
+  const at = thread ? doc : story && size(story) > 300 ? story : densest(doc) ?? doc, body = (thread ? posts.map(z => z.structuredText.trim()).join('\n\n---\n\n') : at.structuredText).replace(/<!doctype[^>]*>/i, '').replace(/\n{3,}/g, '\n\n').trim()
+  const links = at.querySelectorAll('a').flatMap(a => { let u = a.getAttribute('href') ?? ''; if (at0 && u && !/^[a-z]+:|^#/i.test(u)) try { u = new URL(u, at0).href } catch { return [] } return web(u) && clean(a.text) ? [`${clean(a.text).slice(0, 80)}: ${u}`] : [] }).slice(0, 40)
   let main = told.length > body.length / 2 ? told : body
   if (main.length < 600) { const more = carried(html, scripts); if (more.length > main.length * 1.5 && more.length > 200) main = more }
+  if (gate && main.length < 900) throw new Error('الصفحة دي ورا تسجيل دخول، ومن غيره محتواها مش ظاهر لحد. قول لصاحبك كده بوضوح، ودوّر على نفس المحتوى في مكان مفتوح.')
   if (main.length < 80 && summary.length < 80) throw new Error('الصفحة دي بتتعرض بالجافاسكريبت أو محتاجة تسجيل دخول، فمقدرتش أقرا محتواها. جرّب مصدر تاني.')
   return `${title}\n${about}\n\n${main.slice(0, most)}\n\nروابط:\n${links.join('\n')}`
 }
