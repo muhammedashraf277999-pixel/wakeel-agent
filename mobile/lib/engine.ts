@@ -40,11 +40,11 @@ const folder: NonNullable<Platform['folder']> = {
     const size = f.size ?? 0
     if (!tail || size <= tail) { if (size > 50_000_000) throw new Error('الملف كبير جداً'); return f.bytes() }
     const h = f.open(FileMode.ReadOnly)
-    try { h.offset = size - tail; return h.readBytes(tail) } finally { h.close() }
+    try { h.offset = size - tail; return h.readBytesSync(tail) } finally { h.close() }
   },
-  async write(root, path, data) { made(root, path).write(data) },
+  async write(root, path, data) { await made(root, path).write(data) },
   async size(root, path) { const f = find(root, path); return f instanceof File ? f.size ?? 0 : null },
-  async append(root, path, data, fresh) { const h = made(root, path).open(fresh ? FileMode.Truncate : FileMode.Append); try { h.writeBytes(data) } finally { h.close() } },
+  async append(root, path, data, fresh) { const h = made(root, path).open(fresh ? FileMode.Truncate : FileMode.Append); try { await h.writeBytes(data) } finally { h.close() } },
   async remove(root, path) { const f = find(root, path); if (!(f instanceof File)) throw new Error('الملف غير موجود'); f.delete() },
 }
 const saying = new Map<number, (piece: string) => void>()

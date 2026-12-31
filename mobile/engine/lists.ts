@@ -152,13 +152,25 @@ async function save(x: { p: Platform; db: Db }, root: string, l: List, i: Video,
     try { await f.append(root, path, r.body, at === 0) } catch (e) { throw new Full((e as Error).message) }
     at += r.body.length; if (at < total && !await step(at, total)) return false
   }
+  // What the phone says it holds is what counts, not what was sent to it.
+  const held = await f.size(root, path); if (held !== total) throw new Error('الملف مااتكتبش كامل على الجهاز. جرّب تاني، أو اختار فولدر على ذاكرة الموبايل نفسها')
   return true
 }
+/** Version 5.7.0 could leave videos empty and call them saved. Those are fetched again. */
+async function refill(x: { p: Platform; db: Db }) {
+  const root = await rootOf(x.db); if (!root) return
+  for (const l of await listsOf(x.db)) if (l.kind === 'files') {
+    const empty: string[] = []; for (const i of l.items) if (i.state === 'done' && i.path && i.size && await x.p.folder!.size(root.root, i.path).catch(() => null) === 0) empty.push(i.id)
+    if (empty.length) await edit(x.db, l.id, z => { for (const i of z.items) if (empty.includes(i.id)) i.state = 'wait'; if (z.state === 'done') z.state = 'on' })
+  }
+}
+const checked = new WeakSet<Db>()
 /** Works through every list that is on, one video at a time. Called again, it only makes sure the work goes on. */
 export async function pump(x: { p: Platform; db: Db; live: () => boolean; tell: (title: string, body: string) => void }) {
   if (!x.p.folder) return; const mine = running.get(x.db); if (mine) { mine.again = true; return }
   const me = { now: null as Now | null, again: false }; running.set(x.db, me)
   try {
+    if (!checked.has(x.db)) { await refill(x); checked.add(x.db) }
     do { me.again = false
       for (let l: List | undefined; x.live() && (l = (await listsOf(x.db)).find(z => z.kind === 'files' && z.state === 'on'));) {
         const list = l, root = await rootOf(x.db), n = list.items.findIndex(i => i.state === 'wait'), i = list.items[n]

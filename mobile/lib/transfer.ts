@@ -8,17 +8,17 @@ const shared = new Directory(Paths.cache, 'shared')
 let timer: ReturnType<typeof setTimeout> | undefined
 /** No plain copy stays on the phone: also called when the app starts. */
 export const clearShared = () => { if (shared.exists) shared.delete() }
-function laid({ name, data }: { name: string; data: Uint8Array }) {
+async function laid({ name, data }: { name: string; data: Uint8Array }) {
   clearShared(); shared.create()
   const f = new File(shared, name)
-  f.create(); f.write(data)
+  f.create(); await f.write(data) // opened only once it is all there
   clearTimeout(timer); timer = setTimeout(clearShared, 10 * 60_000) // the other app may still be reading it after the share screen closes
   return f
 }
 type Kept = { name: string; mime: string; data: Uint8Array }
-export const saveBytes = async (k: Kept) => { await Sharing.shareAsync(laid(k).uri) }
+export const saveBytes = async (k: Kept) => { await Sharing.shareAsync((await laid(k)).uri) }
 /** In the app that reads it, or the share window when there is none. */
-export const openFile = async (id: string) => { const k = await api<Kept>('GET', `/files/${id}`), f = laid(k); if (!Native.view(k.name, k.mime)) await Sharing.shareAsync(f.uri) }
+export const openFile = async (id: string) => { const k = await api<Kept>('GET', `/files/${id}`), f = await laid(k); if (!Native.view(k.name, k.mime)) await Sharing.shareAsync(f.uri) }
 export const shareFile = async (id: string) => saveBytes(await api('GET', `/files/${id}`))
 const VIDEO = /\.(mp4|m4v|webm|mov|3gp|mkv|avi)$/i, isVideo = (f: Picked) => f.mime.startsWith('video/') || VIDEO.test(f.name)
 export const isPhoto = (f: { name: string; mime?: string }) => !!f.mime?.startsWith('image/') && f.mime !== 'image/svg+xml' || /\.(jpe?g|png|webp|heic|heif|gif|bmp|jfif|avif)$/i.test(f.name)
