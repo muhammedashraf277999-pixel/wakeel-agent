@@ -6,7 +6,7 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy: { matrix: { ref: [055a6a56552d1f5c905fb9bad2e592985051ffb2, 1a31e20fa39c1a495c5274161ae3c8f93ed49c49] } }
+    strategy: { matrix: { ref: [1a31e20fa39c1a495c5274161ae3c8f93ed49c49, bed284199b99d6943e7154e038a6e7b1f351926b] } }
     steps:
       - uses: actions/cache@v4
         id: apk
@@ -25,20 +25,20 @@ jobs:
   lock:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
-        with: { path: app.apk, key: lock-055a6a56552d1f5c905fb9bad2e592985051ffb2, fail-on-cache-miss: true }
+        with: { path: app.apk, key: lock-1a31e20fa39c1a495c5274161ae3c8f93ed49c49, fail-on-cache-miss: true }
       - run: mv app.apk mobile/old.apk
       - uses: actions/cache/restore@v4
-        with: { path: app.apk, key: lock-1a31e20fa39c1a495c5274161ae3c8f93ed49c49, fail-on-cache-miss: true }
+        with: { path: app.apk, key: lock-bed284199b99d6943e7154e038a6e7b1f351926b, fail-on-cache-miss: true }
       - run: |
           mv app.apk mobile/new.apk; pip install --quiet pillow || pip install --quiet --break-system-packages pillow
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, disable-animations: true, working-directory: mobile, script: python3 -u test/photo.py new.apk old.apk }
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, disable-animations: true, working-directory: mobile, script: python3 -u test/features.py new.apk old.apk }
       - if: always()
         run: cd mobile && bash ../.github/keep.sh shots-photo shot-*
         env: { GH_TOKEN: "${{ github.token }}" }
