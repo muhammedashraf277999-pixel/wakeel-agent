@@ -32,6 +32,8 @@ import { strayLinks, strayNumbers } from './facts'
 import { FRESH, stamped, timely } from './fresh'
 import { addMed, addRenewal, careAsk, CARE, CARE_NOTE, careLine, careOf, daysLeft, doseTaken, dropCare, dueDoses, duePrices, dueRenewals, EVERY, goodDay, addMonths, KINDS, laterDose, lowMeds, monthly, nextDose, nextOn, refill, takeDose, today as dosesOf, watchPrice } from './care'
 import { NO_CODE, productOf, readCode } from './barcode'
+import { findCourses } from './open'
+import { addList, dropList, listsOf, listView, nowOf, pauseList, pump, QUALITIES, seenVideo, startList } from './lists'
 import { alarms, ateMeal, didMove, doctorFirst, dueFit, fitAsk, fitOf, fitView, FIT_ASKS, FIT_NOTE, nextFit, profile as fitProfile, setAlarms, setFit, shopping, swapMeal } from './fit'
 import { addHealth, bmi, doctorPdf, dropHealth, eaten, entry as healthEntry, HEALTH, HEALTH_NOTE, healthAsk, healthOf, week as weekMoves, type Kind as HealthKind } from './health'
 import { addDiary, aheadOf, CARE_LINE, describeStyle, diaryLine, diaryOf, dropDiary, forgetStyle, inDanger, learnStyle, lookBack, month as monthKey, monthOf, peopleIn, scamCheck, setStyle, styleFrom, styleNote, styleOf, wiseAsk } from './wise'
@@ -1119,6 +1121,8 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     return j
   }
   let waking: { at: number | null; told: number } = { at: null, told: 0 }, pricing = false
+  /** Goes on with the lists of videos, beside everything else. */
+  const saveLists = (x: Session) => void pump({ p, db: x.db, live: () => x.live, tell: (a, b) => { p.notify(a, b); void linked(x.db).then(l => l && say(l.token, l.chat, `${a}\n${b}`)).catch(() => {}) } }).catch(() => {})
   async function remind(x: Session) {
     const l = await linked(x.db)
     // Medicine comes first: nothing else that is slow or fails may hold a dose back.
@@ -1136,7 +1140,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
     // Told again each minute, for the permission may have been given since.
     const pray = duePrayer(await mineOf(x.db)), soon = p.wakeAt ? (await x.db.one<{ at: number | null }>("select min(at) as at from (select min(alert_at) as at from event where done = 0 and alert_at > ? union all select min(next_run_at) from task where status = 'scheduled' and home is null and next_run_at > ? union all select min(at) from post where done = 0 and at > ?)", Date.now(), Date.now(), Date.now()))!.at : null, ends = [soon, pray?.next, (await lifeOf(x.db)).focus?.until, nextDose(await careOf(x.db)), nextWird(await keepOf(x.db)), nextFit(await fitOf(x.db))].filter((n): n is number => !!n), next = ends.length ? Math.min(...ends) : null
     if (p.wakeAt && (next !== waking.at || Date.now() - waking.told > 60_000)) { p.wakeAt(next); waking = { at: next, told: Date.now() } }
-    await glance(x).catch(() => {}); await autoBackup(x)
+    await glance(x).catch(() => {}); saveLists(x); await autoBackup(x)
     const hour = new Date().getHours(), today = new Date().toDateString()
     if (hour >= 10 && hour < 22 && await setting(x.db, 'review_day') !== today) {
       const r = await x.db.one<{ n: number; title: string }>('select count(*) as n, c.title from lesson l join course c on c.id = l.course_id where l.review_at <= ?', Date.now())
@@ -1700,6 +1704,13 @@ if (!await setting(q, 'learn_off') && safeRule(b.why)) await saveRule(q, b.memor
     ['POST', /^\/diary$/, on(z.object({ id: id36, text: z.string().trim().min(2).max(5000), mood: z.number().int().min(1).max(5).nullable() }).strict(), async (b, _m, { db }) => ({ text: await db.tx(q => addDiary(q, b.id, b.text, b.mood)) }))],
     ['POST', /^\/diary\/look$/, on(z.object({ month: monthKey }).strict(), async (b, _m, { db }) => { const ask = await asking(db, 'deep'); await lookBack(db, (_k, m) => ask(m), b.month) })],
     ['DELETE', new RegExp(`^/diary/${ID}$`), on(none, async (_b, m, { db }) => { if (!await db.tx(q => dropDiary(q, m[1]))) throw new ApiError(404, 'غير موجود'); await audit(db, 'diary_deleted') })],
+    ['GET', /^\/lists$/, async (_b, _m, { db }) => ({ can: !!p.folder, folder: (await rootOf(db))?.name ?? null, now: nowOf(db), lists: (await listsOf(db)).map(listView) })],
+    ['POST', /^\/lists$/, on(z.object({ id: z.uuid(), source: z.string().trim().min(8).max(20_000), name: z.string().trim().max(120).optional() }).strict(), async (b, _m, { db }) => listView(await addList(p, db, uid, b.id, b.source, b.name)))],
+    ['POST', /^\/lists\/find$/, on(z.object({ words: z.string().trim().min(2).max(80) }).strict(), async b => findCourses(p, b.words))],
+    ['POST', new RegExp(`^/lists/${ID}/start$`), on(z.object({ quality: z.enum(QUALITIES), skip: z.array(z.uuid()).max(300) }).strict(), async (b, m, x) => { await startList(x.db, m[1], b.quality, b.skip); saveLists(x) })],
+    ['POST', new RegExp(`^/lists/${ID}/pause$`), on(none, async (_b, m, { db }) => { await pauseList(db, m[1]) })],
+    ['POST', new RegExp(`^/lists/${ID}/seen$`), on(z.object({ video: z.uuid(), seen: z.boolean() }).strict(), async (b, m, { db }) => { await seenVideo(db, m[1], b.video, b.seen) })],
+    ['DELETE', new RegExp(`^/lists/${ID}$`), on(none, async (_b, m, { db }) => dropList(db, m[1]))],
     ['GET', /^\/fit$/, async (_b, _m, { db }) => fitView(await fitOf(db))],
     ['POST', /^\/fit$/, on(fitProfile, async (b, _m, { db }) => ({ text: await db.tx(q => setFit(q, b)) }))],
     ['POST', /^\/fit\/alarms$/, on(alarms, async (b, _m, { db }) => ({ text: await db.tx(q => setAlarms(q, b)) }))],

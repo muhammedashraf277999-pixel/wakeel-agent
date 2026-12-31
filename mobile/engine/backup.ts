@@ -51,7 +51,7 @@ export async function importAll(q: Q, data: Record<string, Row[]>) {
   }
 }
 /** These belong to one device. */
-export const LOCAL = ['folder', 'autobackup', 'autobackup_state', 'lanes', 'sync', 'device']
+export const LOCAL = ['folder', 'lists', 'autobackup', 'autobackup_state', 'lanes', 'sync', 'device']
 type Stamp = { at: number; gone: number }
 const stamps = (l: Row[]) => new Map(l.map(r => [`${r.t}/${r.id}`, { at: r.at, gone: r.gone } as Stamp]))
 /** Adds a copy to what is here, row by row: the later edit of each row stays, and what was deleted after the copy was made stays deleted. Runs inside one transaction. */

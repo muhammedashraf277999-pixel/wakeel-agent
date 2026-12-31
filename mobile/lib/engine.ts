@@ -8,11 +8,20 @@ import { delSecret, getSecret, setSecret } from './secure'
 
 const phone = <T>(p: Promise<T>) => p.catch((e: { code?: string; message: string }): never => { throw e.code === 'ERR_LOCKED' ? new LockedError(e.message) : e.code === 'ERR_STOPPED' ? new StoppedByUser(e.message) : new Error(e.message) })
 const net = <T>(p: Promise<T>) => p.catch((e: { code?: string; message: string }): never => { throw e.code === 'ERR_NETWORK' ? new NetworkError('لا يوجد اتصال') : new Error(e.message) })
-const mimeOf = (path: string) => ({ txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', html: 'text/html', pdf: 'application/pdf', jpg: 'image/jpeg', png: 'image/png' })[path.split('.').at(-1)!.toLowerCase()] ?? 'application/octet-stream' // an unknown type keeps the name as written
+const mimeOf = (path: string) => ({ txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', html: 'text/html', pdf: 'application/pdf', jpg: 'image/jpeg', png: 'image/png', mp4: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', mov: 'video/quicktime' })[path.split('.').at(-1)!.toLowerCase()] ?? 'application/octet-stream' // an unknown type keeps the name as written
 function find(root: string, path: string) {
   let at: Directory | File = new Directory(root)
   for (const name of path.split('/')) { const hit: Directory | File | undefined = at instanceof Directory ? at.list().find(x => x.name === name) : undefined; if (!hit) return null; at = hit }
   return at
+}
+/** The file itself, made with the folders above it when it is not there. */
+function made(root: string, path: string): File {
+  const parts = path.split('/'), name = parts.pop()!
+  let d = new Directory(root)
+  for (const p of parts) { const hit = d.list().find(x => x.name === p); if (hit instanceof File) throw new Error('فيه ملف بنفس اسم الفولدر'); d = hit ?? d.createDirectory(p) }
+  const old = d.list().find(x => x.name === name)
+  if (old instanceof Directory) throw new Error('فيه فولدر بنفس الاسم')
+  return old ?? d.createFile(name, mimeOf(path))
 }
 /** Any folder the person opened to the app, on the phone or a memory card. */
 const folder: NonNullable<Platform['folder']> = {
@@ -33,14 +42,9 @@ const folder: NonNullable<Platform['folder']> = {
     const h = f.open(FileMode.ReadOnly)
     try { h.offset = size - tail; return h.readBytes(tail) } finally { h.close() }
   },
-  async write(root, path, data) {
-    const parts = path.split('/'), name = parts.pop()!
-    let d = new Directory(root)
-    for (const p of parts) { const hit = d.list().find(x => x.name === p); if (hit instanceof File) throw new Error('فيه ملف بنفس اسم الفولدر'); d = hit ?? d.createDirectory(p) }
-    const old = d.list().find(x => x.name === name)
-    if (old instanceof Directory) throw new Error('فيه فولدر بنفس الاسم');
-    (old ?? d.createFile(name, mimeOf(path))).write(data)
-  },
+  async write(root, path, data) { made(root, path).write(data) },
+  async size(root, path) { const f = find(root, path); return f instanceof File ? f.size ?? 0 : null },
+  async append(root, path, data, fresh) { const h = made(root, path).open(fresh ? FileMode.Truncate : FileMode.Append); try { h.writeBytes(data) } finally { h.close() } },
   async remove(root, path) { const f = find(root, path); if (!(f instanceof File)) throw new Error('الملف غير موجود'); f.delete() },
 }
 const saying = new Map<number, (piece: string) => void>()

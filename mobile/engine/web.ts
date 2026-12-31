@@ -10,8 +10,8 @@ export const UA = { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/5
 /** The words of a page in the letters it was written in: older Arabic sites are not in UTF-8. */
 export const textOf = (r: Pick<Res, 'body' | 'headers'>) => { const set = r.headers['content-type']?.match(/charset=["']?([\w-]+)/i)?.[1] ?? decode(r.body.subarray(0, 3000), '8859-1').match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1] ?? ''; return /1256|1252|8859-1/.test(set) ? decode(r.body, set.toLowerCase()) : text(r.body) }
 /** One more try when a site is busy or the line drops for a moment. A refusal is an answer and stays one. */
-export async function calmly(p: Platform, url: string, r: { timeout: number; max: number }, wait = 1200): Promise<Res> {
-  const go = () => p.fetch(url, { ...r, headers: UA }), busy = (n: number) => n === 408 || n === 425 || n === 429 || n >= 500, from = Date.now()
+export async function calmly(p: Platform, url: string, r: { timeout: number; max: number }, wait = 1200, more: Record<string, string> = {}): Promise<Res> {
+  const go = () => p.fetch(url, { ...r, headers: { ...UA, ...more } }), busy = (n: number) => n === 408 || n === 425 || n === 429 || n >= 500, from = Date.now()
   try { const a = await go(); if (!busy(a.status)) return a } catch (e) { if (!(e instanceof NetworkError) || Date.now() - from > r.timeout / 2) throw e }
   await new Promise(ok => setTimeout(ok, wait)); return go()
 }

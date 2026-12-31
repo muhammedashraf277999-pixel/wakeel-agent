@@ -19,6 +19,7 @@ export const sections = (): Section[] => [
   ], lists: [{ title: t('الأدوات', 'Tools'), list: [
       ['school', t('اتعلم حاجة جديدة', 'Learn something new'), '/learn', 'كورس كورسات دروس مذاكرة شرح مادة امتحان مسألة course lesson study exam'],
       ['bulb', t('اتعلم أسرع وأذكى', 'Learn faster and smarter'), '/howto', 'طرق التعلم مذاكرة تركيز حفظ مراجعة بحث معلومة مصادر how to learn study methods memory search'],
+      ['download', t('تحميل قوايم فيديوهات', 'Save video lists'), '/lists', 'حمل نزل فيديوهات كورسات قائمة تشغيل كورس مجاني جامعة download playlist course videos offline free mit stanford harvard'],
       ['book', t('مكتبة طرق التعلم', 'Ways of learning'), '/ways', 'كورس تعلم كيف تتعلم فاينمان بومودورو قصر الذاكرة كورنيل لايتنر feynman pomodoro cornell leitner learning how to learn'],
       ['albums', t('كروت المراجعة', 'Study cards'), '/cards', 'حفظ فلاش flashcards review'],
       ['language', t('مدرس لغات', 'Language tutor'), '/tutor', 'إنجليزي محادثة نطق english speaking'],

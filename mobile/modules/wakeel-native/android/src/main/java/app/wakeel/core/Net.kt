@@ -70,7 +70,7 @@ object Net {
         }
         val to = if (next.scheme == "http" && !local) next.newBuilder().scheme("https").port(if (next.port == 80) 443 else next.port).build() else next
         // Keys stay with the site they belong to.
-        if (to.host != u.host || to.port != u.port || to.scheme != u.scheme) h = h.filterKeys { k -> k.lowercase() == "user-agent" }
+        if (to.host != u.host || to.port != u.port || to.scheme != u.scheme) h = h.filterKeys { k -> k.lowercase() == "user-agent" || k.lowercase() == "range" }
         u = to
       }
     }
