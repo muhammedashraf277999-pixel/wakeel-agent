@@ -1,34 +1,39 @@
 import { useQuery } from '@tanstack/react-query'
-import { router } from 'expo-router'
+import { router, type Href } from 'expo-router'
 import { useDeferredValue, useState } from 'react'
-import { Button, Card, Chips, Empty, Field, Note, Row, Screen, Skeleton, T } from '../components/ui'
+import { View } from 'react-native'
+import { Button, Card, Chips, Empty, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { api, useApi } from '../lib/api'
 import { SKILLS } from '../engine/skills'
 import { hasControl } from '../lib/background'
-import { t } from '../lib/i18n'
+import { getLang, t } from '../lib/i18n'
 
 type Installed = { id: string; source: string; title: string; description: string | null; tools: string[] | null; mode: 'auto' | 'ask' | 'deny' }
 export type StoreItem = { ref: string; title: string; description: string; version: string; url: string; headers: { name: string; description: string; required: boolean }[] }
-const builtin = () => [
-  [t('بحث الويب', 'Web search'), t('نتائج حديثة من الإنترنت', 'Fresh results from the internet')], [t('قراءة الصفحات وملفات PDF', 'Read pages and PDFs'), t('يفتح الروابط ويلخصها', 'Opens and summarizes links')],
-  [t('الملفات', 'Files'), t('يقرأ ملفاتك وينشئ ملفات جديدة', 'Reads your files and creates new ones')], [t('الجدولة والتذكير', 'Scheduling'), t('مهام في موعد أو متكررة', 'One-time or repeating tasks')],
-  [t('البحث عن أداة', 'Tool finder'), t('لو ناقصه أداة، يدوّر لك في المتجر ويقترحها', 'Searches the store for a missing tool and suggests it')], [t('القائمة الثابتة', 'Saved list'), t('يحفظ المهام اللي بتكررها', 'Keeps the tasks you repeat')],
-  [t('البرمجة', 'Coding'), t('يكتب مشاريع كاملة في ملف zip، ويصلح كودك، ويجرّب JavaScript فعلياً', 'Writes whole projects as a zip, fixes your code, and really runs JavaScript')], [t('المواعيد والمصاريف', 'Calendar and spending'), t('يسجل المواعيد وينبهك، ويسجل مصاريفك', 'Saves events with alerts and tracks spending')],
-  [t('المستندات', 'Documents'), t('Word وExcel وPowerPoint وPDF جاهزة', 'Ready Word, Excel, PowerPoint and PDF files')], [t('الصور والصوت', 'Pictures and voice'), t('يفهم الفواتير والمستندات المصورة، وتقدر تكلمه', 'Understands photographed invoices and papers, and you can talk to it')],
-  [t('الإيميل والتقويم', 'Email and calendar'), t('Gmail وتقويم جوجل، بعد ما تربطهم من الإعدادات', 'Gmail and Google Calendar, once linked in Settings')], [t('الفولدر واللوجات وصحة الجهاز', 'Folder, logs and device health'), t('يعدل ملفاتك بموافقتك، ويلخص الأخطاء، ويفحص الجهاز', 'Edits your files with your OK, sums up errors, checks the device')],
-  [t('الذاكرة', 'Memory'), t('يفتكر تفضيلاتك', 'Remembers your preferences')], [t('الحساب', 'Calculator'), t('عمليات دقيقة', 'Exact arithmetic')],
+/** Where each one is used. Empty: the tab beside this one. */
+const builtin = (): [string, string, string][] => [
+  [t('بحث الويب', 'Web search'), t('نتائج حديثة من الإنترنت', 'Fresh results from the internet'), '/research'], [t('قراءة الصفحات وملفات PDF', 'Read pages and PDFs'), t('يفتح الروابط ويلخصها', 'Opens and summarizes links'), '/research'],
+  [t('الملفات', 'Files'), t('يقرأ ملفاتك وينشئ ملفات جديدة', 'Reads your files and creates new ones'), '/files'], [t('الجدولة والتذكير', 'Scheduling'), t('مهام في موعد أو متكررة', 'One-time or repeating tasks'), '/new'],
+  [t('البحث عن أداة', 'Tool finder'), t('لو ناقصه أداة، يدوّر لك في المتجر ويقترحها', 'Searches the store for a missing tool and suggests it'), ''], [t('القائمة الثابتة', 'Saved list'), t('يحفظ المهام اللي بتكررها', 'Keeps the tasks you repeat'), '/saved'],
+  [t('البرمجة', 'Coding'), t('يكتب مشاريع كاملة في ملف zip، ويصلح كودك، ويجرّب JavaScript فعلياً', 'Writes whole projects as a zip, fixes your code, and really runs JavaScript'), '/agents'], [t('المواعيد والمصاريف', 'Calendar and spending'), t('يسجل المواعيد وينبهك، ويسجل مصاريفك', 'Saves events with alerts and tracks spending'), '/events'],
+  [t('المستندات', 'Documents'), t('Word وExcel وPowerPoint وPDF جاهزة', 'Ready Word, Excel, PowerPoint and PDF files'), '/make'], [t('الصور والصوت', 'Pictures and voice'), t('يفهم الفواتير والمستندات المصورة، وتقدر تكلمه', 'Understands photographed invoices and papers, and you can talk to it'), '/talk'],
+  [t('الإيميل والتقويم', 'Email and calendar'), t('Gmail وتقويم جوجل، بعد ما تربطهم من الإعدادات', 'Gmail and Google Calendar, once linked in Settings'), '/google'], [t('الفولدر واللوجات وصحة الجهاز', 'Folder, logs and device health'), t('يعدل ملفاتك بموافقتك، ويلخص الأخطاء، ويفحص الجهاز', 'Edits your files with your OK, sums up errors, checks the device'), '/folder'],
+  [t('الذاكرة', 'Memory'), t('يفتكر تفضيلاتك', 'Remembers your preferences'), '/memory'], [t('الحساب', 'Calculator'), t('عمليات دقيقة', 'Exact arithmetic'), '/offline'],
 ]
 export default function Tools() {
   const [tab, setTab] = useState<'mine' | 'need' | 'registry' | 'skills' | 'url'>('mine')
   return <Screen copy back title={t('الإضافات والمهارات', 'Add-ons and skills')}>
     <Chips value={tab} onChange={setTab} items={[{ v: 'mine', label: t('أدواتي', 'Mine') }, { v: 'need', label: t('مناسب لشغلي', 'For my work') }, { v: 'registry', label: t('متجر MCP', 'MCP store') }, { v: 'skills', label: t('مهارات GitHub', 'GitHub skills') }, { v: 'url', label: t('رابط مباشر', 'By link') }]} />
-    {tab === 'mine' ? <Mine /> : tab === 'need' ? <Need /> : tab === 'registry' ? <Registry /> : tab === 'skills' ? <Skills /> : <ByUrl />}
+    {tab === 'mine' ? <Mine onNeed={() => setTab('need')} /> : tab === 'need' ? <Need /> : tab === 'registry' ? <Registry /> : tab === 'skills' ? <Skills /> : <ByUrl />}
   </Screen>
 }
+const place: Record<string, string> = { scam: '/scam', contract: '/review', meeting: '/meeting', slides: '/make', sheet: '/make', doc: '/make', image: '/images', code: '/agents', online: '/learn', teach: '/learn', food: '/food', research: '/research', plan: '/section/assistant', write: '/content' }
+const visit = (to: string) => (to === '/events' ? router.navigate(to) : router.push(to as Href))
 const open = (item: object) => router.push({ pathname: '/install', params: { item: JSON.stringify(item) } })
 
-function Mine() {
+function Mine({ onNeed }: { onNeed: () => void }) {
   const q = useApi<Installed[]>('/tools'), [error, setError] = useState('')
+  const c = useColors(), ready = (key: string, title: string, about: string, go: () => void) => <Card key={key} label={title} onPress={go} style={{ paddingVertical: 12 }}><Row><View style={{ flex: 1 }}><T w={500}>{title}</T><T size={13} dim>{about}</T></View><Icon name={getLang() === 'ar' ? 'chevron-back' : 'chevron-forward'} color={c.dim} /></Row></Card>
   const act = (fn: Promise<unknown>) => { setError(''); fn.then(() => q.refetch(), e => setError(e.message)) }
   return <>
     {error ? <Note bad text={error} /> : null}
@@ -39,10 +44,10 @@ function Mine() {
     </Card>)}
     {hasControl ? <Card label={t('استخدام تطبيقات موبايلك', 'Use apps on your phone')} onPress={() => router.push('/apps')}><T w={700}>{t('استخدام تطبيقات موبايلك', 'Use apps on your phone')}</T><T size={13} dim>{t('الوكيل يفتح ويضغط ويكتب في التطبيقات اللي تختارها إنت بس.', 'The agent opens, presses and types only in the apps you choose.')}</T></Card> : null}
     <Card label={t('أدواتي الخاصة', 'My own tools')} onPress={() => router.push('/gadgets')}><T w={700}>{t('أدواتي الخاصة', 'My own tools')}</T><T size={13} dim>{t('اوصف أداة بكلامك والوكيل يعملهالك.', 'Describe a tool in your words and the agent makes it.')}</T></Card>
-    <T w={700}>{t('مهارات بتشتغل لوحدها حسب الطلب', 'Skills that start by themselves')}</T>
-    <Card style={{ gap: 6 }}>{SKILLS.map(s => <T key={s.id} size={14}><T size={14} w={700}>{s.title}: </T>{s.about}</T>)}</Card>
+    <T w={700}>{t('مهارات متفعلة وجاهزة', 'Skills, on and ready')}</T><T size={13} dim>{t('بتشتغل لوحدها لما تطلب من الشات أو تيليجرام. أو دوس على أي واحدة تفتحها.', 'They start by themselves when you ask in the chat or Telegram. Or press one to open it.')}</T>
+    {SKILLS.map(s => ready(s.id, s.title, s.about, () => visit(place[s.id] ?? `/expert/${s.id}`)))}
     <T w={700}>{t('جاهزة مع الوكيل', 'Built in')}</T>
-    {builtin().map(([a, b]) => <Card key={a} style={{ paddingVertical: 12, gap: 0 }}><T w={500}>{a}</T><T size={13} dim>{b}</T></Card>)}
+    {builtin().map(([a, b, to]) => ready(a, a, b, () => (to ? visit(to) : onNeed())))}
   </>
 }
 type Found = { own: { title: string; description: string; body: string }[]; skills: { repo: string; sha: string; path: string; name: string }[]; tools: StoreItem[] }
