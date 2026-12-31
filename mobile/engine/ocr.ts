@@ -26,8 +26,10 @@ export async function getPack(p: Platform, db: Q) {
 }
 const READ = `const T=await (0,eval)('(()=>{'+d.core+';return TesseractCore})()')({print(){},printErr(){}});T.FS.writeFile('/ara.traineddata',d.ara);T.FS.writeFile('/eng.traineddata',d.eng);
 const api=new T.TessBaseAPI();if(api.Init('/','ara+eng',1))throw new Error('init');T.FS.writeFile('/input',d.picture);api.SetImageFile(1,0);api.Recognize(null);return JSON.stringify({text:d.boxes?api.GetTSVText(0):api.GetUTF8Text(),sure:api.MeanTextConf()})`
+/** Mostly dark means a screenshot of a dark screen, not paper. It is turned over, so that its words are dark on white. */
+const DARK = `const dim=(p)=>{let n=0,t=0;for(let i=0;i<p.length;i+=64){t++;if(p[i]*.3+p[i+1]*.59+p[i+2]*.11<100)n++}return n>t*.55},flip=p=>{for(let i=0;i<p.length;i+=4){p[i]=255-p[i];p[i+1]=255-p[i+1];p[i+2]=255-p[i+2]}};`
 const script = (pack: Record<string, string>, picture: string, boxes = false) => `(async()=>{const raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),un=async s=>new Uint8Array(await new Response(new Blob([raw(s)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-const im=await createImageBitmap(new Blob([raw(${JSON.stringify(picture)})])),k=Math.min(2600/Math.max(im.width,im.height),Math.max(1,Math.min(2,1200/im.width))),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);
+const im=await createImageBitmap(new Blob([raw(${JSON.stringify(picture)})])),k=Math.min(2600/Math.max(im.width,im.height),Math.max(1,Math.min(2,1200/im.width))),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);${DARK}const all=g.getImageData(0,0,c.width,c.height);if(dim(all.data)){flip(all.data);g.putImageData(all,0,0)}
 return ${aside(READ)}({picture:raw(c.toDataURL('image/png').split(',')[1]),core:${JSON.stringify(pack.core)},ara:await un(${JSON.stringify(pack.ara)}),eng:await un(${JSON.stringify(pack.eng)}),boxes:${boxes}})})()`
 let turn: Promise<unknown> = Promise.resolve()
 /** The words in a picture. One at a time, since each reading takes a few hundred megabytes for a moment. */
@@ -61,7 +63,8 @@ export function tableFrom(tsv: string): string[][] {
 }
 /** A photo of paper as a scanner gives it: the shadow and the color of the light taken out. */
 export const cleanScript = (picture: Uint8Array, mono: boolean) => `(async()=>{const im=await createImageBitmap(new Blob([Uint8Array.from(atob(${JSON.stringify(b64(picture))}),c=>c.charCodeAt(0))])),k=Math.min(1,2200/Math.max(im.width,im.height)),W=Math.round(im.width*k),H=Math.round(im.height*k),c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,W,H);
-const d=g.getImageData(0,0,W,H),p=d.data,B=Math.max(8,Math.round(Math.max(W,H)/60)),bw=Math.ceil(W/B),bh=Math.ceil(H/B),paper=[];
+${DARK}const d=g.getImageData(0,0,W,H),p=d.data;if(dim(p)){if(!${mono})return c.toDataURL('image/jpeg',.9).split(',')[1];flip(p)}
+const B=Math.max(8,Math.round(Math.max(W,H)/60)),bw=Math.ceil(W/B),bh=Math.ceil(H/B),paper=[];
 for(let q=0;q<3;q++){const m=new Float32Array(bw*bh);for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){const l=[];for(let y=by*B;y<Math.min(H,(by+1)*B);y+=2)for(let x=bx*B;x<Math.min(W,(bx+1)*B);x+=2)l.push(p[(y*W+x)*4+q]);l.sort((a,b)=>a-b);m[by*bw+bx]=l[Math.floor(l.length*.85)]}
 const s=new Float32Array(bw*bh);for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){let t=0,n=0;for(let j=-2;j<3;j++)for(let i=-2;i<3;i++){const a=x+i,b=y+j;if(a>=0&&b>=0&&a<bw&&b<bh){t+=Math.max(m[b*bw+a],m[y*bw+x]*.8);n++}}s[y*bw+x]=t/n}paper.push(s)}
 const at=(s,x,y)=>{const u=Math.max(0,Math.min(bw-1,x/B-.5)),v=Math.max(0,Math.min(bh-1,y/B-.5)),a=Math.floor(u),b=Math.floor(v),e=Math.min(bw-1,a+1),f=Math.min(bh-1,b+1),r=u-a,o=v-b;return (s[b*bw+a]*(1-r)+s[b*bw+e]*r)*(1-o)+(s[f*bw+a]*(1-r)+s[f*bw+e]*r)*o};
