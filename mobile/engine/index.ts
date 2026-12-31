@@ -1113,9 +1113,12 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   }
   let waking: { at: number | null; told: number } = { at: null, told: 0 }, pricing = false
   async function remind(x: Session) {
-    const list = await veil(x.db, await shutRooms(x.db)).tx(q => dueEvents(q)), l = await linked(x.db)
+    const l = await linked(x.db)
+    // Medicine comes first: nothing else that is slow or fails may hold a dose back.
+    for (const d of await x.db.tx(q => dueDoses(q))) { p.notify(d.say, 'افتح "مواعيد الدوا" وعلّم عليها لما تاخدها', true); const k = `${d.id}:${d.key.replace(/\D/g, '')}`; if (l) void say(l.token, l.chat, d.say, { reply_markup: { inline_keyboard: [[{ text: 'اتاخدت ✅', callback_data: `md:0:${k}` }, { text: 'بعد 10 دقايق', callback_data: `md:10:${k}` }, { text: 'بعد ساعة', callback_data: `md:60:${k}` }]] } }).catch(() => {}) }
+    const list = await veil(x.db, await shutRooms(x.db)).tx(q => dueEvents(q))
     for (const { e, text } of list) {
-      p.notify(text, e.note)
+      p.notify(text, e.note, true)
       // With no connection it waits, up to ten minutes, before anything has gone out, so it is said once.
       if (l) void (async () => {
         for (let i = 0; i < 40 && x.live; i++) try { await tg(l.token, 'getMe'); break } catch (e) { if (!(e instanceof NetworkError)) return; await sleep(15_000) }
@@ -1173,13 +1176,12 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
         for (const h of hits) { p.notify('تنبيه طلبته', h.say); if (l) await say(l.token, l.chat, h.say).catch(() => {}) }
       } catch { await put(x.db, 'alerts_at', String(Date.now() - 45 * 60_000)) }
     }
-    for (const d of await x.db.tx(q => dueDoses(q))) { p.notify(d.say, 'افتح "مواعيد الدوا" وعلّم عليها لما تاخدها'); const k = `${d.id}:${d.key.replace(/\D/g, '')}`; if (l) await say(l.token, l.chat, d.say, { reply_markup: { inline_keyboard: [[{ text: 'اتاخدت ✅', callback_data: `md:0:${k}` }, { text: 'بعد 10 دقايق', callback_data: `md:10:${k}` }, { text: 'بعد ساعة', callback_data: `md:60:${k}` }]] } }).catch(() => {}) }
     for (const s of await x.db.tx(async q => [...await dueWird(q), ...hour >= 9 && hour < 22 ? await dueKeep(q) : []])) { p.notify(s.say, ''); if (l) await say(l.token, l.chat, s.say, s.press ? { reply_markup: { inline_keyboard: [[{ text: s.press.title, callback_data: s.press.data }]] } } : undefined).catch(() => {}) }
     if (hour >= 9 && hour < 22) for (const s of await x.db.tx(async q => [...await dueRenewals(q), ...await lowMeds(q)])) { p.notify(s, ''); if (l) await say(l.token, l.chat, s).catch(() => {}) }
     // In its own time: a slow shop holds nothing else back.
     if (!pricing) { pricing = true; void duePrices(p, x.db).then(async all => { for (const s of all) { p.notify('سعر بتتابعه', s); if (l && x.live) await say(l.token, l.chat, s).catch(() => {}) } }).catch(() => {}).finally(() => { pricing = false }) }
     const over = await x.db.tx(q => endedFocus(q)); if (over) { p.notify(over, ''); if (l) await say(l.token, l.chat, over).catch(() => {}) }
-    if (pray?.hit && await setting(x.db, 'prayer_told') !== pray.hit.key) { await put(x.db, 'prayer_told', pray.hit.key); p.notify(pray.hit.say, ''); if (l) await say(l.token, l.chat, pray.hit.say).catch(() => {}) }
+    if (pray?.hit && await setting(x.db, 'prayer_told') !== pray.hit.key) { await put(x.db, 'prayer_told', pray.hit.key); p.notify(pray.hit.say, '', true); if (l) await say(l.token, l.chat, pray.hit.say).catch(() => {}) }
     const at = await setting(x.db, 'brief')
     if (!at) return
     const now = new Date(), due = new Date(now), key = now.toDateString()

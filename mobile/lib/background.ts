@@ -26,8 +26,16 @@ export const unrestricted = () => Native.unrestricted()
 export const canBeExact = () => Native.canBeExact()
 /** Opens Android's own switch for alerts at their minute. */
 export const askExact = () => { Native.askExact() }
-/** Once, at the first reminder. After that a card on the calendar screen offers it. */
-export async function askExactOnce() { if (Native.canBeExact() || await getSecret('exact_asked')) return; await setSecret('exact_asked', '1'); Native.askExact() }
+/** What stops an alert from being seen at its time, the worst first. */
+export type Hold = 'blocked' | 'off' | 'late' | null
+export const alertHold = async (): Promise<Hold> => (!Native.canNotify() ? 'blocked' : !await backgroundOn() ? 'off' : !Native.canBeExact() ? 'late' : null)
+/** Lets Android show alerts: its own question first, and its page when it no longer asks. */
+export async function allowAlerts() {
+  if (Number(Platform.Version) >= 33) await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS')
+  if (!Native.canNotify()) Native.openAppInfo()
+}
+/** With every reminder that is saved: may it be shown at all? The rest is offered by a card on the screen. */
+export async function askAlerts() { if (Number(Platform.Version) >= 33 && !Native.canNotify()) await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS') }
 export const openControlSettings = () => { Native.openControlSettings() }
 /** Closes every part of the app, the service too, and opens it again. */
 export const restart = () => { Native.restart() }

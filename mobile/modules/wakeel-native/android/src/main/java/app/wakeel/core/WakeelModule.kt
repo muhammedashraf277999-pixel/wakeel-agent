@@ -221,7 +221,8 @@ class WakeelModule : Module() {
     AsyncFunction("hideRecents") { on: Boolean -> if (Build.VERSION.SDK_INT >= 33) appContext.currentActivity?.setRecentsScreenshotEnabled(!on); Unit }.runOnQueue(Queues.MAIN)
     Function("copy") { text: String -> context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("", text)) }
     AsyncFunction("stayAwake") { on: Boolean -> appContext.currentActivity?.window?.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }; Unit }.runOnQueue(Queues.MAIN)
-    Function("notify") { title: String, text: String -> Background.notify(context, title, text) }
+    Function("notify") { title: String, text: String, loud: Boolean? -> Background.notify(context, title, text, loud == true) }
+    Function("canNotify") { Background.canNotify(context) }
     Function("setBackground") { on: Boolean -> Background.set(context.applicationContext, on) }
     Function("unrestricted") { context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) }
     Function("askUnrestricted") {

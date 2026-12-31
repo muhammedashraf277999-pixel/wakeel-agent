@@ -5,7 +5,7 @@ import { OnTime } from '../components/ontime'
 import { TimeField } from '../components/time'
 import { Act, Acts, Button, Card, Chips, Field, Icon, Note, Press, Rise, Row, Screen, Skeleton, T, useColors, type IconName } from '../components/ui'
 import { ADHKAR, ADHKAR_BY, type Dhikr } from '../lib/adhkar'
-import { askExactOnce } from '../lib/background'
+import { askAlerts } from '../lib/background'
 import { clock, t } from '../lib/i18n'
 
 type Part = 'morning' | 'evening' | 'quran'
@@ -34,7 +34,7 @@ export default function WirdScreen() {
       <Acts>{(['morning', 'evening'] as const).map(p => <Act key={p} icon={icon[p]} title={names()[p]} open={open === p} onPress={() => setOpen(open === p ? null : p)} />)}</Acts>
       {open ? <View key={open} style={{ gap: 10 }}>{ADHKAR.map(x => <Count key={x.text} d={x} evening={open === 'evening'} />)}<T size={12} dim>{ADHKAR_BY}</T><Button icon="checkmark" title={t('خلصتها', 'Done')} disabled={!!busy} onPress={() => send('wird', open, { action: 'done', what: open }, () => setOpen(null))} /></View> : null}</Card></Rise>
     <Card style={{ gap: 12 }}><Head icon="notifications" title={t('مواعيد التذكير', 'Reminders')} />
-      {parts.map(p => <View key={p} style={{ gap: 8 }}><Row><Icon name={icon[p]} size={18} color={c.accent} /><T w={500} style={{ flex: 1 }}>{names()[p]}</T><Button kind="soft" title={w[p] ? t('إيقاف', 'Turn off') : t('فكرني', 'Remind me')} disabled={!!busy} onPress={() => set(p, { [p]: w[p] ? '' : usual[p] }, () => { if (!w[p]) void askExactOnce() })} /></Row>{w[p] ? <Hour value={w[p]!} label={names()[p]} save={v => set(p, { [p]: v })} /> : null}</View>)}</Card>
+      {parts.map(p => <View key={p} style={{ gap: 8 }}><Row><Icon name={icon[p]} size={18} color={c.accent} /><T w={500} style={{ flex: 1 }}>{names()[p]}</T><Button kind="soft" title={w[p] ? t('إيقاف', 'Turn off') : t('فكرني', 'Remind me')} disabled={!!busy} onPress={() => set(p, { [p]: w[p] ? '' : usual[p] }, () => { if (!w[p]) void askAlerts() })} /></Row>{w[p] ? <Hour value={w[p]!} label={names()[p]} save={v => set(p, { [p]: v })} /> : null}</View>)}</Card>
   </Screen>
 }
 /** Typed on a computer, so it is sent only once it is a whole time. */

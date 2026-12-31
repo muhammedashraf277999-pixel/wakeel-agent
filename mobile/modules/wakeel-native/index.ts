@@ -66,7 +66,8 @@ export default requireNativeModule<{
   hideRecents(on: boolean): Promise<void>
   copy(text: string): void
   stayAwake?(on: boolean): Promise<void>
-  notify(title: string, text: string): void
+  notify(title: string, text: string, loud?: boolean): void
+  canNotify(): boolean
   /** Opens a file of the shared folder in another app. False when no app reads it. */
   view(name: string, mime: string): boolean
   wakeAt(at: number | null): void

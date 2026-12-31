@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react'
 import { Button, Card, Chips, Empty, Field, Icon, Note, Row, Screen, Skeleton, T, useColors } from '../../components/ui'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { View } from 'react-native'
-import { askExactOnce } from '../../lib/background'
+import { askAlerts } from '../../lib/background'
 import { OnTime } from '../../components/ontime'
 import { startChat } from '../../lib/ask'
 import { TimeField } from '../../components/time'
@@ -26,7 +26,7 @@ export default function Events() {
     if (f!.day === 9 && !date) return setError(t('اكتب التاريخ بالشكل 2027-01-31', 'Write the date as 2027-01-31'))
     if (date && f!.day === 9) d.setFullYear(+date[1], +date[2] - 1, +date[3]); else d.setDate(d.getDate() + f!.day)
     d.setHours(hm[0], hm[1], 0, 0)
-    act('save', async () => { await api('POST', '/events', { id: f!.id, title: f!.title.trim(), note: f!.note.trim(), at: +d, before: f!.before, repeat: f!.repeat }); set(null); await askExactOnce() })
+    act('save', async () => { await api('POST', '/events', { id: f!.id, title: f!.title.trim(), note: f!.note.trim(), at: +d, before: f!.before, repeat: f!.repeat }); set(null); await askAlerts() })
   }
   const edit = (e: Event) => { const d = new Date(e.at), p = (n: number) => String(n).padStart(2, '0'); set({ id: e.id, title: e.title, note: e.note, time: `${p(d.getHours())}:${p(d.getMinutes())}`, day: 9, date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, before: e.before, repeat: e.repeat }) }
   const open = q.data?.filter(e => !e.done) ?? [], late = open.filter(e => e.at < Date.now()), next = open.filter(e => e.at >= Date.now()), done = q.data?.filter(e => e.done) ?? []

@@ -51,15 +51,23 @@ object Background {
     if (Build.VERSION.SDK_INT >= 26) {
       m.createNotificationChannel(NotificationChannel("work", "وكيلي شغال", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
       m.createNotificationChannel(NotificationChannel("results", "النتائج وطلبات الموافقة", NotificationManager.IMPORTANCE_DEFAULT))
+      m.createNotificationChannel(NotificationChannel("alerts", "تنبيهات بميعاد: الدوا والمواعيد", NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) })
     }
     val open = c.packageManager.getLaunchIntentForPackage(c.packageName)?.let { PendingIntent.getActivity(c, 0, it, PendingIntent.FLAG_IMMUTABLE) }
     return NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.wakeel_bolt).setColor(0xFF0F7A5A.toInt()).setContentTitle(title).setContentText(text)
       .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-      .setOngoing(channel == "work").setAutoCancel(channel != "work").setSilent(channel == "work").build()
+      .setOngoing(channel == "work").setAutoCancel(channel != "work").setSilent(channel == "work")
+      .apply { if (channel == "alerts") { setCategory(NotificationCompat.CATEGORY_REMINDER); priority = NotificationCompat.PRIORITY_HIGH; setDefaults(NotificationCompat.DEFAULT_ALL) } }.build()
   }
-  fun notify(c: Context, title: String, text: String) {
+  /** False when Android shows nothing of this app, or nothing of its alerts. */
+  fun canNotify(c: Context): Boolean {
     val m = NotificationManagerCompat.from(c)
-    if (m.areNotificationsEnabled()) try { m.notify((SystemClock.elapsedRealtime() % 1_000_000).toInt() + 10, notice(c, "results", title, text)) } catch (e: SecurityException) { Log.w("wakeel", "notifications are off") }
+    return m.areNotificationsEnabled() && m.getNotificationChannelCompat("alerts")?.importance != NotificationManagerCompat.IMPORTANCE_NONE
+  }
+  /** `loud` is for what has a minute of its own: it comes over the screen with a sound. */
+  fun notify(c: Context, title: String, text: String, loud: Boolean) {
+    val m = NotificationManagerCompat.from(c)
+    if (m.areNotificationsEnabled()) try { m.notify((SystemClock.elapsedRealtime() % 1_000_000).toInt() + 10, notice(c, if (loud) "alerts" else "results", title, text)) } catch (e: SecurityException) { Log.w("wakeel", "notifications are off") }
   }
 }
 

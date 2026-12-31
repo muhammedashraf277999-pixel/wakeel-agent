@@ -8,7 +8,10 @@ export const pickTime = async (_h: number, _m: number): Promise<string | null> =
 export const unrestricted = () => true
 export const canBeExact = () => true
 export const askExact = () => {}
-export const askExactOnce = async () => {}
+export type Hold = 'blocked' | 'off' | 'late' | null
+export const alertHold = async (): Promise<Hold> => null
+export const allowAlerts = async () => {}
+export const askAlerts = async () => {}
 export const openControlSettings = () => {}
 export const restart = () => location.reload()
 export const openAppInfo = () => {}
