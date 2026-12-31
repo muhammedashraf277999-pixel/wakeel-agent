@@ -1,0 +1,70 @@
+"""Opens every newer screen on a phone that was updated from an older version, and uses it. features.py new.apk old.apk"""
+import os, sys, time
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'emulator.py')).read().split("\nadb('root')")[0])
+class Miss(Exception): pass
+def fail(why): raise Miss(why)
+globals()['fail'] = fail
+bad = []
+back = lambda: (adb('shell', 'input', 'keyevent', '4'), time.sleep(2))
+def nodes():
+    # Android writes an attribute that holds a double quote between single ones, so this reads it as XML.
+    adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
+    try: tree = ET.fromstring(adb('shell', 'cat', '/sdcard/ui.xml').strip())
+    except ET.ParseError: return []
+    return [(n.get('text', ''), n.get('class', ''), n.get('content-desc', ''), *re.findall(r'\d+', n.get('bounds'))) for n in tree.iter('node')]
+globals()['nodes'] = nodes
+def allow():
+    for t, _, _, a, b, c, d in nodes():
+        if t in ('سماح', 'السماح', 'Allow'): adb('shell', 'input', 'tap', str((int(a) + int(c)) // 2), str((int(b) + int(d)) // 2)); time.sleep(2); return True
+    print('   no question'); return False
+def texts(): return [t or d for t, _, d, *_ in nodes() if t or d]
+def step(name, fn):
+    t0 = time.time()
+    try: r = fn(); print('ok ', name, r or '', f'{time.time() - t0:.0f}s')
+    except Exception as e:
+        bad.append(name); shot('bad-' + str(len(bad))); print('BAD', name, repr(e)[:300], '\n   ', ' | '.join(texts())[:900]); print('   ', adb('logcat', '-d', '-t', '300', 'ReactNativeJS:V', 'wakeel:V', 'AndroidRuntime:E', '*:S')[-1500:])
+def go(name):
+    tabs(); tap('الأقسام'); time.sleep(1)
+    for _ in range(3): adb('shell', 'input', 'swipe', '540', '900', '540', '1900', '300'); time.sleep(.6)
+    tap('المساعد الشخصي', scroll=True); tap(name, scroll=True); time.sleep(2)
+def says(want, wait=25):
+    end = time.time() + wait
+    while time.time() < end:
+        l = texts(); hit = next((x for x in l if want in x), None)
+        if hit: return hit[:120]
+        time.sleep(1)
+    raise Miss(f'never showed {want}')
+def top():
+    for _ in range(4): adb('shell', 'input', 'swipe', '540', '700', '540', '2000', '200'); time.sleep(.5)
+adb('root'); time.sleep(3); ports(); adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); time.sleep(15)
+adb('shell', 'setprop', 'persist.sys.locale', 'ar-EG'); adb('shell', 'setprop', 'ctl.restart', 'zygote'); time.sleep(60); adb('wait-for-device'); time.sleep(20); ports(); print('locale', adb('shell', 'getprop', 'persist.sys.locale').strip())
+print(adb('install', '-r', sys.argv[2])); launch(); find('اعمل الحساب', wait=120)
+type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); tap('اكتبها تاني', edit=True); adb('shell', 'input', 'text', 'testpass2026'); hide_keyboard(); tap('اعمل الحساب', scroll=True); find('وصّل المساعد الأول', wait=60)
+tabs(); tap('المهام'); tap('وصّل المساعد الأول', wait=30); tap('FreeLLMAPI'); type_in('المفتاح', 'kkkk'); tap('جرّب الاتصال واحفظ', wait=30); find('خليه شغال والموبايل نايم')
+print(adb('install', '-r', sys.argv[1])); adb('logcat', '-c'); launch(); time.sleep(10); tabs(); shot('home')
+RAW = 'https://raw.githubusercontent.com/muhammedashraf277999-pixel/wakeel-agent/c43da4a2c4a1864f737bbdad8b3db513dc4662a9/mobile/test/'
+def into(section, name):
+    tabs(); tap('الأقسام'); time.sleep(1)
+    for _ in range(3): adb('shell', 'input', 'swipe', '540', '900', '540', '1900', '300'); time.sleep(.6)
+    tap(section, scroll=True); tap(name, scroll=True); time.sleep(2)
+def down(): adb('shell', 'input', 'swipe', '540', '1700', '540', '700', '400'); time.sleep(1)
+def plan():
+    into('المساعد الشخصي', 'خطة صحتك'); type_in('السن', '35'); type_in('الطول (سم)', '172'); type_in('الوزن (كجم)', '95'); hide_keyboard(); shot('fit-form'); tap('اعمل خطتي', scroll=True); time.sleep(3); top(); shot('fit'); r = says('سعر في اليوم'); down(); shot('fit-meal'); down(); shot('fit-meal2'); return r
+def exercise():
+    top(); tap('التمرين'); time.sleep(1); shot('fit-move'); down(); shot('fit-move2'); return ' | '.join(texts())[:300]
+def alarms():
+    top(); tap('التنبيهات وبياناتي'); time.sleep(1); shot('fit-set'); return ' | '.join(texts())[:300]
+def howto(): into('التعلم', 'اتعلم أسرع وأذكى'); shot('howto'); return ' | '.join(texts())[:200]
+def ways(): into('التعلم', 'مكتبة طرق التعلم'); shot('ways'); return says('طريقة')
+def folder():
+    into('التعلم', 'تحميل قوايم فيديوهات'); shot('lists'); tap('اختار فولدر'); time.sleep(4); shot('pick1'); print('   ', ' | '.join(texts())[:600])
+    if not any('استخدام' in x or 'USE THIS' in x.upper() for x in texts()): raise Miss('no use button')
+    made = next((x for x in texts() if 'إنشاء مجلد' in x or 'مجلد جديد' in x), None); print('   new folder', made)
+    tap(made); time.sleep(2); box = next(n for n in nodes() if 'EditText' in n[1]); adb('shell', 'input', 'tap', str((int(box[3]) + int(box[5])) // 2), str((int(box[4]) + int(box[6])) // 2)); adb('shell', 'input', 'text', 'courses'); shot('pick2'); tap(next(x for x in texts() if x in ('حسنًا', 'حسناً', 'OK', 'موافق'))); time.sleep(3); shot('pick3')
+    tap(next(x for x in texts() if 'استخدام' in x or 'USE THIS' in x.upper())); time.sleep(2); allow(); time.sleep(2); shot('picked'); return says('بيتحفظ في')
+def saved():
+    x = next(n for n in nodes() if 'EditText' in n[1]); adb('shell', 'input', 'tap', str((int(x[3]) + int(x[5])) // 2), str((int(x[4]) + int(x[6])) // 2)); time.sleep(1)
+    adb('shell', 'input', 'text', RAW + 'clip.mp4'); adb('shell', 'input', 'keyevent', '66'); adb('shell', 'input', 'text', RAW + 'speech.mp4'); hide_keyboard(); tap('هات القايمة', scroll=True); time.sleep(5); shot('list'); tap('حمّل 2 فيديو', wait=40, scroll=True); r = says('نزل 2 من 2', 90); shot('list-done')
+    print(adb('shell', 'find /sdcard -name "*.mp4" -exec ls -l {} +')); return r
+for n, f in [('health plan', plan), ('exercise', exercise), ('alerts', alarms), ('howto', howto), ('ways', ways), ('folder', folder), ('list saved', saved)]: step(n, f)
+print('sizes should be 81345 and 106575'); print('js log', adb('logcat', '-d', 'ReactNativeJS:V', 'AndroidRuntime:E', '*:S')[-3000:]); print('BAD LIST', bad)
