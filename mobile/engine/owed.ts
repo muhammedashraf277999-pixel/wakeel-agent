@@ -131,5 +131,6 @@ export const needsOwner = (name: string, request: string, read: string[], args =
 export function recap(a: { gist: string; done: string[]; failed: string[]; files: string[]; ms: number }): string {
   const l = (s: string[]) => [...new Set(s.map(z => z.split('\n')[0].replace(/[*`#|]/g, '').replace(/_+/g, ' ').trim().slice(0, 120)))].slice(0, 8).join('، '), sec = Math.max(1, Math.round(a.ms / 1000))
   const lines = [a.done.length && `- **اللي اتعمل:** ${l(a.done)}`, a.failed.length && `- **ما كملش:** ${l(a.failed)}`, a.files.length && `- **الملفات:** ${l(a.files.map(f => `\u2068${f}\u2069`))}`].filter(Boolean)
-  return a.gist || lines.length ? `📋 **ملخص المهمة**\n\n${[a.gist, ...lines, `- **الوقت:** ${sec < 90 ? `${sec} ثانية` : `${Math.round(sec / 60)} دقيقة`}`].filter(Boolean).join('\n')}` : ''
+  // shortcut: a longer time was mostly spent waiting for a yes or a connection, so it is left out until waiting is counted apart
+  return a.gist || lines.length ? `📋 **ملخص المهمة**\n\n${[a.gist, ...lines, sec < 1200 && `- **الوقت:** ${sec < 90 ? `${sec} ثانية` : `${Math.round(sec / 60)} دقيقة`}`].filter(Boolean).join('\n')}` : ''
 }

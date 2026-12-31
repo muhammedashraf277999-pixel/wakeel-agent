@@ -1740,6 +1740,11 @@ assert.ok(!readdirSync(dir).some(f => f.includes(b.id))); assert.deepEqual((awai
   assert.match((await go('POST', '/interpret', { text: 'أهلا', from: 'ar-EG', to: 'en-US' })).text, /شاي/); const sys = calls.filter(c => c.url.includes('/chat/completions')).at(-1)!.body.messages[0].content; assert.match(sys, /in English/); await refused(go('POST', '/interpret', { text: 'x', from: 'ar-EG', to: 'xx' }), 400)
   await sleep(1200); assert.equal(has('مفتاح وصل للحد'), 0); assert.equal((await go('GET', '/keys'))[0].cap, 1); assert.equal((await go('GET', '/keys'))[0].over, true); await go('POST', `/keys/${key}/cap`, { cap: null })
   const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array(40).fill(0)]), page = await go('POST', '/scan/page', { data: jpg, mono: true }); assert.equal(page.data.length, 200); await refused(go('POST', '/scan/page', { data: bytes('<html>'), mono: true }), 400)
+  { // Typed the way people type a day, and what was said about the assistant itself.
+    const { dateText, isDate } = await import('../../mobile/lib/dates'), { isSlowTalk } = await import('../../mobile/engine/talk')
+    assert.deepEqual(['5/1/2027', '٥/١/٢٠٢٧', '2027-1-5', '05-01-2027'].map(dateText), Array(4).fill('2027-01-05')); assert.deepEqual(['31/2/2027', '2027-13-01', '', '5/1'].map(isDate), [false, false, false, false]); assert.equal(isDate('31/12/2027'), true)
+    assert.deepEqual(['ردك عليا بيكون بطيء جدا', 'انت بطيء اوي', 'بتاخد وقت كتير في ردك'].map(isSlowTalk), [true, true, true]); assert.deepEqual(['الموبايل بطيء عندي اعمل ايه', 'ابعت لأحمد ان الرد اتأخر', 'النت بطيء معايا', 'رد على العميل'].map(isSlowTalk), [false, false, false, false])
+  }
   assert.match((await go('POST', '/scan/text', { pages: [jpg], model: true })).text, /شاي/); await refused(go('POST', '/scan/text', { pages: [jpg], model: false }), 400); await refused(go('POST', '/scan/text', { pages: [bytes('<html>')], model: true }), 400)
   const sheet = await go('POST', '/scan/excel', { id: id(), name: 'جدول', pages: [jpg], model: true }); assert.deepEqual(sheet.rows, [['الصنف', 'السعر'], ['شاي', '50']]); assert.equal(sheet.name, 'جدول.xlsx'); ok('speech without a key, a limit kept without a word, live translation, and a photographed table in Excel')
   { // A download that is cut goes on from its last piece.

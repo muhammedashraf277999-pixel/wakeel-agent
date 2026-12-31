@@ -2,6 +2,7 @@ package app.wakeel.core
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -135,7 +136,9 @@ class WakeelModule : Module() {
       listening?.resolve(null); listening = promise
       try {
         appContext.throwingActivity.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-          .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language).putExtra(RecognizerIntent.EXTRA_PROMPT, "اتكلم").apply {
+          .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language).putExtra(RecognizerIntent.EXTRA_PROMPT, "اتكلم براحتك")
+          // A pause to think is not the end. Not every phone listens to these, so the app itself waits too.
+          .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 6000L).apply {
             // English words in the middle of Arabic are written as English where the phone can do it.
             if (Build.VERSION.SDK_INT >= 34 && language.startsWith("ar")) putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED).putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf(language, "en-US"))
           }, LISTEN)
@@ -214,6 +217,13 @@ class WakeelModule : Module() {
       if (a == null) promise.resolve(null) else {
         var picked: String? = null
         TimePickerDialog(a, { _, h, m -> picked = String.format(java.util.Locale.US, "%02d:%02d", h, m) }, hour, minute, DateFormat.is24HourFormat(a)).apply { setOnDismissListener { promise.resolve(picked) } }.show()
+      }
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("pickDate") { year: Int, month: Int, day: Int, promise: Promise ->
+      val a = appContext.currentActivity
+      if (a == null) promise.resolve(null) else {
+        var picked: String? = null
+        DatePickerDialog(a, { _, y, m, d -> picked = String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m + 1, d) }, year, month - 1, day).apply { setOnDismissListener { promise.resolve(picked) } }.show()
       }
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("hideScreen") { on: Boolean -> appContext.currentActivity?.window?.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_SECURE) else clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }; Unit }.runOnQueue(Queues.MAIN)

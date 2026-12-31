@@ -32,7 +32,7 @@ function Learned() {
 /** The same note changed on two devices: both are here until one is chosen. */
 function Clashes() {
   const q = useApi<{ id: string; kind: string; here: string; other: string; at: number }[]>('/clashes'), client = useQueryClient(), [busy, setBusy] = useState(''), [error, setError] = useState('')
-  const pick = async (id: string, other: boolean) => { setBusy(id); setError(''); try { await api('POST', `/clashes/${id}`, { other }); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const pick = async (id: string, other: boolean) => { setBusy(id); setError(''); try { await api('POST', `/clashes/${id}`, { other }); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   if (!q.data?.length) return null
   return <>{error ? <Note bad text={error} /> : null}
     {q.data.map(x => <Card key={x.id} style={{ gap: 12 }}><T w={700}>{t('في نسختين من الملاحظة دي، تحب تحتفظ بأنهي؟', 'There are two versions of this note. Which one do you want to keep?')}</T>

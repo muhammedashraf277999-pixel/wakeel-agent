@@ -11,7 +11,7 @@ type State = { can: boolean; name: string; addresses: string[]; code: { code: st
 export default function Sync() {
   const c = useColors(), client = useQueryClient(), q = useApi<State>('/sync', 1500), s = q.data, [code, setCode] = useState(''), [host, setHost] = useState(''), [busy, setBusy] = useState(''), [error, setError] = useState(''), [said, setSaid] = useState('')
   useSecret(!!s?.code)
-  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); setSaid(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); setSaid(''); try { await fn(); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const step = (n: number, text: string) => <Row key={n} style={{ alignItems: 'flex-start' }}><View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' }}><T size={13} w={700} color={c.accent}>{n}</T></View><T style={{ flex: 1 }}>{text}</T></Row>
   if (!s) return <Screen copy back title={t('مزامنة الموبايل والكمبيوتر', 'Phone and computer sync')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton rows={3} />}</Screen>
   const left = s.code ? Math.max(1, Math.ceil((s.code.until - Date.now()) / 60_000)) : 0

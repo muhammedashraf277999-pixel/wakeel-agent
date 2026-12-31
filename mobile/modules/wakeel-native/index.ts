@@ -62,6 +62,7 @@ export default requireNativeModule<{
   restart(): void
   /** The phone's own clock. Null when closed without choosing. */
   pickTime(hour: number, minute: number): Promise<string | null>
+  pickDate(year: number, month: number, day: number): Promise<string | null>
   hideScreen(on: boolean): Promise<void>
   hideRecents(on: boolean): Promise<void>
   copy(text: string): void

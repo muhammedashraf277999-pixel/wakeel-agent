@@ -22,6 +22,7 @@ export function holdSecret() {
   return () => { if (--secrets === 0) Native.hideScreen(false).catch(() => {}) }
 }
 export const pickTime = (h: number, m: number) => Native.pickTime(h, m)
+export const pickDate = (y: number, m: number, d: number) => Native.pickDate(y, m, d)
 export const unrestricted = () => Native.unrestricted()
 export const canBeExact = () => Native.canBeExact()
 /** Opens Android's own switch for alerts at their minute. */

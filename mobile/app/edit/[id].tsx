@@ -16,7 +16,7 @@ export default function Editor() {
   useEffect(() => { if (text === null && was !== null) setText(was) }, [was, text])
   if (text === null || was === null) return <Screen back title={t('المحرر', 'Editor')}>{q.error || q.data ? <Note bad text={q.error?.message ?? t('مفيش نتيجة تتعدل', 'Nothing to edit yet')} /> : <Skeleton rows={2} />}</Screen>
   const some = mark.end > mark.start && text.slice(mark.start, mark.end).trim() ? mark : null
-  const part = async (from: number, old: string, body: { text: string } | { wish: string }) => { const r = await api<{ text: string }>('POST', `/tasks/${id}/part`, { id: uuidv7(), from, old, ...body }); setText(r.text); setMark({ start: 0, end: 0 }); await client.invalidateQueries(); return r.text }
+  const part = async (from: number, old: string, body: { text: string } | { wish: string }) => { const r = await api<{ text: string }>('POST', `/tasks/${id}/part`, { id: uuidv7(), from, old, ...body }); setText(r.text); setMark({ start: 0, end: 0 }); void client.invalidateQueries(); return r.text }
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); setSaved(false); try { await fn() } catch (e) { setError((e as Error).message) } setBusy('') }
   const save = () => act('save', async () => { if (text.trim() !== was) await part(0, was, { text }); setSaved(true) })
   // What was typed is saved first, so the change is asked for the text on the screen.

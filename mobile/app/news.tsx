@@ -19,7 +19,7 @@ export default function News() {
   const c = useColors(), client = useQueryClient(), q = useApi<Daily[]>('/digests', 10_000), list = q.data ?? []
   const blank = (into = list[0]?.id ?? ''): Form => ({ id: uuidv7(), topic: '', sites: [], only: false, into, old: false })
   const [form, setForm] = useState<Form | null>(null), [own, setOwn] = useState(''), [found, setFound] = useState<Found[] | null>(null), [time, setTime] = useState('08:00'), [alert, setAlert] = useState(true), [busy, setBusy] = useState(''), [error, setError] = useState(''), [times, setTimes] = useState<Record<string, string>>({})
-  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message === 'بيانات غير صالحة' ? t('راجع المواقع: كل سطر رابط واحد زي bbc.com، وبحد أقصى 15.', 'Check the sites: one address per line, such as bbc.com, up to 15.') : (e as Error).message) } setBusy('') }
+  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); void client.invalidateQueries() } catch (e) { setError((e as Error).message === 'بيانات غير صالحة' ? t('راجع المواقع: كل سطر رابط واحد زي bbc.com، وبحد أقصى 15.', 'Check the sites: one address per line, such as bbc.com, up to 15.') : (e as Error).message) } setBusy('') }
   const open = (f: Form | null) => { setForm(f); setOwn(''); setFound(null); setError('') }
   const sure = (title: string, go: () => void) => (Platform.OS === 'web' ? go() : Alert.alert(title, '', [{ text: t('إلغاء', 'Cancel'), style: 'cancel' }, { text: t('حذف', 'Delete'), style: 'destructive', onPress: go }]))
 

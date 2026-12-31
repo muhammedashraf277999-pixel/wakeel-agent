@@ -18,7 +18,7 @@ export default function Course() {
     setBusy('')
   }
   const review = async () => { setBusy('review'); setError(''); try { router.push(`/quiz/${(await api<{ id: string }>('POST', `/courses/${id}/review`)).id}`) } catch (e) { setError((e as Error).message) } setBusy('') }
-  const ahead = async () => { setBusy('ahead'); setError(''); try { await api('POST', `/courses/${id}/ahead`, { lang: getLang() }); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const ahead = async () => { setBusy('ahead'); setError(''); try { await api('POST', `/courses/${id}/ahead`, { lang: getLang() }); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const teach = (l: Lesson) => ask(l, t(`اشرحلي الدرس ${l.pos}: ${l.title}`, `Teach me lesson ${l.pos}: ${l.title}`))
   if (!d) return <Screen back title={t('الكورس', 'Course')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton />}</Screen>
   return <Screen back title={d.title} onRefresh={() => q.refetch()} action={<Pressable accessibilityRole="button" accessibilityLabel={t('كلّم الأستاذ', 'Talk to the teacher')} hitSlop={12} onPress={() => router.push(`/chat/${id}`)}><Icon name="chatbubbles" color={c.accent} /></Pressable>}>

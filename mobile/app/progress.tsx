@@ -48,7 +48,7 @@ export default function ProgressScreen() {
   return <Screen back title={t('تقدمك', 'Your progress')} onRefresh={() => q.refetch()}>
     <Card><Today d={d} /></Card>
     <T w={700}>{t('هدفك اليومي', 'Daily goal')}</T>
-    <Chips value={d.goal ?? 0} onChange={async v => { setError(''); try { await api('POST', '/goal', { points: v || null }); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } }} items={[{ v: 0, label: t('من غير', 'None') }, { v: 10, label: t('10 نقط، خفيف', '10, light') }, { v: 20, label: t('20 نقطة', '20 points') }, { v: 40, label: t('40 نقطة، مكثف', '40, intense') }]} />
+    <Chips value={d.goal ?? 0} onChange={async v => { setError(''); try { await api('POST', '/goal', { points: v || null }); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } }} items={[{ v: 0, label: t('من غير', 'None') }, { v: 10, label: t('10 نقط، خفيف', '10, light') }, { v: 20, label: t('20 نقطة', '20 points') }, { v: 40, label: t('40 نقطة، مكثف', '40, intense') }]} />
     <T size={13} dim>{t('كل اختبار بـ 5 نقط، وكل كارت بنقطة. هفكرك بالليل لو فاضل عليك.', 'A quiz is 5 points and a card is 1. I remind you in the evening if some is left.')}</T>
     {error ? <Note bad text={error} /> : null}
     <T w={700}>{t('آخر 7 أيام', 'Last 7 days')}</T>

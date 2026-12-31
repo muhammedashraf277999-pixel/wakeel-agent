@@ -71,17 +71,17 @@ export function Tile({ icon, label, onPress }: { icon: IconName; label: string; 
   return <View style={{ flexGrow: 1, flexBasis: four ? '22%' : '45%', maxWidth: four ? '24%' : '49%' }}><Card label={label} onPress={onPress} style={{ paddingVertical: 14, paddingHorizontal: 12 }}><Row style={{ gap: 10 }}><Glyph icon={icon} size={36} /><T w={500} size={14} lines={2} style={{ flex: 1 }}>{label}</T></Row></Card></View>
 }
 export const Tiles = ({ title, children }: { title?: string; children: ReactNode }) => <View style={{ gap: 8 }}>{title ? <T w={700}>{title}</T> : null}<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{children}</View></View>
-export function Button({ title, onPress, kind = 'main', busy, disabled, icon, style }: { title: string; onPress: () => void; kind?: 'main' | 'soft' | 'bad'; busy?: boolean; disabled?: boolean; icon?: IconName; style?: StyleProp<ViewStyle> }) {
+export function Button({ title, onPress, kind = 'main', busy, disabled, need, icon, style }: { /** Names of what is still missing. The button stays alive, and a press says them. */ need?: (string | false | null | undefined)[]; title: string; onPress: () => void; kind?: 'main' | 'soft' | 'bad'; busy?: boolean; disabled?: boolean; icon?: IconName; style?: StyleProp<ViewStyle> }) {
   const c = useColors()
   const [bg, fg] = { main: [c.accent, c.onAccent], soft: [c.card, c.text], bad: [c.badSoft, c.bad] }[kind]
-  const off = busy || disabled, [told, setTold] = useState(false), waits = kind === 'main' && !!disabled && !busy
+  const off = busy || disabled, [told, setTold] = useState(false), miss = need?.filter(Boolean).join(t('، ', ', ')) ?? '', waits = !busy && (disabled ? kind === 'main' && !need : !!miss)
   // A button that is not ready says so when it is pressed, instead of looking broken.
   useEffect(() => { if (!told) return; const w = setTimeout(() => setTold(false), 2500); return () => clearTimeout(w) }, [told])
   return <Press accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!off, busy: !!busy }} disabled={waits ? undefined : off} onPress={() => (waits ? setTold(true) : onPress())}
     style={[{ backgroundColor: bg, borderRadius: 15, minHeight: 50, paddingHorizontal: 18, borderWidth: 1, borderColor: kind === 'soft' ? c.line : kind === 'main' ? 'rgba(255,255,255,0.14)' : 'transparent', boxShadow: kind === 'main' && !off ? '0 1px 2px rgba(6, 60, 42, 0.25), 0 8px 20px rgba(6, 90, 64, 0.20)' : kind === 'soft' ? '0 1px 2px rgba(6, 30, 22, 0.05)' : undefined, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', opacity: off && !told ? 0.5 : 1 }, style]}>
     {kind === 'main' ? <LinearGradient colors={[c.accent2, c.accent]} style={StyleSheet.absoluteFill} /> : null}
     {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={19} color={kind === 'soft' ? c.accent : fg} /> : null}
-    <T w={500} color={fg}>{told && waits ? t('كمّل الخانات الناقصة الأول', 'Fill in what is missing first') : title}</T>
+    <T w={500} color={fg}>{told && waits ? miss ? t(`ناقص: ${miss}`, `Missing: ${miss}`) : t('كمّل الخانات الناقصة الأول', 'Fill in what is missing first') : title}</T>
   </Press>
 }
 export function Field({ label, hint, ltr, style, ...p }: TextInputProps & { label: string; hint?: string; ltr?: boolean }) {

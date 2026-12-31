@@ -7,7 +7,8 @@ import { View } from 'react-native'
 import { askAlerts } from '../../lib/background'
 import { OnTime } from '../../components/ontime'
 import { startChat } from '../../lib/ask'
-import { TimeField } from '../../components/time'
+import { DateField, TimeField } from '../../components/time'
+import { dateText, isDate } from '../../lib/dates'
 import { clock, dayName, t, when } from '../../lib/i18n'
 
 type Repeat = 'none' | 'daily' | 'weekly' | 'monthly'
@@ -19,11 +20,11 @@ export default function Events() {
   const c = useColors(), client = useQueryClient(), q = useApi<Event[]>('/events', 30_000), brief = useApi<{ time: string | null; text: string | null }>('/brief', 60_000), dusk = useApi<{ time: string | null; late: unknown[] }>('/evening', 60_000)
   const [f, set] = useState<ReturnType<typeof blank> | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [morning, setMorning] = useState('08:00'), [night, setNight] = useState('21:00'), [todo, setTodo] = useState(''), [ahead, setAhead] = useState(0), [sure, setSure] = useState('')
   const { refetch } = q; useFocusEffect(useCallback(() => { refetch() }, [refetch])) // one made in a chat or on another device shows at once
-  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const save = () => {
-    const hm = clock(f!.time), d = new Date(), date = f!.date.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
+    const hm = clock(f!.time), d = new Date(), date = isDate(f!.date) ? dateText(f!.date).match(/^(\d{4})-(\d\d)-(\d\d)$/) : null
     if (!hm) return setError(t('اكتب الوقت بالشكل 08:30', 'Write the time as 08:30'))
-    if (f!.day === 9 && !date) return setError(t('اكتب التاريخ بالشكل 2027-01-31', 'Write the date as 2027-01-31'))
+    if (f!.day === 9 && !date) return setError(t('اختار التاريخ', 'Choose the date'))
     if (date && f!.day === 9) d.setFullYear(+date[1], +date[2] - 1, +date[3]); else d.setDate(d.getDate() + f!.day)
     d.setHours(hm[0], hm[1], 0, 0)
     act('save', async () => { await api('POST', '/events', { id: f!.id, title: f!.title.trim(), note: f!.note.trim(), at: +d, before: f!.before, repeat: f!.repeat }); set(null); await askAlerts() })
@@ -35,12 +36,12 @@ export default function Events() {
     <Row><Button style={{ flex: 1 }} kind="soft" icon="checkmark" title={t('تم', 'Done')} disabled={!!busy} onPress={() => act(e.id, () => api('PATCH', `/events/${e.id}`, {}))} />
       {bad ? <Button style={{ flex: 1 }} kind="soft" title={t('أجّل ساعة', 'In an hour')} disabled={!!busy} onPress={() => act(e.id, () => api('PATCH', `/events/${e.id}`, { snooze: 60 }))} /> : <Button style={{ flex: 1 }} kind="soft" title={t('تعديل', 'Edit')} onPress={() => edit(e)} />}
       <Button style={{ flex: 1 }} kind="bad" title={sure === e.id ? t('متأكد؟', 'Sure?') : t('حذف', 'Delete')} disabled={!!busy} onPress={() => (sure !== e.id ? setSure(e.id) : act(e.id, () => api('DELETE', `/events/${e.id}`)))} /></Row></Card>
-  return <Screen title={t('المواعيد', 'Calendar')} onRefresh={() => q.refetch()} footer={f ? <Row><Button style={{ flex: 1 }} busy={busy === 'save'} disabled={!!busy || !f.title.trim()} title={t('احفظ الموعد', 'Save')} onPress={save} /><Button kind="soft" title={t('إلغاء', 'Cancel')} onPress={() => { set(null); setError('') }} /></Row> : <Button icon="add" title={t('موعد جديد', 'New event')} onPress={() => set(blank())} />}>
+  return <Screen title={t('المواعيد', 'Calendar')} onRefresh={() => q.refetch()} footer={f ? <Row><Button style={{ flex: 1 }} busy={busy === 'save'} disabled={!!busy} need={[!f.title.trim() && t('اسم الموعد', 'the event')]} title={t('احفظ الموعد', 'Save')} onPress={save} /><Button kind="soft" title={t('إلغاء', 'Cancel')} onPress={() => { set(null); setError('') }} /></Row> : <Button icon="add" title={t('موعد جديد', 'New event')} onPress={() => set(blank())} />}>
     {error ? <Note bad text={error} /> : null}
     {f ? <Card style={{ gap: 12 }}>
       <Field label={t('الموعد', 'Event')} placeholder={t('دكتور الأسنان', 'Dentist')} maxLength={200} value={f.title} onChangeText={title => set({ ...f, title })} />
       <Chips value={f.day} onChange={day => set({ ...f, day })} items={[...Array.from({ length: 7 }, (_, i) => ({ v: i, label: i === 0 ? t('النهارده', 'Today') : i === 1 ? t('بكرة', 'Tomorrow') : dayName((new Date().getDay() + i) % 7) })), { v: 9, label: t('تاريخ تاني', 'Other date') }]} />
-      {f.day === 9 ? <Field ltr label={t('التاريخ', 'Date')} placeholder="2027-01-31" value={f.date} onChangeText={date => set({ ...f, date })} /> : null}
+      {f.day === 9 ? <DateField label={t('التاريخ', 'Date')} value={f.date} onChange={date => set({ ...f, date })} /> : null}
       <TimeField label={t('الساعة', 'Time')} value={f.time} onChange={time => set({ ...f, time })} />
       <T w={500} size={14}>{t('نبّهني قبلها بـ', 'Warn me before')}</T><Chips value={f.before} onChange={before => set({ ...f, before })} items={[{ v: 0, label: t('في وقتها بس', 'Only on time') }, { v: 10, label: t('10 دقايق', '10 min') }, { v: 30, label: t('نص ساعة', '30 min') }, { v: 60, label: t('ساعة', '1 hour') }, { v: 1440, label: t('يوم', '1 day') }]} />
       <T w={500} size={14}>{t('التكرار', 'Repeat')}</T><Chips value={f.repeat} onChange={repeat => set({ ...f, repeat })} items={(Object.keys(repeats()) as Repeat[]).map(v => ({ v, label: repeats()[v] }))} />

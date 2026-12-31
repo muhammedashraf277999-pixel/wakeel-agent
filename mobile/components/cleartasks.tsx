@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { api } from '../lib/api'
+import { dateText } from '../lib/dates'
 import { t } from '../lib/i18n'
+import { DateField } from './time'
 import { Button, Card, Chips, Field, Note, Row, T, useColors } from './ui'
 
 type What = 'mine' | 'week' | 'month' | 'span' | 'all'
@@ -13,8 +15,8 @@ export function ClearTasks({ picked, timed, note, find = (from, to) => api('POST
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn() } catch (e) { setError((e as Error).message) } setBusy(false) }
   const look = () => act(async () => {
     if (what === 'mine') return setSure({ ids: picked, timed })
-    const a = day(from), b = day(to), now = Date.now()
-    if (what === 'span' && (!a || !b || a > b)) throw new Error(t('اكتب من وإلى بالشكل 2027-01-31', 'Write from and to as 2027-01-31'))
+    const a = day(dateText(from)), b = day(dateText(to)), now = Date.now()
+    if (what === 'span' && (!a || !b || a > b)) throw new Error(t('اختار اليومين، من قبل إلى', 'Choose both days, from before to'))
     const l = await (what === 'span' ? find(+a!, +new Date(b!.getFullYear(), b!.getMonth(), b!.getDate() + 1)) : find(0, what === 'all' ? now + DAY : now - (what === 'week' ? 7 : 30) * DAY))
     if (!l.ids.length) throw new Error(t('مفيش مهام في الفترة دي', 'No tasks in that time'))
     setSure(l)
@@ -26,7 +28,7 @@ export function ClearTasks({ picked, timed, note, find = (from, to) => api('POST
     <Row><Button style={{ flex: 1 }} kind="bad" icon="trash-outline" busy={busy} disabled={busy} title={t('أيوه، امسح', 'Yes, delete')} onPress={() => act(async () => { await remove(sure.ids, setGone); await onGone() })} /><Button style={{ flex: 1 }} kind="soft" disabled={busy} title={t('رجوع', 'Back')} onPress={() => { setSure(null); setError('') }} /></Row></Card> }
   return <Card style={{ gap: 12 }}><T w={700}>{t('امسح مهام', 'Delete tasks')}</T>
     <Chips value={what} onChange={v => { setWhat(v); setError('') }} items={[{ v: 'mine', label: t('أحددها بنفسي', 'I choose them') }, { v: 'week', label: t('أقدم من أسبوع', 'Older than a week') }, { v: 'month', label: t('أقدم من شهر', 'Older than a month') }, { v: 'span', label: t('فترة معينة', 'A period') }, { v: 'all', label: t('كل المهام', 'All tasks') }]} />
-    {what === 'span' ? <><Field ltr label={t('من يوم', 'From')} placeholder="2027-01-01" value={from} onChangeText={setFrom} maxLength={10} /><Field ltr label={t('لحد يوم', 'To')} placeholder="2027-01-31" value={to} onChangeText={setTo} maxLength={10} /></> : null}
+    {what === 'span' ? <><DateField label={t('من يوم', 'From')} value={from} onChange={setFrom} /><DateField label={t('لحد يوم', 'To')} value={to} onChange={setTo} /></> : null}
     {what === 'mine' ? <Row><T dim style={{ flex: 1 }}>{picked.length ? t(`محدد: ${picked.length}`, `Chosen: ${picked.length}`) : t('اضغط على المهام اللي عايز تمسحها.', 'Press the tasks you want to delete.')}</T><Button kind="soft" title={t('حدد اللي ظاهر', 'Choose all shown')} onPress={onAll} /></Row> : null}
     {error ? <Note bad text={error} /> : null}
     <Row><Button style={{ flex: 1 }} kind="bad" icon="trash-outline" busy={busy} disabled={busy || (what === 'mine' && !picked.length)} title={t('امسح', 'Delete')} onPress={look} /><Button style={{ flex: 1 }} kind="soft" disabled={busy} title={t('إلغاء', 'Cancel')} onPress={onClose} /></Row>{children}</Card>

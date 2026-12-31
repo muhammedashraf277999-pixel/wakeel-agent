@@ -31,7 +31,7 @@ export default function TaskScreen() {
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [open, setOpen] = useState(''), [older, setOlder] = useState(''), [savedId] = useState(uuidv7), [kept, setKept] = useState(false), [copied, setCopied] = useState(false)
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key); setError('')
-    try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) }
+    try { await fn(); void client.invalidateQueries() } catch (e) { setError((e as Error).message) }
     setBusy('')
   }
   const remove = () => {

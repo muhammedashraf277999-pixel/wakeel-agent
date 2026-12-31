@@ -16,7 +16,7 @@ const models = () => [
 export default function LocalModel() {
   const c = useColors(), client = useQueryClient(), q = useApi<Local>('/local', d => (d?.job?.state === 'busy' ? 1000 : 5000)), d = q.data, mine = (useApi<{ id: string; base_url: string; model: string }[]>('/providers').data ?? []).filter(p => p.base_url === URL)
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [other, setOther] = useState(''), job = d?.job
-  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const pull = (tag: string) => act(tag, () => api('POST', '/local', { model: tag }))
   return <Screen copy back title={t('مساعد من غير نت', 'Assistant without internet')} onRefresh={() => q.refetch()}>
     <Card><Row><Icon name="hardware-chip" color={c.accent} /><T style={{ flex: 1 }}>{t('مساعد بيشتغل على الكمبيوتر نفسه: مجاني، وكلامك ما بيخرجش من الجهاز. أبسط وأبطأ من المساعد وهو متصل، فالبرنامج بيستخدمه لما النت يقطع.', 'An assistant that runs on this computer: free, and what you write stays here. It is simpler and slower than the online one, so it is used when the internet drops.')}</T></Row></Card>

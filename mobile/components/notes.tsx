@@ -12,7 +12,7 @@ export type Change = { id: string; t: 'memory' | 'rule'; was: string | null; now
 /** One change it made to what it remembers, with the way back. */
 export function ChangeLine({ change: m }: { change: Change }) {
   const c = useColors(), client = useQueryClient(), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const undo = async () => { setBusy(true); setError(''); try { await api('POST', `/memory-log/${m.id}/undo`); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy(false) }
+  const undo = async () => { setBusy(true); setError(''); try { await api('POST', `/memory-log/${m.id}/undo`); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy(false) }
   return <View accessibilityLiveRegion="polite" style={{ backgroundColor: c.soft, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, gap: 4 }}><Row style={{ gap: 8 }}><Icon name={m.undone ? 'arrow-undo' : 'bookmark'} size={16} color={c.accent} />
     <View style={{ flex: 1 }}><T size={13} w={500}>{m.undone ? t('اتراجعت عن التعديل ده', 'This change was undone') : m.now === null ? t(`نسيت: ${m.was}`, `Forgot: ${m.was}`) : t(`افتكرت عنك: ${m.now}`, `Remembered about you: ${m.now}`)}</T>{!m.undone && m.was !== null && m.now !== null ? <T size={12} dim>{t(`كان: ${m.was}`, `It was: ${m.was}`)}</T> : null}</View>
     {m.undone ? null : <Act icon="arrow-undo" busy={busy} disabled={busy} title={t('تراجع', 'Undo')} onPress={undo} />}</Row>{error ? <T size={12} color={c.bad}>{error}</T> : null}</View>

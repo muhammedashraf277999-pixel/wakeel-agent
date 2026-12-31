@@ -3,6 +3,7 @@ import { Linking, View } from 'react-native'
 import { cash, dateText, digits, Head, isDate, useKeep } from '../components/care'
 import { Button, Card, Field, More, Note, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { api } from '../lib/api'
+import { DateField } from '../components/time'
 import { t } from '../lib/i18n'
 
 type Sums = { cash: number; g24: number; g21: number; g18: number; trade: number; owed: number; debts: number }; type Result = { total: number; least: number; due: number; gram21: number }
@@ -25,6 +26,6 @@ export default function Zakat() {
       <Button icon="calculator" busy={busy === 'count'} disabled={!!busy} title={t('احسب بسعر الدهب دلوقتي', "Work it out at today's gold price")} onPress={() => act('count', async () => { const x = await api<{ result: Result }>('POST', '/keep/zakat', { action: 'count', ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, no(v)])) }); setR(x.result) })} />
       <T size={13} dim>{note.replace(LINK, '$1')}</T>{link ? <Button kind="soft" icon="open-outline" title={t('المصدر: دار الإفتاء المصرية', 'Source: Dar al-Ifta')} onPress={() => void Linking.openURL(link[2])} /> : null}</Card></Rise>
     <Card style={{ gap: 12 }}><Head icon="notifications" title={t('فكرني كل سنة', 'Remind me each year')} sub={d.zakat.on ? t(`الجاي \u2066${d.zakat.on}\u2069، وبعدها كل سنة هجرية تقريباً`, `Next on ${d.zakat.on}, then about every lunar year`) : t('اكتب ميعاد زكاتك الجاي بالميلادي.', 'Write the date of your next zakat.')} />
-      <More title={d.zakat.on ? t('غيّر الميعاد', 'Change the date') : t('اختار الميعاد', 'Choose the date')}><Row style={{ alignItems: 'flex-end' }}><View style={{ flex: 1 }}><Field ltr label={t('الميعاد', 'Date')} placeholder="2027-02-08" keyboardType="numbers-and-punctuation" value={on} onChangeText={setOn} maxLength={10} /></View><Button kind="soft" title={t('احفظ', 'Save')} disabled={!!busy || !isDate(on)} onPress={() => act('on', () => api('POST', '/keep/zakat', { action: 'remind', on: dateText(on) }))} /></Row>{d.zakat.on ? <Button kind="soft" title={t('بطّل التذكير', 'Stop reminding')} disabled={!!busy} onPress={() => act('off', () => api('POST', '/keep/zakat', { action: 'stop' }))} /> : null}</More></Card>
+      <More title={d.zakat.on ? t('غيّر الميعاد', 'Change the date') : t('اختار الميعاد', 'Choose the date')}><Row style={{ alignItems: 'flex-end' }}><View style={{ flex: 1 }}><DateField label={t('الميعاد', 'Date')} value={on} onChange={setOn} /></View><Button kind="soft" title={t('احفظ', 'Save')} disabled={!!busy} need={[!isDate(on) && t('الميعاد', 'the date')]} onPress={() => act('on', () => api('POST', '/keep/zakat', { action: 'remind', on: dateText(on) }))} /></Row>{d.zakat.on ? <Button kind="soft" title={t('بطّل التذكير', 'Stop reminding')} disabled={!!busy} onPress={() => act('off', () => api('POST', '/keep/zakat', { action: 'stop' }))} /> : null}</More></Card>
   </Screen>
 }

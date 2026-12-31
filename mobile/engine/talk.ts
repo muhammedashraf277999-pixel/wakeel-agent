@@ -31,3 +31,8 @@ const REPLY = '\n\n[رد على الرسالة دي]\n'
 /** A Telegram reply carries the message it answers. It is kept apart, as data. */
 export const replyTo = (text: string, quote?: string) => (quote?.trim() ? `${text}${REPLY}${quote.trim().slice(0, 3000)}` : text)
 export const reply = (prompt: string) => { const at = prompt.indexOf(REPLY); return at < 0 ? { text: prompt, quote: '' } : { text: prompt.slice(0, at), quote: prompt.slice(at + REPLY.length) } }
+
+/** "You are slow", said to the assistant and not about a phone or a site. */
+export const isSlowTalk = (s: string) => s.length < 120 && /بطي[ءئ]|بتت[أا]خر|بت[أا]خد وقت|[اإ]ت[أا]خرت|\bslow\b/iu.test(s) && /(?<!\p{L})(?:رد(?:ك|ودك)|[اأإ]نت|وكيل\p{L}*|بترد|بتنفذ|عليا|معايا|you|your)(?!\p{L})/iu.test(s) && !/موبايل|تليفون|جهاز|كمبيوتر|لاب|موقع|شبك|(?<!\p{L})(?:ال)?(?:نت|واي ?فاي|سيارة|عربي[ةه])(?!\p{L})|[إا]نترنت|ليه مديري|phone|laptop|internet|site/iu.test(s)
+export const SPED = 'معاك حق، وآسف. خليت نفسي من دلوقتي على وضع "أسرع": الطلبات البسيطة تتنفذ على طول من غير مراجعة طويلة.\n\nلو عايز ترجع للوضع التلقائي هتلاقيه في الإعدادات. ولو طلب معين اتأخر، قولي عليه.'
+export const ABOUT_ME = 'لو صاحبك بيشتكي منك أو بيقيّمك (مش فاهم، ردك طويل، غلطت)، ده كلام عنك إنت: اعترف في سطر وصلّح اللي قبله على طول، من غير بحث ولا مقال عن الذكاء الاصطناعي.'

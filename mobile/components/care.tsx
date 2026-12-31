@@ -8,11 +8,11 @@ import { t } from '../lib/i18n'
 import { hasCamera, pickPhotos } from '../lib/transfer'
 import { Button, Glyph, Icon, Press, Row, T, useColors, type IconName } from './ui'
 
-export const digits = (s: string) => s.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace('٫', '.').replace(/[,٬\s]/g, '')
+export { dateText, digits, isDate } from '../lib/dates'
 /** One thing at a time, what it said, and a fresh id for the next. */
 export function useAct() {
   const client = useQueryClient(), [id, setId] = useState(uuidv7), [busy, setBusy] = useState(''), [error, setError] = useState(''), [ok, setOk] = useState('')
-  const act = async (k: string, fn: () => Promise<{ text?: string } | void>) => { if (busy) return; setBusy(k); setError(''); setOk(''); try { setOk((await fn())?.text ?? ''); setId(uuidv7()); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const act = async (k: string, fn: () => Promise<{ text?: string } | void>) => { if (busy) return; setBusy(k); setError(''); setOk(''); try { setOk((await fn())?.text ?? ''); setId(uuidv7()); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   return { id, busy, error, ok, act, setError }
 }
 export function Bin({ label, what, onPress, disabled }: { label: string; what: string; onPress: () => void; disabled?: boolean }) {
@@ -29,7 +29,6 @@ export const cash = (n: number, coin = 'EGP') => `${n.toLocaleString('en-US', { 
 /** Days from today, the way people say it. */
 export const away = (d: string) => { const n = new Date(); return Math.round((+new Date(`${d}T12:00:00`) - +new Date(n.getFullYear(), n.getMonth(), n.getDate(), 12)) / 86_400_000) }
 export const inDays = (d: string) => { const n = away(d); return n < 0 ? t(`فات من ${dayz(-n)}`, `${-n} days ago`) : n === 0 ? t('النهارده', 'Today') : n === 1 ? t('بكرة', 'Tomorrow') : t(`بعد ${dayz(n)}`, `In ${n} days`) }
-export const dateText = (s: string) => digits(s).replace(/\//g, '-'), isDate = (s: string) => /^\d{4}-\d\d-\d\d$/.test(dateText(s))
 /** What is kept for the home, and one way to change any part of it. */
 export function useKeep<D>() {
   const q = useApi<D>('/keep', 30_000), a = useAct(), send = (part: string, key: string, args: object, after?: () => void) => a.act(key, async () => { const r = await api<{ text: string }>('POST', `/keep/${part}`, { id: a.id, ...args }); after?.(); return r })

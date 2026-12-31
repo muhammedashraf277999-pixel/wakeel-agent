@@ -14,7 +14,7 @@ export default function Expenses() {
   const d = new Date(new Date().getFullYear(), new Date().getMonth() - back, 1), month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   const q = useQuery({ queryKey: ['/expenses', month], queryFn: () => api<Data>('POST', '/expenses/month', { month }) })
   const [f, set] = useState({ id: uuidv7(), amount: '', category: '', note: '' }), [error, setError] = useState(''), [busy, setBusy] = useState(false)
-  const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy(false) }
+  const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy(false) }
   const amount = Number(digits(f.amount)), sums = Object.entries((q.data?.totals ?? []).reduce<Record<string, number>>((a, x) => ({ ...a, [x.currency]: (a[x.currency] ?? 0) + x.total }), {}))
   const top = Math.max(1, ...(q.data?.totals.map(x => x.total) ?? []))
   return <Screen back title={t('المصاريف', 'Spending')}>

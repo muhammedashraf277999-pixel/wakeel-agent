@@ -16,7 +16,7 @@ export function Trouble({ task, error, stopped }: { task: string; error: string 
   return <>
     {stopped ? <T dim>{t('وقّفت دي بنفسك.', 'You stopped this.')}</T> : <Note bad text={`${error ?? t('معلش، الرد ما اكتملش.', 'Sorry, the answer did not finish.')}${a.text ? `\n${a.text}` : ''}`} />}
     {bad ? <Note bad text={bad} /> : null}
-    <Row><Button style={{ flex: 1 }} icon="play" busy={busy} disabled={busy} title={t('كمّل من مكان ما وقفت', 'Go on from there')} onPress={async () => { setBusy(true); setBad(''); try { await api('PATCH', `/tasks/${task}`, { action: 'resume' }); await client.invalidateQueries() } catch (e) { setBad((e as Error).message) } setBusy(false) }} />
+    <Row><Button style={{ flex: 1 }} icon="play" busy={busy} disabled={busy} title={t('كمّل من مكان ما وقفت', 'Go on from there')} onPress={async () => { setBusy(true); setBad(''); try { await api('PATCH', `/tasks/${task}`, { action: 'resume' }); void client.invalidateQueries() } catch (e) { setBad((e as Error).message) } setBusy(false) }} />
       {a.keys && !stopped ? <Button style={{ flex: 1 }} kind="soft" icon="settings-outline" title={t('الإعدادات', 'Settings')} onPress={() => router.push('/settings')} /> : null}</Row>
   </>
 }

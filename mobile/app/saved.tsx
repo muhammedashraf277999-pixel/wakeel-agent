@@ -9,7 +9,7 @@ const blank = () => ({ id: uuidv7(), title: '', prompt: '' })
 export default function Saved() {
   const q = useApi<{ id: string; title: string; prompt: string }[]>('/saved'), client = useQueryClient()
   const [f, set] = useState(blank), [busy, setBusy] = useState(''), [error, setError] = useState('')
-  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const editing = q.data?.some(x => x.id === f.id)
   return <Screen back title={t('قائمتي الثابتة', 'My list')}>
     <Card style={{ gap: 12 }}><Field label={t('اسم المهمة', 'Task name')} maxLength={200} value={f.title} onChangeText={title => set({ ...f, title })} />

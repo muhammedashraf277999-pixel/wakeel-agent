@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { View } from 'react-native'
-import { away, Bin, dateText, digits, Head, inDays, useKeep } from '../components/care'
+import { away, Bin, dateText, isDate, digits, Head, inDays, useKeep } from '../components/care'
 import { Say } from '../components/say'
 import { Act, Acts, Button, Card, Chips, Empty, Field, More, Note, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { startChat } from '../lib/ask'
+import { DateField } from '../components/time'
 import { t } from '../lib/i18n'
 
 type Day = { id: string; name: string; what: string; year: number | null; before: number; budget: number | null; on: string }
 const whats = () => ['عيد ميلاد', 'عيد جواز', 'ذكرى'].map((v, i) => ({ v, label: [t('عيد ميلاد', 'Birthday'), t('عيد جواز', 'Anniversary'), t('ذكرى', 'Memory')][i] })), blank = { name: '', what: 'عيد ميلاد', date: '', budget: '', before: 7 }
 /** The days of the people one cares about, told in time for a gift. */
 export default function Occasions() {
-  const c = useColors(), { q, d, busy, ok, wrong, send, act } = useKeep<{ occasions: Day[] }>(), [f, setF] = useState(blank), set = (v: Partial<typeof blank>) => setF(o => ({ ...o, ...v })), date = dateText(f.date).replace(/^(\d{1,2})-(\d{1,2})$/, (_, m, k) => `${m.padStart(2, '0')}-${k.padStart(2, '0')}`), budget = Number(digits(f.budget))
+  const c = useColors(), { q, d, busy, ok, wrong, send, act } = useKeep<{ occasions: Day[] }>(), [f, setF] = useState(blank), set = (v: Partial<typeof blank>) => setF(o => ({ ...o, ...v })), typed = dateText(f.date), date = isDate(typed) && +typed.slice(0, 4) >= new Date().getFullYear() ? typed.slice(5) : typed.replace(/^(\d{1,2})-(\d{1,2})$/, (_, m, k) => `${m.padStart(2, '0')}-${k.padStart(2, '0')}`), budget = Number(digits(f.budget))
   const who = (x: Day) => `${x.what} ${x.name}`
   return <Screen back title={t('مناسبات العيلة', 'Family occasions')} onRefresh={() => q.refetch()}>
     {wrong ? <Note bad text={wrong} /> : ok ? <Note good text={ok} /> : null}
@@ -20,9 +21,9 @@ export default function Occasions() {
     <Rise i={1}><Card style={{ gap: 12 }}><Head icon="add-circle" title={t('مناسبة جديدة', 'New occasion')} sub={t('هفكرك قبلها، وفي يومها ومعاها تهنئة جاهزة.', 'You are told before, and on the day with a ready greeting.')} />
       <Chips value={f.what} onChange={what => set({ what })} items={whats()} />
       <Field label={t('مين؟', 'Who?')} placeholder={t('ماما', 'Mum')} value={f.name} onChangeText={name => set({ name })} maxLength={100} />
-      <Field ltr label={t('التاريخ', 'Date')} hint={t('شهر-يوم زي 03-14، أو بالسنة 1970-03-14 علشان أحسب السن.', 'Month-day like 03-14, or 1970-03-14 to count the years.')} placeholder="03-14" keyboardType="numbers-and-punctuation" value={f.date} onChangeText={v => set({ date: v })} maxLength={10} />
+      <DateField label={t('التاريخ', 'Date')} value={f.date} onChange={v => set({ date: v })} /><T size={13} dim>{t('اختار سنة الميلاد نفسها لو عايزني أحسب السن. لو مش عارفها سيب السنة دي.', 'Choose the real year to have the years counted. Leave this year if you do not know it.')}</T>
       <More><T size={14} w={500}>{t('فكرني قبلها', 'Remind me before')}</T><Chips value={f.before} onChange={before => set({ before })} items={[3, 7, 14, 30].map(v => ({ v, label: t(`${v} ${v <= 10 ? 'أيام' : 'يوم'}`, `${v} days`) }))} /><Field ltr label={t('ميزانية الهدية بالجنيه', 'Gift budget, EGP')} keyboardType="decimal-pad" value={f.budget} onChangeText={v => set({ budget: v })} maxLength={10} /></More>
-      <Button icon="checkmark" busy={busy === 'add'} disabled={!!busy || f.name.trim().length < 2 || !/^(\d{4}-)?\d\d-\d\d$/.test(date)} title={t('احفظ', 'Save')} onPress={() => send('occasions', 'add', { action: 'add', name: f.name.trim(), what: f.what, date, before: f.before, ...(budget > 0 ? { budget } : {}) }, () => setF(blank))} /></Card></Rise>
+      <Button icon="checkmark" busy={busy === 'add'} disabled={!!busy} need={[f.name.trim().length < 2 && t('مين', 'who'), !/^(\d{4}-)?\d\d-\d\d$/.test(date) && t('التاريخ', 'the date')]} title={t('احفظ', 'Save')} onPress={() => send('occasions', 'add', { action: 'add', name: f.name.trim(), what: f.what, date, before: f.before, ...(budget > 0 ? { budget } : {}) }, () => setF(blank))} /></Card></Rise>
     {d && !d.occasions.length ? <Empty icon="gift-outline" title={t('لسه مفيش مناسبات', 'No occasions yet')} text={t('أو قول: "عيد ميلاد ماما 14 مارس".', 'Or say: "mum\'s birthday is 14 March".')} /> : null}
   </Screen>
 }

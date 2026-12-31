@@ -78,6 +78,8 @@ export function createRouter(p: Platform, pause?: number) {
   })
   /** Before the first try, the hosts known for speed go first. */
   const speed = (x: Pick) => state.speed[x.key] ?? (/groq\.com|cerebras\.ai/.test(x.v.base_url) ? 500 : 1500)
+  /** One that was slow to begin loses its lead to an equal that was not. */
+  const drag = (x: Pick) => (x.fixed ? 0 : Math.min(1, Math.max(0, (state.speed[x.key] ?? 0) - 4000) / 8000))
   const off = (k: string, now: number) => { const r = state.rest[k]; return !!r && (r.until === null || r.until > now) }
   /** A model rests alone, or with its whole key. */
   const resting = (k: string, now: number) => off(k, now) || off(k.split('|')[0], now)
@@ -86,7 +88,7 @@ export function createRouter(p: Platform, pause?: number) {
     async chat(all: Source[], kind: Kind, first: string | null, messages: Message[], tools: ToolDef[], show?: Live['show']) {
       const now = Date.now(), dead = (x: Pick) => state.rest[x.key.split('|')[0]]?.until === null
       // Groq's free share is about 8,000 tokens a minute: a long request would only be cut there, so others get it first.
-      const long = JSON.stringify(messages).length + JSON.stringify(tools).length > 22_000, rank = (x: Pick) => x.fit - (x.fixed ? 0 : (PAID.test(x.v.base_url) ? 1 : 0) + (long && SMALL.test(x.v.base_url) ? 1.5 : 0)), stay = (x: Pick) => Number(x.key === first && !(long && !x.fixed && SMALL.test(x.v.base_url))), cost = (x: Pick) => Number(!x.fixed && PAID.test(x.v.base_url))
+      const long = JSON.stringify(messages).length + JSON.stringify(tools).length > 22_000, rank = (x: Pick) => x.fit - (x.fixed ? 0 : (PAID.test(x.v.base_url) ? 1 : 0) + (long && SMALL.test(x.v.base_url) ? 1.5 : 0)) - drag(x), stay = (x: Pick) => Number(x.key === first && !(long && !x.fixed && SMALL.test(x.v.base_url))), cost = (x: Pick) => Number(!x.fixed && PAID.test(x.v.base_url))
       let list = picks(all, kind).sort((a, b) => stay(b) - stay(a) || (kind === 'chat' ? Number(b.fit >= 3) - Number(a.fit >= 3) || cost(a) - cost(b) || speed(a) - speed(b) : 0) || rank(b) - rank(a) || (used.get(a.key) ?? 0) - (used.get(b.key) ?? 0))
       if (kind === 'see') { list = list.filter(x => x.fit > 0 || x.fixed); if (!list.length) throw new Error('علشان أشوف الصور ضيف مفتاح Gemini المجاني من الإعدادات') }
       list = list.filter(x => !dead(x))
@@ -100,8 +102,8 @@ export function createRouter(p: Platform, pause?: number) {
       for (const [n, x] of ready.entries()) {
         const id = x.key.split('|')[0]
         if (bad.has(id)) continue
-        // In a chat somebody is waiting: a silent model gives its turn to the next one, and only the last may take its time.
-        const patience = kind === 'chat' ? 5000 : 25_000, live: Live | undefined = show && { show, quick: kind === 'chat', ...(ready.slice(n + 1).some(y => !bad.has(y.key.split('|')[0])) ? { patience } : {}) }
+        // Somebody is waiting: a silent model gives its turn to the next one, also when nothing is shown while it is written, and only the last may take its time.
+        const patience = kind === 'chat' ? 5000 : kind === 'fast' ? 10_000 : 25_000, more = ready.slice(n + 1).some(y => !bad.has(y.key.split('|')[0])), live: Live | undefined = show || more ? { show: show ?? (() => {}), quick: kind === 'chat' || kind === 'fast', ...(more ? { patience } : {}) } : undefined
         try {
           let r: Awaited<ReturnType<typeof chat>> | undefined
           // A model on this computer cuts what is too long without saying so, so it gets a short request from the start.

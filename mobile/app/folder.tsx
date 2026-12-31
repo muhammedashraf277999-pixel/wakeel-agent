@@ -9,7 +9,7 @@ type Folder = { can: boolean; name: string | null; auto: number; state: { at: nu
 export default function FolderScreen() {
   const c = useColors(), client = useQueryClient(), d = useApi<Folder>('/folder', 10_000).data
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [days, setDays] = useState(7), [pw, setPw] = useState('')
-  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const pick = () => act('pick', () => api('POST', '/folder/pick'))
   return <Screen copy back title={t('فولدر على الجهاز', 'A folder on this device')}>
     {error ? <Note bad text={error} /> : null}

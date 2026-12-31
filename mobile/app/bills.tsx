@@ -9,7 +9,7 @@ import { t } from '../lib/i18n'
 /** Who paid, who is late, and the quotes that wait for an answer. */
 export default function Bills() {
   const c = useColors(), client = useQueryClient(), q = useApi<Bill[]>('/bills', 15_000), all = q.data ?? [], [show, setShow] = useState<'owed' | 'late' | 'paid' | 'quote'>('owed'), [form, setForm] = useState<{ old?: Bill } | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState('')
-  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); try { await fn(); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const inv = all.filter(b => b.kind === 'invoice'), of = { owed: inv.filter(b => b.left), late: inv.filter(b => b.state === 'late'), paid: inv.filter(b => !b.left), quote: all.filter(b => b.kind === 'quote') }, coins = [...new Set(inv.map(b => b.currency))]
   const sum = (l: Bill[], k: 'left' | 'paid') => coins.map(x => [x, l.filter(b => b.currency === x).reduce((n, b) => n + b[k], 0)] as const).filter(([, n]) => n).map(([x, n]) => money(Math.round(n * 100) / 100, x)).join('\n') || '0'
   // Late ones first, then by the day they are due.

@@ -16,7 +16,7 @@ export default function Evening() {
   const moves = (d?.late ?? []).flatMap(l => { const w = to[`${l.kind}${l.id}`] ?? 'leave'; return w === 'leave' ? [] : [{ kind: l.kind, id: l.id, to: w }] })
   const act = async (k: string, fn: () => Promise<unknown>) => { setBusy(k); setError(''); setOk(''); try { await fn() } catch (e) { setError((e as Error).message); setSaid(null); await q.refetch() } setBusy('') }
   const look = () => act('look', async () => setSaid((await api<{ said: string[] }>('POST', '/evening/apply', { moves, look: true })).said))
-  const apply = () => act('apply', async () => { const r = await api<{ said: string[] }>('POST', '/evening/apply', { moves }); setSaid(null); setTo({}); await client.invalidateQueries(); setOk(t(`تمام، ${r.said.length} تغيير اتحفظ.`, `Done. ${r.said.length} changes saved.`)) })
+  const apply = () => act('apply', async () => { const r = await api<{ said: string[] }>('POST', '/evening/apply', { moves }); setSaid(null); setTo({}); void client.invalidateQueries(); setOk(t(`تمام، ${r.said.length} تغيير اتحفظ.`, `Done. ${r.said.length} changes saved.`)) })
   if (!d) return <Screen back title={t('مراجعة المساء', 'Evening wrap-up')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton />}</Screen>
   const text = [d.done.length ? `${t('خلص', 'Done')}: ${d.done.join('، ')}` : '', d.late.length ? `${t('متأخر', 'Late')}: ${d.late.map(l => l.title).join('، ')}` : ''].filter(Boolean).join('\n')
   return <Screen back title={t('مراجعة المساء', 'Evening wrap-up')} onRefresh={() => q.refetch()} footer={said || !moves.length ? null : <Button icon="checkmark-done" busy={busy === 'look'} disabled={!!busy} title={t(`راجع التغييرات (${moves.length})`, `Review the changes (${moves.length})`)} onPress={look} />}>

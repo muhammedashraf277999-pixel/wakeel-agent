@@ -3,6 +3,7 @@ import { View } from 'react-native'
 import { Bin, cash, dateText, digits, Fill, Head, isDate, useKeep } from '../components/care'
 import { Say } from '../components/say'
 import { Button, Card, Empty, Field, Note, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
+import { DateField } from '../components/time'
 import { t } from '../lib/i18n'
 
 type Goal = { id: string; name: string; target: number; coin: string; by: string | null; saved: number; month: number | null; tip: string }
@@ -20,8 +21,8 @@ export default function Goals() {
     <Rise i={1}><Card style={{ gap: 12 }}><Head icon="add-circle" title={t('هدف جديد', 'New goal')} sub={t('وأنا أحسبلك المطلوب كل شهر، وأقولك منين توفره.', 'I work out the monthly sum, and where it could come from.')} />
       <Field label={t('بتحوش لإيه؟', 'What for?')} placeholder={t('لابتوب جديد', 'A new laptop')} value={name} onChangeText={setName} maxLength={100} />
       <Row style={{ alignItems: 'flex-start' }}><View style={{ flex: 1 }}><Field ltr label={t('المبلغ', 'Sum')} placeholder="20000" keyboardType="decimal-pad" value={target} onChangeText={setTarget} maxLength={15} /></View><View style={{ flex: 1 }}><Field ltr label={t('معاك منه', 'Have already')} placeholder="0" keyboardType="decimal-pad" value={have} onChangeText={setHave} maxLength={15} /></View></Row>
-      <Field ltr label={t('عايزه يوم (اختياري)', 'Wanted by (optional)')} placeholder="2027-06-01" keyboardType="numbers-and-punctuation" value={by} onChangeText={setBy} maxLength={10} />
-      <Button icon="checkmark" busy={busy === 'add'} disabled={!!busy || name.trim().length < 2 || !(no(target) > 0) || (!!by.trim() && !isDate(by))} title={t('احسب وابدأ', 'Work it out')} onPress={() => send('goals', 'add', { action: 'add', name: name.trim(), target: no(target), ...(by.trim() ? { by: dateText(by) } : {}), ...(no(have) > 0 ? { amount: no(have) } : {}) }, () => { setName(''); setTarget(''); setBy(''); setHave('') })} /></Card></Rise>
+      <DateField optional label={t('عايزه يوم (اختياري)', 'Wanted by (optional)')} value={by} onChange={setBy} />
+      <Button icon="checkmark" busy={busy === 'add'} disabled={!!busy} need={[name.trim().length < 2 && t('بتحوش لإيه', 'what for'), !(no(target) > 0) && t('المبلغ', 'the sum'), !!by.trim() && !isDate(by) && t('اليوم', 'the day')]} title={t('احسب وابدأ', 'Work it out')} onPress={() => send('goals', 'add', { action: 'add', name: name.trim(), target: no(target), ...(by.trim() ? { by: dateText(by) } : {}), ...(no(have) > 0 ? { amount: no(have) } : {}) }, () => { setName(''); setTarget(''); setBy(''); setHave('') })} /></Card></Rise>
     {d && !d.goals.length ? <Empty icon="flag-outline" title={t('لسه مفيش هدف', 'No goal yet')} text={t('سجل مصاريفك بالأيام، والنصيحة هتبقى على صرفك انت.', 'Record your spending, and the advice follows your own numbers.')} /> : null}
   </Screen>
 }

@@ -5,6 +5,7 @@ export const hasControl = false
 export const hideRecents = async (_: boolean) => {}
 export const holdSecret = () => () => {}
 export const pickTime = async (_h: number, _m: number): Promise<string | null> => null
+export const pickDate = async (_y: number, _m: number, _d: number): Promise<string | null> => null
 export const unrestricted = () => true
 export const canBeExact = () => true
 export const askExact = () => {}

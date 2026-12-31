@@ -18,7 +18,7 @@ const deg = (n: number) => `${Math.round(n)}°`, price = (n: number) => n.toLoca
 export default function Day() {
   const c = useColors(), client = useQueryClient(), q = useApi<Today>('/today', 30_000), live = useApi<Live>('/today/live', 600_000), ahead = useApi<{ list: { on: string; icon: string; what: string; pay: number | null; coin: string; to: string }[]; total: string }>('/ahead', 60_000).data, events = useApi<{ id: string; title: string; at: number; done: number }[]>('/events', 60_000).data ?? []
   const [name, setName] = useState(''), [edit, setEdit] = useState(false), [wish, setWish] = useState(''), [id, setId] = useState(uuidv7), [busy, setBusy] = useState(''), [error, setError] = useState(''), [ok, setOk] = useState('')
-  const act = async (k: string, fn: () => Promise<unknown>) => { if (busy) return; setBusy(k); setError(''); setOk(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
+  const act = async (k: string, fn: () => Promise<unknown>) => { if (busy) return; setBusy(k); setError(''); setOk(''); try { await fn(); void client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const d = q.data, w = live.data?.weather, m = live.data?.money, soon = events.filter(e => !e.done && e.at < Date.now() + 36 * 3600_000).slice(0, 4)
   if (!d) return <Screen back title={t('يومك', 'Your day')}>{q.error ? <Note bad text={q.error.message} /> : <Skeleton />}</Screen>
   const move = (n: string) => act('city', async () => { await api('POST', '/today', { city: n }); setEdit(false); setName('') }), set = (k: string, v: object) => act(k, () => api('POST', '/today', v))

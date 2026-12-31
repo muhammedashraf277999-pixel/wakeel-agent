@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { View } from 'react-native'
-import { Bin, digits, Snap, useAct } from '../components/care'
+import { Bin, dateText, digits, isDate, Snap, useAct } from '../components/care'
 import { Say } from '../components/say'
 import { Act, Button, Card, Chips, Empty, Field, Glyph, Note, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { api, useApi } from '../lib/api'
+import { DateField } from '../components/time'
 import { t } from '../lib/i18n'
 import { openFile } from '../lib/transfer'
 
@@ -18,7 +19,7 @@ const blank = { kind: 'subscription' as Kind, name: '', amount: '', date: '', ev
 export default function Renewals() {
   const c = useColors(), q = useApi<{ renewals: Item[]; monthly: string[] }>('/care', 60_000), { id, busy, error, ok, act } = useAct(), [f, setF] = useState(blank), [found, setFound] = useState(''), d = q.data, set = (v: Partial<typeof blank>) => setF(o => ({ ...o, ...v }))
   const read = (take: () => Promise<string | null>) => act('read', async () => { const file = await take(); if (!file) return; set({ file }); const r = await api<Read>('POST', '/care/receipt', { file }); set({ file, kind: r.kind, name: r.name, amount: r.amount ? String(r.amount) : '', date: r.date ?? '', every: r.kind === 'subscription' ? r.every ?? '' : '', before: r.kind === 'subscription' ? 3 : 30 }); setFound(r.date ? t('راجع الخانات على الفاتورة وبعدها احفظ.', 'Check these against the receipt, then save.') : r.bought ? t(`تاريخ الشرا \u2066${r.bought}\u2069، بس مدة الضمان مش مكتوبة. اكتب آخر يوم.`, `Bought on ${r.bought}, but the length of the warranty is not written. Write its last day.`) : t('التاريخ مش واضح في الصورة. اكتبه بنفسك.', 'The date is not clear in the picture. Write it yourself.')) })
-  const date = digits(f.date).replace(/\//g, '-'), amount = Number(digits(f.amount))
+  const date = dateText(f.date), amount = Number(digits(f.amount))
   return <Screen back title={t('الاشتراكات والضمانات', 'Subscriptions and warranties')} onRefresh={() => q.refetch()}>
     {error || q.error ? <Note bad text={error || q.error!.message} /> : ok ? <Note good text={ok} /> : null}
     <Say area="renewals" hint={t('نتفليكس 200 كل شهر يوم 5', 'Netflix 200 monthly on the 5th')} />
@@ -28,10 +29,10 @@ export default function Renewals() {
       {found ? <Note text={found} /> : null}
       <Chips value={f.kind} onChange={kind => set({ kind, before: kind === 'subscription' ? 3 : 30 })} items={kinds()} />
       <Field label={t('الاسم', 'Name')} placeholder={f.kind === 'subscription' ? t('نت البيت', 'Home internet') : f.kind === 'warranty' ? t('التلاجة', 'The fridge') : t('جواز السفر', 'Passport')} value={f.name} onChangeText={name => set({ name })} maxLength={100} />
-      <Row style={{ alignItems: 'flex-start' }}><View style={{ flex: 1 }}><Field ltr label={f.kind === 'subscription' ? t('ميعاد التجديد الجاي', 'Next renewal') : t('بيخلص يوم', 'Ends on')} placeholder="2027-03-15" keyboardType="numbers-and-punctuation" value={f.date} onChangeText={v => set({ date: v })} maxLength={10} /></View><View style={{ width: 120 }}><Field ltr label={t('المبلغ', 'Price')} keyboardType="decimal-pad" value={f.amount} onChangeText={v => set({ amount: v })} maxLength={15} /></View></Row>
+      <Row style={{ alignItems: 'flex-start' }}><View style={{ flex: 1 }}><DateField label={f.kind === 'subscription' ? t('ميعاد التجديد الجاي', 'Next renewal') : t('بيخلص يوم', 'Ends on')} value={f.date} onChange={v => set({ date: v })} /></View><View style={{ width: 120 }}><Field ltr label={t('المبلغ', 'Price')} keyboardType="decimal-pad" value={f.amount} onChangeText={v => set({ amount: v })} maxLength={15} /></View></Row>
       {f.kind === 'subscription' ? <Chips value={f.every} onChange={every => set({ every })} items={everies()} /> : null}
       <T size={14} w={500}>{t('فكرني قبلها', 'Remind me before')}</T><Chips value={f.before} onChange={before => set({ before })} items={[1, 3, 7, 30, 60].map(v => ({ v, label: v === 1 ? t('يوم', '1 day') : v === 30 ? t('شهر', '30 days') : v === 60 ? t('شهرين', '60 days') : t(`${v} أيام`, `${v} days`) }))} />
-      <Button icon="checkmark" busy={busy === 'add'} disabled={!!busy || f.name.trim().length < 2 || !/^\d{4}-\d\d-\d\d$/.test(date) || (!!f.amount.trim() && !(amount > 0))} title={t('احفظ', 'Save')} onPress={() => act('add', async () => { const r = await api<{ text: string }>('POST', '/care/renewals', { id, kind: f.kind, name: f.name.trim(), amount: f.amount.trim() ? amount : null, date, every: f.kind === 'subscription' ? f.every || null : null, before: f.before, file: f.file }); setF(blank); setFound(''); return r })} /></Card></Rise>
+      <Button icon="checkmark" busy={busy === 'add'} disabled={!!busy} need={[f.name.trim().length < 2 && t('الاسم', 'the name'), !isDate(date) && t('التاريخ', 'the date'), !!f.amount.trim() && !(amount > 0) && t('المبلغ (رقم)', 'the price as a number')]} title={t('احفظ', 'Save')} onPress={() => act('add', async () => { const r = await api<{ text: string }>('POST', '/care/renewals', { id, kind: f.kind, name: f.name.trim(), amount: f.amount.trim() ? amount : null, date, every: f.kind === 'subscription' ? f.every || null : null, before: f.before, file: f.file }); setF(blank); setFound(''); return r })} /></Card></Rise>
     {!d ? q.error ? null : <Skeleton rows={2} /> : d.renewals.length ? d.renewals.map((x, i) => { const n = away(x.on); return <Rise key={x.id} i={i + 1}><Card style={{ gap: 8 }}><Row><Glyph icon={icon[x.kind]} size={36} tone={n >= 0 && n <= x.before ? 'warn' : 'soft'} /><View style={{ flex: 1 }}><T w={700}>{x.name}</T><T size={13} dim>{[kinds().find(k => k.v === x.kind)!.label, x.every ? everies().find(e => e.v === x.every)!.label : '', x.amount ? `${x.amount.toLocaleString('en-US')} ${x.coin === 'EGP' ? t('جنيه', 'EGP') : x.coin}` : ''].filter(Boolean).join(' · ')}</T></View>
       <View style={{ alignItems: 'flex-end' }}><T size={14} w={700} color={n < 0 ? c.dim : n <= x.before ? c.bad : c.accent}>{n < 0 ? t('خلص', 'Ended') : n === 0 ? t('النهارده', 'Today') : n === 1 ? t('بكرة', 'Tomorrow') : t(`بعد ${n} يوم`, `In ${n} days`)}</T><T size={12} dim>{x.on}</T></View><Bin label={t(`امسح ${x.name}`, `Delete ${x.name}`)} what={t(`تمسح "${x.name}"؟`, `Delete "${x.name}"?`)} disabled={!!busy} onPress={() => act(x.id, () => api('DELETE', `/care/renewals/${x.id}`))} /></Row>
       {x.file ? <Row><Act icon="receipt-outline" title={t('افتح الفاتورة', 'Open the receipt')} onPress={() => act('open', () => openFile(x.file!))} /></Row> : null}</Card></Rise> })

@@ -9,7 +9,7 @@ function onQuiet(mic: MediaStream, spoke: () => void) {
   const t = setInterval(() => {
     ear.getFloatTimeDomainData(wave)
     if (Math.sqrt(wave.reduce((n, v) => n + v * v, 0) / wave.length) > 0.015) { last = Date.now(); spoke() }
-    if (last ? Date.now() - last > 1600 : Date.now() - start > 9000) stopListening()
+    if (last ? Date.now() - last > 3500 : Date.now() - start > 9000) stopListening()
   }, 100)
   return () => { clearInterval(t); void ctx.close() }
 }
@@ -64,3 +64,4 @@ export async function playBytes(d: Uint8Array) {
 }
 export const canFilm = false
 export const manualStop = true
+export const cutsShort = false
