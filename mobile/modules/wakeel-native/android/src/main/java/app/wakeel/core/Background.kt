@@ -30,7 +30,11 @@ object Background {
   fun start(c: Context) {
     watch(c)
     // Android can refuse a start from the background when battery saving still applies. The next alarm or app open tries again.
-    try { ContextCompat.startForegroundService(c, Intent(c, AgentService::class.java)) } catch (e: RuntimeException) { Log.w("wakeel", "background start refused") }
+    val i = Intent(c, AgentService::class.java)
+    try { ContextCompat.startForegroundService(c, i) } catch (e: RuntimeException) {
+      // An alarm still lets a plain service run for a moment, which is enough to show what is due.
+      try { c.startService(i) } catch (e: RuntimeException) { Log.w("wakeel", "background start refused") }
+    }
   }
   private fun alarm(c: Context) = c.getSystemService(AlarmManager::class.java)
   private fun wake(c: Context, id: Int = 1) = PendingIntent.getBroadcast(c, id, Intent(c, WakeReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -74,11 +78,13 @@ object Background {
 /** Keeps the engine running with the screen off. The parent class holds the wake lock. */
 class AgentService : HeadlessJsTaskService() {
   private var started = false
-  override fun onCreate() {
-    super.onCreate()
+  // With every start, because one that was refused may be allowed the next time. Android refuses it when it brings a killed
+  // service back by itself, which then works for as long as it may, instead of crashing.
+  private fun front() = try {
     ServiceCompat.startForeground(this, 1, Background.notice(this, "work", "وكيلي شغال", "بينفذ مهامك في مواعيدها"), if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
-  }
+  } catch (e: IllegalStateException) { Log.w("wakeel", "foreground refused"); Unit }
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    front()
     if (!started) { started = true; startTask(HeadlessJsTaskConfig("WakeelEngine", Arguments.createMap(), 0, true)) }
     return START_STICKY
   }

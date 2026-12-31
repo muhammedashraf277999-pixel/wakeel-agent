@@ -76,12 +76,13 @@ export function Button({ title, onPress, kind = 'main', busy, disabled, need, ic
   const [bg, fg] = { main: [c.accent, c.onAccent], soft: [c.card, c.text], bad: [c.badSoft, c.bad] }[kind]
   const off = busy || disabled, [told, setTold] = useState(false), miss = need?.filter(Boolean).join(t('، ', ', ')) ?? '', waits = !busy && (disabled ? kind === 'main' && !need : !!miss)
   // A button that is not ready says so when it is pressed, instead of looking broken.
-  useEffect(() => { if (!told) return; const w = setTimeout(() => setTold(false), 2500); return () => clearTimeout(w) }, [told])
-  return <Press accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!off, busy: !!busy }} disabled={waits ? undefined : off} onPress={() => (waits ? setTold(true) : onPress())}
+  useEffect(() => { if (!told) return; const w = setTimeout(() => setTold(false), 5000); return () => clearTimeout(w) }, [told])
+  const says = told && waits ? miss ? t(`ناقص: ${miss}`, `Missing: ${miss}`) : t('كمّل الخانات الناقصة الأول', 'Fill in what is missing first') : title
+  return <Press accessibilityRole="button" accessibilityLabel={says} accessibilityLiveRegion="polite" accessibilityState={{ disabled: !!off, busy: !!busy }} disabled={waits ? undefined : off} onPress={() => (waits ? setTold(true) : onPress())}
     style={[{ backgroundColor: bg, borderRadius: 15, minHeight: 50, paddingHorizontal: 18, borderWidth: 1, borderColor: kind === 'soft' ? c.line : kind === 'main' ? 'rgba(255,255,255,0.14)' : 'transparent', boxShadow: kind === 'main' && !off ? '0 1px 2px rgba(6, 60, 42, 0.25), 0 8px 20px rgba(6, 90, 64, 0.20)' : kind === 'soft' ? '0 1px 2px rgba(6, 30, 22, 0.05)' : undefined, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', opacity: off && !told ? 0.5 : 1 }, style]}>
     {kind === 'main' ? <LinearGradient colors={[c.accent2, c.accent]} style={StyleSheet.absoluteFill} /> : null}
     {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={19} color={kind === 'soft' ? c.accent : fg} /> : null}
-    <T w={500} color={fg}>{told && waits ? miss ? t(`ناقص: ${miss}`, `Missing: ${miss}`) : t('كمّل الخانات الناقصة الأول', 'Fill in what is missing first') : title}</T>
+    <T w={500} color={fg}>{says}</T>
   </Press>
 }
 export function Field({ label, hint, ltr, style, ...p }: TextInputProps & { label: string; hint?: string; ltr?: boolean }) {
