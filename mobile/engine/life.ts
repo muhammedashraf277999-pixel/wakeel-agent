@@ -14,7 +14,7 @@ const life = z.object({
   focus: z.object({ id: z.string(), about: z.string(), from: z.number(), until: z.number() }).nullable().default(null),
   spent: z.record(z.string(), z.number()).default({}) })
 export type Life = z.infer<typeof life>
-export const NOTES = 'ملاحظات'
+export const NOTES = 'ملاحظات', /** What is in the kitchen, and what is to be bought. */ HOME = 'في البيت', BUY = 'المشتريات'
 export const lifeOf = async (q: Q): Promise<Life> => { const v = (await q.one<{ v: string }>("select v from setting where k = 'life'"))?.v; let j: unknown = {}; try { j = JSON.parse(v ?? '{}') } catch { /* starts empty */ } const r = life.safeParse(j); return r.success ? r.data : life.parse({}) }
 const save = (q: Q, l: Life) => q.run("insert into setting (k, v) values ('life', ?) on conflict (k) do update set v = excluded.v", JSON.stringify(l))
 export const dayOf = (at = Date.now()) => localText(new Date(at)).slice(0, 10)
@@ -47,6 +47,11 @@ export async function addNote(q: Q, uid: () => string, text: string, list = NOTE
 }
 export async function markNote(q: Q, key: string, done: boolean) { const l = await lifeOf(q), n = found(l.notes.filter(x => x.done !== done), key, x => x.text) ?? l.notes.find(x => x.id === key); if (!n) throw new ApiError(404, 'مش لاقيها في قوايمك'); n.done = done; await save(q, l); return `${done ? '✅' : '⬜'} ${n.text.slice(0, 120)}` }
 export async function dropNote(q: Q, key: string) { const l = await lifeOf(q), n = found(l.notes, key, x => x.text); if (!n) return 'مش لاقيها في قوايمك.'; await save(q, { ...l, notes: l.notes.filter(x => x !== n) }); return `مسحت: ${n.text.slice(0, 120)}` }
+/** What was ticked as bought is now at home. */
+export async function putAway(q: Q) {
+  const l = await lifeOf(q), got = l.notes.filter(n => n.done && same(n.list, BUY)), have = new Set(l.notes.filter(n => n.list === HOME).map(n => flat(n.text))); if (!got.length) return 'علّم الأول على اللي اشتريته.'
+  await save(q, { ...l, notes: l.notes.flatMap(n => (got.includes(n) ? (have.has(flat(n.text)) ? [] : [{ ...n, list: HOME, done: false, at: Date.now() }]) : [n])) }); return `تمام، ${got.map(n => n.text).join('، ').slice(0, 300)} بقوا في البيت.`
+}
 /** The notes themselves, or one list. */
 export function notesText(l: Life, list = '') {
   const on = l.notes.filter(n => !list || same(n.list, list)); if (!on.length) return list ? `مفيش حاجة في ${list}.` : 'لسه مفيش ملاحظات. قولي "سجل ملاحظة: ..." أو "ضيف لبن لقايمة المشتريات".'

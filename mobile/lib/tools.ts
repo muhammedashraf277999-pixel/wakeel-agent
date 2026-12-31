@@ -53,6 +53,11 @@ export const sections = (): Section[] => [
   ], lists: [{ title: t('يومك ومهامك', 'Your day and tasks'), list: [
       ['partly-sunny', t('يومك', 'Your day'), '/day', 'طقس جو حرارة مطر صلاة أذان مواقيت دولار عملات دهب ذهب أسعار تنبيه weather prayer currency gold alert today'],
       ['timer', t('إنتاجيتك', 'Your focus'), '/focus', 'تركيز بومودورو مؤقت عادات عادة ملاحظات نوت قايمة مشتريات إنتاجية focus pomodoro habits notes lists productivity'],
+      ['medkit', t('مواعيد الدوا', 'Medicine times'), '/meds', 'دواء أدوية علاج جرعة حباية روشتة تذكير medicine pills dose'],
+      ['restaurant', t('الأكل والمشتريات', 'Food and shopping'), '/food', 'طبخ غدا عشا فطار تلاجة وصفة سوبر ماركت cook recipe fridge groceries'],
+      ['pricetag', t('متابعة سعر منتج', 'Price watch'), '/prices', 'رخص خصم نزل متجر شراء تخفيض discount shop price drop'],
+      ['shield-half', t('الاشتراكات والضمانات', 'Subscriptions and warranties'), '/renewals', 'تجديد ضمان جواز رخصة صلاحية انتهاء فاتورة renew warranty passport expiry'],
+      ['barcode', t('قارئ الباركود', 'Barcode reader'), '/barcode', 'منتج كود سكان سعر scan product code'],
       ['briefcase', t('العملاء والمشاريع', 'Clients and projects'), '/spaces', 'عميل عملاء مشروع مساحة مساحات فولدر قفل بصمة متابعة client customer room lock'],
       ['receipt', t('الفواتير وعروض السعر', 'Invoices and quotes'), '/bills', 'فاتورة فواتير دفع متأخر عرض سعر تحصيل فلوس invoice quote paid late'],
       ['stats-chart', t('تقرير الأسبوع', 'Weekly report'), '/weekly', 'أسبوعي شغل مصاريف ملخص week report'],
