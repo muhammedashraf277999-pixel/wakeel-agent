@@ -25,7 +25,7 @@ function made(root: string, path: string): File {
 }
 /** Any folder the person opened to the app, on the phone or a memory card. */
 const folder: NonNullable<Platform['folder']> = {
-  async pick() { try { const d = await Directory.pickDirectoryAsync(); return { root: d.uri, name: d.name } } catch (e) { if (/cancel/i.test((e as Error).message)) return null; throw e } },
+  async pick() { try { const d = await Directory.pickDirectoryAsync(); return { root: d.uri, name: d.name.replace(/^.*[:/]/, '') || d.name } } catch (e) { if (/cancel/i.test((e as Error).message)) return null; throw e } },
   async list(root) {
     const out: { path: string; size: number; at: number }[] = [], walk: [Directory, string][] = [[new Directory(root), '']]
     for (let n; out.length < 3000 && (n = walk.shift());) {
