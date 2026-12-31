@@ -67,6 +67,6 @@ def slow(x):
 def saved():
     x = next(n for n in nodes() if 'EditText' in n[1]); adb('shell', 'input', 'tap', str((int(x[3]) + int(x[5])) // 2), str((int(x[4]) + int(x[6])) // 2)); time.sleep(1)
     slow(RAW + 'clip.mp4'); adb('shell', 'input', 'keyevent', '66'); slow(RAW + 'speech.mp4'); hide_keyboard(); tap('هات القايمة', scroll=True); time.sleep(5); shot('list'); tap('حمّل 2 فيديو', wait=40, scroll=True); r = says('نزل 2 من 2', 90); shot('list-done')
-    print(adb('shell', 'find /sdcard -name "*.mp4" -exec ls -l {} +')); return r
+    print(adb('shell', 'find /sdcard/ -name "*.mp4" -exec ls -l {} +')); return r
 for n, f in [('health plan', plan), ('exercise', exercise), ('folder', folder), ('list saved', saved)]: step(n, f)
 print('sizes should be 81345 and 106575'); print('js log', adb('logcat', '-d', 'ReactNativeJS:V', 'AndroidRuntime:E', '*:S')[-3000:]); print('BAD LIST', bad)
