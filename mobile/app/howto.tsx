@@ -1,0 +1,45 @@
+import { router, type Href } from 'expo-router'
+import { useState } from 'react'
+import { Linking } from 'react-native'
+import { Head, useAct } from '../components/care'
+import { Act, Acts, Button, Card, Chips, Field, More, Note, Press, Rise, Screen, T, useColors, type IconName } from '../components/ui'
+import { api, uuidv7 } from '../lib/api'
+import { t } from '../lib/i18n'
+
+type Way = { icon: IconName; title: string; why: string; how: string[]; to?: Href; go?: string }
+const ways = (): Way[] => [
+  { icon: 'help-circle', title: t('اختبر نفسك بدل ما تعيد القراية', 'Test yourself instead of rereading'), why: t('من أقوى طريقتين في مراجعة كبيرة لأبحاث المذاكرة. محاولة الافتكار نفسها هي اللي بتثبّت المعلومة.', 'One of the two strongest methods in a large review of study research.'), how: [t('اقفل الكتاب واكتب اللي فاكره في ورقة.', 'Close the book and write what you remember.'), t('افتحه وصحح الناقص بلون تاني.', 'Open it and correct what is missing.'), t('حوّل كل عنوان لسؤال وجاوبه من غير ما تبص.', 'Turn each heading into a question.')], to: '/cards', go: t('كروت المراجعة', 'Study cards') },
+  { icon: 'calendar', title: t('وزّع المراجعة على أيام', 'Spread reviews over days'), why: t('الطريقة التانية الأقوى. ساعة متقسمة على 3 أيام أحسن من 3 ساعات ورا بعض ليلة الامتحان.', 'The other strongest method. Spread beats cramming.'), how: [t('راجع تاني يوم، وبعدها سيب مسافة أطول كل مرة.', 'Review the next day, then wait longer each time.'), t('كل ما محتاج تفتكر لمدة أطول، المسافة بين المراجعات تكبر.', 'The longer you need it, the longer the gaps.')] },
+  { icon: 'people', title: t('اشرحها كأنك بتعلّم حد', 'Explain it as if to someone'), why: t('الشرح بيكشف الحتة اللي فاكر نفسك فاهمها. دي طريقة عملية، ودليلها أضعف من الطريقتين اللي فوق.', 'Explaining shows what you only think you know. A practical habit, with weaker evidence than the two above.'), how: [t('اشرح بكلام بسيط في دقيقتين.', 'Explain simply in two minutes.'), t('الحتة اللي اتلخبطت فيها هي اللي ترجع لها.', 'Go back to the part where you got stuck.')], to: '/talk', go: t('اشرح لوكيلي بصوتك', 'Explain it to Wakeel') },
+  { icon: 'timer', title: t('شيل الموبايل وركّز على حاجة واحدة', 'One thing at a time, phone away'), why: t('كل تنبيه بيقطع التركيز. جرّب 25 دقيقة تركيز و5 راحة، وعدّل الوقت على راحتك.', 'Each alert breaks your focus. Try 25 minutes on, 5 off.'), how: [t('حدد هدف القعدة في سطر واحد قبل ما تبدأ.', 'Write the aim of the session in one line.'), t('الموبايل في أوضة تانية أو صامت.', 'Phone in another room, or silent.')], to: '/focus', go: t('ابدأ وقت تركيز', 'Start focus time') },
+  { icon: 'hammer', title: t('طبّق بدري', 'Use it early'), why: t('المهارة بتيجي من الاستخدام: اعمل حاجة صغيرة حقيقية من أول أسبوع.', 'Skill comes from use: make something small and real in week one.'), how: [t('اختار مشروع صغير يهمك.', 'Choose a small project you care about.'), t('اتعلم اللي تحتاجه له بس، وبعدين زوّد.', 'Learn just what it needs, then add.')], to: '/learn', go: t('ابدأ كورس بمشروع', 'Start a course') },
+  { icon: 'moon', title: t('نام كويس', 'Sleep well'), why: t('النوم بيثبّت اللي اتعلمته، والسهر قبل الامتحان بيضيعه.', 'Sleep fixes what you learned; a late night loses it.'), how: [t('راجع 10 دقايق قبل النوم وسيب الباقي للصبح.', 'Review ten minutes before bed, leave the rest.')] }]
+const finds = () => [
+  t('اكتب سؤالك محدد: مين، فين، سنة كام. "أحسن تمرين لوجع الضهر للمبتدئين" أحسن من "وجع الضهر".', 'Ask a precise question: who, where, which year.'),
+  t('دوّر بالعربي والإنجليزي. المصادر الإنجليزي في العلم والتقنية أكتر بكتير.', 'Search in Arabic and in English.'),
+  t('حط الجملة بين علامتين " " علشان تيجي بنصها، واكتب site:who.int علشان تدور في موقع واحد، وfiletype:pdf للكتب والأبحاث.', 'Use "exact words", site:who.int and filetype:pdf.'),
+  t('ماتفتحش أول نتيجة على طول. بص على كل النتايج واختار الجهة الأصلية: وزارة، جامعة، هيئة، أو البحث نفسه.', 'Do not open the first result at once. Choose the original source.'),
+  t('قبل ما تصدق موقع، افتح صفحة تانية وشوف الناس بتقول عنه إيه. ده اللي بيعمله مدققو المعلومات، وكانوا الأسرع والأدق.', 'Before you trust a site, look up what others say of it.'),
+  t('أي رقم مهم خده من مصدرين مش واخدين من بعض، وبص على تاريخه.', 'Take an important number from two separate sources, and check its date.')]
+const SOURCES = [['Dunlosky et al. 2013, APS', 'https://www.psychologicalscience.org/news/releases/which-study-strategies-make-the-grade.html'], ['Cepeda et al. 2008', 'https://pubmed.ncbi.nlm.nih.gov/19076480/'], ['Pashler et al. 2008', 'https://pubmed.ncbi.nlm.nih.gov/26162104/'], ['Stanford: fact checkers', 'https://news.stanford.edu/stories/2017/10/fact-checkers-outperform-historians-evaluating-online-information'], ['NIH: Sleep On It', 'https://newsinhealth.nih.gov/node/1481']]
+/** Days after today to review on. The gaps follow Cepeda 2008: 20 to 40% of a week, 5 to 10% of a year; the review on the next day is a habit added to them. */
+const DAYS: Record<number, number[]> = { 7: [1, 3], 30: [1, 8, 17], 90: [1, 15, 35, 60], 365: [1, 25, 80, 180] }
+
+/** How to learn better and find what is needed: short, from published research, each with its first step in the app. */
+export default function HowTo() {
+  const c = useColors(), a = useAct(), [topic, setTopic] = useState(''), [span, setSpan] = useState(30), [ask, setAsk] = useState('')
+  const plan = () => a.act('plan', async () => { for (const n of DAYS[span]) { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(19, 0, 0, 0); await api('POST', '/events', { id: uuidv7(), title: t(`راجع: ${topic.trim()}`, `Review: ${topic.trim()}`).slice(0, 200), at: +d, before: 0 }) } setTopic(''); return { text: t(`حطيت ${DAYS[span].length} مراجعات في مواعيدك، الساعة 7 بالليل.`, `${DAYS[span].length} reviews are in your calendar, at 7 pm.`) } })
+  return <Screen back title={t('اتعلم أسرع وأذكى', 'Learn faster and smarter')}>
+    {a.error ? <Note bad text={a.error} /> : a.ok ? <Note good text={a.ok} /> : null}
+    <Rise><Card style={{ gap: 8, backgroundColor: c.soft, borderColor: c.soft }}><T w={700} size={17}>{t('الخلاصة في 4 خطوات', 'In four steps')}</T>{[t('حدد عايز تعرف تعمل إيه بالظبط.', 'Say exactly what you want to be able to do.'), t('افهم الأساس من مصدر واحد كويس.', 'Get the basics from one good source.'), t('اقفله واختبر نفسك في نفس اليوم.', 'Close it and test yourself the same day.'), t('راجع على مسافات، وطبّق في حاجة حقيقية.', 'Review at growing gaps, and use it for something real.')].map((x, i) => <T key={x}>{`${i + 1}. ${x}`}</T>)}</Card></Rise>
+    <Rise i={1}><Card style={{ gap: 12 }}><Head icon="alarm" title={t('جدول مراجعة بضغطة', 'A review plan in one press')} sub={t('وكيلي يفكرك في الأيام المناسبة.', 'Wakeel reminds you on the right days.')} /><Field label={t('هتراجع إيه؟', 'What will you review?')} placeholder={t('الوحدة الأولى إنجليزي', 'English, unit one')} value={topic} onChangeText={setTopic} maxLength={120} />
+      <T w={500} size={14}>{t('محتاج تفضل فاكرها قد إيه؟', 'How long do you need it?')}</T><Chips value={span} onChange={setSpan} items={[{ v: 7, label: t('أسبوع', 'A week') }, { v: 30, label: t('شهر', 'A month') }, { v: 90, label: t('3 شهور', '3 months') }, { v: 365, label: t('سنة', 'A year') }]} />
+      <Button icon="calendar" title={t('حط المراجعات في مواعيدي', 'Put the reviews in my calendar')} busy={a.busy === 'plan'} disabled={!!a.busy} need={[!topic.trim() && t('هتراجع إيه', 'what to review')]} onPress={plan} /></Card></Rise>
+    <T w={700} size={18}>{t('أهم الطرق', 'The methods')}</T>
+    {ways().map((w, i) => <Rise key={w.title} i={i + 2}><Card style={{ gap: 8 }}><Head icon={w.icon} title={w.title} /><T size={14} dim>{w.why}</T>{w.how.map(x => <T key={x}>{`• ${x}`}</T>)}{w.to ? <Acts><Act icon="arrow-forward" title={w.go!} onPress={() => router.push(w.to!)} /></Acts> : null}</Card></Rise>)}
+    <Card style={{ gap: 8 }}><Head icon="close-circle" tone="warn" title={t('حاجات بتاخد وقت وفايدتها قليلة', 'Much time, little gain')} /><T>{t('• إعادة القراية والتحديد بالفوسفوري: بتحسسك إنك فاهم، بس تأثيرهم ضعيف لوحدهم.', '• Rereading and highlighting: weak on their own.')}</T><T>{t('• "أنا بصري أو سمعي": مفيش دليل كافي إن المذاكرة على نمطك بتفرق.', '• "I am a visual learner": not enough evidence that it matters.')}</T></Card>
+    <T w={700} size={18}>{t('إزاي توصل للمعلومة الصح بسرعة', 'Finding the right information fast')}</T>
+    <Card style={{ gap: 10 }}>{finds().map((x, i) => <T key={x}>{`${i + 1}. ${x}`}</T>)}<Field label={t('عايز تعرف إيه دلوقتي؟', 'What do you want to know now?')} value={ask} onChangeText={setAsk} maxLength={200} /><Button icon="telescope" title={t('ابحث في أكتر من مصدر', 'Search several sources')} need={[!ask.trim() && t('سؤالك', 'your question')]} onPress={() => router.push({ pathname: '/research', params: { about: ask.trim() } })} /></Card>
+    <Card><More title={t('الكلام ده منين؟', 'Where this comes from')}>{SOURCES.map(([n, u]) => <Press key={u} accessibilityRole="link" accessibilityLabel={n} onPress={() => void Linking.openURL(u)} style={{ minHeight: 44, justifyContent: 'center' }}><T w={500} style={{ color: c.accent }}>{n}</T></Press>)}</More></Card>
+  </Screen>
+}

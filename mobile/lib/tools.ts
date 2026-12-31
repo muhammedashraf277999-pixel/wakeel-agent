@@ -18,6 +18,7 @@ export const sections = (): Section[] => [
     { label: t('لخص فيديو', 'Summarize a video'), hint: t('الصق رابط الفيديو', 'Paste the video link'), want: 'اتفرج على الفيديو ده بـ watch_video، ولخصه شرح وافي: الفكرة، وأهم النقاط بتوقيتها، والخطوات العملية، واللي أعمله بعده.' },
   ], lists: [{ title: t('الأدوات', 'Tools'), list: [
       ['school', t('اتعلم حاجة جديدة', 'Learn something new'), '/learn', 'كورس كورسات دروس مذاكرة شرح مادة امتحان مسألة course lesson study exam'],
+      ['bulb', t('اتعلم أسرع وأذكى', 'Learn faster and smarter'), '/howto', 'طرق التعلم مذاكرة تركيز حفظ مراجعة بحث معلومة مصادر how to learn study methods memory search'],
       ['albums', t('كروت المراجعة', 'Study cards'), '/cards', 'حفظ فلاش flashcards review'],
       ['language', t('مدرس لغات', 'Language tutor'), '/tutor', 'إنجليزي محادثة نطق english speaking'],
       ['library', t('مكتبتي', 'My library'), '/library', 'محفوظ إجابات بحث saved answers'],
