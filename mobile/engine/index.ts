@@ -1115,7 +1115,7 @@ export function createEngine(p: Platform, opt: { tick?: number; pause?: number; 
   async function remind(x: Session) {
     const l = await linked(x.db)
     // Medicine comes first: nothing else that is slow or fails may hold a dose back.
-    for (const d of await x.db.tx(q => dueDoses(q))) { p.notify(d.say, 'افتح "مواعيد الدوا" وعلّم عليها لما تاخدها', true); const k = `${d.id}:${d.key.replace(/\D/g, '')}`; if (l) void say(l.token, l.chat, d.say, { reply_markup: { inline_keyboard: [[{ text: 'اتاخدت ✅', callback_data: `md:0:${k}` }, { text: 'بعد 10 دقايق', callback_data: `md:10:${k}` }, { text: 'بعد ساعة', callback_data: `md:60:${k}` }]] } }).catch(() => {}) }
+    if ((await careOf(x.db)).meds.length) for (const d of await x.db.tx(q => dueDoses(q))) { p.notify(d.say, 'افتح "مواعيد الدوا" وعلّم عليها لما تاخدها', true); const k = `${d.id}:${d.key.replace(/\D/g, '')}`; if (l) void say(l.token, l.chat, d.say, { reply_markup: { inline_keyboard: [[{ text: 'اتاخدت ✅', callback_data: `md:0:${k}` }, { text: 'بعد 10 دقايق', callback_data: `md:10:${k}` }, { text: 'بعد ساعة', callback_data: `md:60:${k}` }]] } }).catch(() => {}) }
     const list = await veil(x.db, await shutRooms(x.db)).tx(q => dueEvents(q))
     for (const { e, text } of list) {
       p.notify(text, e.note, true)
