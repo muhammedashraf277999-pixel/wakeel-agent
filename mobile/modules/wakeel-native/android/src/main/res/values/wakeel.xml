@@ -4,4 +4,6 @@
   <string name="wakeel_widget">وكيلي</string>
   <string name="wakeel_widget_new">مهمة جديدة</string>
   <string name="wakeel_widget_talk">اتكلم</string>
+  <string name="wakeel_ask">اسأل وكيلي</string>
+  <string name="wakeel_tile">كلّم وكيلي</string>
 </resources>

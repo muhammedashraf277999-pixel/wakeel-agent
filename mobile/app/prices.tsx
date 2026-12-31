@@ -11,7 +11,7 @@ const money = (n: number, c: string) => `${n.toLocaleString('en-US', { maximumFr
 export default function Prices() {
   const c = useColors(), q = useApi<{ prices: Item[] }>('/care', 60_000), { id, busy, error, ok, act } = useAct(), [url, setUrl] = useState(''), [target, setTarget] = useState(''), want = Number(digits(target)), l = q.data?.prices
   return <Screen back title={t('متابعة سعر منتج', 'Price watch')} onRefresh={() => q.refetch()}>
-    {error || q.error ? <Note bad text={error || q.error!.message} /> : ok ? <Note text={ok} /> : null}
+    {error || q.error ? <Note bad text={error || q.error!.message} /> : ok ? <Note good text={ok} /> : null}
     <Rise><Card style={{ gap: 12 }}><Row><Glyph icon="pricetag" size={36} /><View style={{ flex: 1 }}><T w={700}>{t('منتج جديد', 'A new product')}</T><T size={13} dim>{t('الصق رابطه من المتجر، وهنبهك لما ينزل.', 'Paste its link from the shop. You are told when it drops.')}</T></View></Row>
       <Field ltr label={t('رابط المنتج', 'Product link')} placeholder="https://" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={url} onChangeText={setUrl} maxLength={2000} />
       <Field ltr label={t('نبهني لما يوصل لكام؟ (اختياري)', 'Tell me at what price? (optional)')} hint={t('سيبه فاضي وهنبهك مع أي نزول.', 'Leave it empty to hear of any drop.')} keyboardType="decimal-pad" value={target} onChangeText={setTarget} maxLength={15} />

@@ -18,7 +18,7 @@ export default function Food() {
   const ask = (text: string, title: string) => act('ask', async () => { await keep(); await startChat(text, title) })
   const field = (k: string, label: string, v: string, set: (s: string) => void) => <Row style={{ alignItems: 'flex-end' }}><View style={{ flex: 1 }}><Field label={label} placeholder={t('بيض، جبنة، طماطم', 'eggs, cheese, tomatoes')} value={v} onChangeText={set} maxLength={2000} /></View><Button kind="soft" icon="add" title={t('ضيف', 'Add')} busy={busy === k} disabled={!!busy || !v.trim()} onPress={() => add(k, v, () => set(''))} /></Row>
   return <Screen back title={t('الأكل والمشتريات', 'Food and shopping')} onRefresh={() => q.refetch()}>
-    {error || q.error ? <Note bad text={error || q.error!.message} /> : ok ? <Note text={ok} /> : null}
+    {error || q.error ? <Note bad text={error || q.error!.message} /> : ok ? <Note good text={ok} /> : null}
     <Rise><Card style={{ gap: 12, backgroundColor: c.soft, borderColor: c.soft }}><Row><Glyph icon="restaurant" size={36} /><View style={{ flex: 1 }}><T w={700}>{t('نطبخ إيه النهارده؟', 'What shall we cook?')}</T><T size={13} dim>{t('من اللي عندك، والناقص يتضاف للمشتريات.', 'From what you have. What is missing goes to the shopping list.')}</T></View></Row>
       <Chips value={people} onChange={on('people')} items={[1, 2, 4, 6, 8].map(v => ({ v, label: v === 1 ? t('فرد واحد', '1 person') : v === 2 ? t('فردين', '2 people') : t(`${v} أفراد`, `${v} people`) }))} />
       <Chips value={time} onChange={on('time')} items={[{ v: 0, label: t('أي وقت', 'Any time') }, { v: 20, label: t('20 دقيقة', '20 min') }, { v: 45, label: t('45 دقيقة', '45 min') }]} />

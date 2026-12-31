@@ -32,9 +32,11 @@ import { deepResearch } from './research'
 import { editTools } from './edit'
 import { channelOf, readSite, siteText, siteTool } from './site'
 import { barcodeTool } from './barcode'
+import { albumTools } from './albums'
 import { careTools } from './care'
 import { healthTool } from './health'
 import { keepTools } from './keep'
+import { wiseTools } from './wise'
 import { lifeTools } from './life'
 import { photoTools } from './photo'
 import { liveTools } from './live'
@@ -384,7 +386,7 @@ export function toolset(installed: Installed[], x: RunCtx): Map<string, Tool> {
     const l = (k: string) => (Array.isArray(a[k]) ? (a[k] as unknown[]).map(String).slice(0, 20) : undefined), s = (k: string) => (typeof a[k] === 'string' && a[k] ? String(a[k]).slice(0, 200) : undefined)
     return x.follow!({ action: str(a, 'action', 10) as FollowAsk['action'], topic: s('topic'), new_topic: s('new_topic'), time: s('time'), links: l('links'), remove_links: l('remove_links'), only: typeof a.only === 'boolean' ? a.only : undefined })
   } })
-  all.push(changeTool(x), ...(x.chatId ? [learnerTool] : []), ...deskTools, ...photoTools, ...editTools, siteTool, ...lifeTools, ...careTools, ...keepTools, healthTool, barcodeTool, ...liveTools, chatTool, sharedTool, pdfTool, cardTool, ...courseTools(x), ...businessTools, ...linkTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
+  all.push(changeTool(x), ...(x.chatId ? [learnerTool] : []), ...deskTools, ...photoTools, ...editTools, siteTool, ...lifeTools, ...careTools, ...keepTools, ...wiseTools, ...albumTools, healthTool, barcodeTool, ...liveTools, chatTool, sharedTool, pdfTool, cardTool, ...courseTools(x), ...businessTools, ...linkTools(x), ...mailTools(x), ...calendarTools(x), ...folderTools(x))
   if (x.p.health) all.push({ title: 'صحة الجهاز', def: def('device_health', 'Battery, memory, storage and connection of this device, and how the agent itself is doing.', {}), run: async () => {
     const since = Date.now() - 86_400_000, r = await x.db.all("select status, count(*) as n from run where started_at > ? group by status", since), bad = await x.db.all("select t.title, r.error from run r join task t on t.id = r.task_id where r.status = 'failed' and r.started_at > ? order by r.started_at desc limit 5", since)
     return `${await x.p.health!()}\n\nمهام آخر 24 ساعة: ${r.map(z => `${z.status} ${z.n}`).join('، ') || 'لا يوجد'}${bad.length ? `\nاللي فشل:\n${bad.map(z => `- ${z.title}: ${z.error}`).join('\n')}` : ''}`

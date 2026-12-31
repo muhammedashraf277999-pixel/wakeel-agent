@@ -1,6 +1,7 @@
 import type { Href } from 'expo-router'
 import type { IconName } from '../components/ui'
-import { hasControl } from './background'
+import { hasBackground, hasControl } from './background'
+import { experts } from './experts'
 import { t } from './i18n'
 
 /** Icon, name, screen, and other words a person may search by. */
@@ -29,6 +30,7 @@ export const sections = (): Section[] => [
   ], lists: [{ title: t('الأدوات', 'Tools'), list: [
       ['telescope', t('ابحث في النت', 'Search the web'), '/research', 'بحث عميق تقرير مصادر مواقع مقارنة deep research report sources'],
       ['newspaper', t('المتابعة اليومية', 'Daily follow-up'), '/news', 'أخبار كل يوم نشرة جرايد مواقع صفحات أسعار متابعة مراقب ملخص brief papers news watch prices'],
+      ['git-network', t('خريطة ذهنية', 'Mind map'), '/expert/map', 'خريطة ذهنية رسمة أفكار مذاكرة mind map ideas diagram'],
       ['bar-chart', t('تحليل جدول', 'Analyze a table'), '/table', 'إكسل اكسيل رسم بياني أرقام excel csv chart'],
   ] }] },
   { id: 'business', icon: 'trending-up', title: t('التسويق والبيزنس', 'Marketing and business'), about: t('دراسة سوق ومنافسين وخطط ومحتوى وشغل', 'Markets, competitors, plans, content and jobs'), starts: [
@@ -39,6 +41,7 @@ export const sections = (): Section[] => [
   ], lists: [{ title: t('الأدوات', 'Tools'), list: [
       ['flash', t('شغل جاهز بضغطة', 'Ready-made work'), '/ready', 'عرض سعر خطة محتوى دراسة جدوى حملة تقرير شرائح بوربوينت وصف منتجات 90 يوم quote plan campaign slides'],
       ['color-palette', t('هوية البراند', 'Brand identity'), '/brand', 'لوجو شعار ألوان شركة نشاط logo colors company'],
+      ['pricetags', t('كتالوج المنتجات', 'Product catalogue'), '/goods', 'كتالوج بضاعة منتجات أسعار محل صور catalog products shop prices'],
       ['megaphone', t('وكيل المحتوى', 'Content agent'), '/content', 'بوست منشور سكريبت فيديو إعلان post script ad'],
       ['calendar-number', t('تقويم المنشورات', 'Posts calendar'), '/posts', 'بوست منشور نشر ميعاد جدول محتوى schedule post publish'],
       ['analytics', t('محلل البيزنس', 'Business analyst'), '/analyst', 'مبيعات أرباح تسعير توقع أرقام sales profit forecast analysis'],
@@ -50,7 +53,13 @@ export const sections = (): Section[] => [
     { label: t('رتب يومي', 'Plan my day'), hint: t('عندي اجتماع 11 وعايز أخلص التقرير وأروح الجيم', 'A meeting at 11, a report to finish and the gym'), want: 'شوف مواعيدي بـ list_events، ورتب لي اليوم ده بالساعات مع وقت راحة، وقول إيه يتأجل لو الوقت ضيق. ما تضيفش مواعيد غير لما أوافق.' },
     { label: t('اكتب رسالة', 'Write a message'), hint: t('اعتذار للمدير عن تأخير التقرير يومين', 'An apology to my manager for a late report'), want: 'اكتب لي الرسالة دي جاهزة للنسخ، بنسختين: واحدة رسمية وواحدة ودودة. قصيرة ومن غير كلام محفوظ. ما تبعتهاش.' },
     { label: t('خطة', 'A plan'), hint: t('أنقل شقة خلال شهر', 'Move to a new flat within a month'), want: 'اعمل لي خطة تنفيذ خطوة بخطوة بمواعيد في جدول، واللي محتاجه لكل خطوة، وإيه ممكن يعطلها. لو ناقص معلومة تفرق اسألني قبل ما تبدأ.' },
-  ], lists: [{ title: t('يومك ومهامك', 'Your day and tasks'), list: [
+  ], lists: [{ title: t('مستشارينك', 'Your advisers'), list: [
+      ['shield-half', t('كاشف النصب', 'Scam check'), '/scam', 'نصب احتيال رسالة رابط لينك عرض مضمون هاكر scam fraud phishing link'],
+      ...experts().filter(e => e.id !== 'map').map((e): Tool => [e.icon, e.title, `/expert/${e.id}`, e.words]),
+      ['create', t('يكتب بأسلوبك', 'Writes like you'), '/style', 'أسلوب كتابة رسايل ردود طريقتي style voice writing messages'],
+  ] }, { title: t('يومك ومهامك', 'Your day and tasks'), list: [
+      ['journal', t('يومياتك', 'Your diary'), '/diary', 'يوميات مذكرات مزاج صوت شهر diary journal mood'],
+      ['git-branch', t('شجرة العيلة', 'Family tree'), '/family', 'عيلة قرايب أجداد صور حكايات كتاب family ancestors'],
       ['partly-sunny', t('يومك', 'Your day'), '/day', 'طقس جو حرارة مطر صلاة أذان مواقيت دولار عملات دهب ذهب أسعار تنبيه weather prayer currency gold alert today'],
       ['timer', t('إنتاجيتك', 'Your focus'), '/focus', 'تركيز بومودورو مؤقت عادات عادة ملاحظات نوت قايمة مشتريات إنتاجية focus pomodoro habits notes lists productivity'],
       ['medkit', t('مواعيد الدوا', 'Medicine times'), '/meds', 'دواء أدوية علاج جرعة حباية روشتة تذكير medicine pills dose'],
@@ -101,6 +110,7 @@ export const sections = (): Section[] => [
   ] }] },
 ]
 export const setup = (): Tool[] => [
+  ...(hasBackground ? [['apps', t('اختصارات الموبايل', 'Phone shortcuts'), '/shortcuts', 'زرار شريط إشعارات مساعد باور تحديد نص أي تطبيق shortcut tile assistant select text'] as Tool] : []),
   ['extension-puzzle', t('الإضافات والمهارات', 'Add-ons and skills'), '/store', 'أدوات متجر تنزيل تثبيت mcp github store install'],
   ['key', t('توصيل المساعد', 'Connect the assistant'), '/provider', 'إضافة ربط مفاتيح نموذج موديل جوجل راوتر api gemini groq openrouter model'],
   ['analytics', t('طريقة الشغل', 'Way of working'), '/manner', 'خطة أسئلة يتأكد مرتين plan questions check'],

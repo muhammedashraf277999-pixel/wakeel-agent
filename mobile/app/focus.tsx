@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
+import { Say } from '../components/say'
 import { OnTime } from '../components/ontime'
 import { Button, Card, Chips, Field, Glyph, Icon, More, Note, Press, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { api, useApi, uuidv7 } from '../lib/api'
@@ -21,6 +22,7 @@ export default function Focus() {
   const tick = (label: string, done: boolean, go: () => void) => <Press accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: done }} hitSlop={8} disabled={!!busy} onPress={go} style={{ width: 36, height: 40, alignItems: 'center', justifyContent: 'center' }}><Icon name={done ? 'checkmark-circle' : 'ellipse-outline'} size={26} color={done ? c.accent : c.dim} /></Press>
   return <Screen back title={t('إنتاجيتك', 'Your focus')} onRefresh={() => q.refetch()}>
     {error ? <Note bad text={error} /> : null}
+    <Say area="notes" hint={t('قول ملاحظة أو حاجة للمشتريات', 'Say a note or something to buy')} />
     <Rise><Card style={{ gap: 14, ...(on ? { backgroundColor: c.soft, borderColor: c.soft } : {}) }}><Row><Glyph icon="timer" size={36} /><View style={{ flex: 1 }}><T w={700}>{t('وقت تركيز', 'Focus time')}</T><T size={13} dim>{t(`النهارده ${d.spent[d.day] ?? 0} دقيقة، والأسبوع ${week.reduce((n, k) => n + (d.spent[k] ?? 0), 0)} دقيقة`, `${d.spent[d.day] ?? 0} min today, ${week.reduce((n, k) => n + (d.spent[k] ?? 0), 0)} this week`)}</T></View></Row>
       {on ? <><T size={52} w={700} style={{ textAlign: 'center', lineHeight: 70 }}>{`${two(Math.floor(left / 60))}:${two(left % 60)}`}</T>{on.about ? <T style={{ textAlign: 'center' }}>{on.about}</T> : null}
         <View style={{ height: 8, borderRadius: 4, backgroundColor: c.card, overflow: 'hidden' }}><View style={{ height: 8, borderRadius: 4, width: `${share * 100}%`, backgroundColor: c.accent }} /></View>

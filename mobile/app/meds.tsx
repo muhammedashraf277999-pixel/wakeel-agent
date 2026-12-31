@@ -3,6 +3,7 @@ import { View } from 'react-native'
 import { Bin, digits, useAct } from '../components/care'
 import { OnTime } from '../components/ontime'
 import { TimeField } from '../components/time'
+import { Say } from '../components/say'
 import { Act, Button, Card, Chips, Empty, Field, Glyph, Icon, More, Note, Press, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { api, useApi } from '../lib/api'
 import { askExactOnce } from '../lib/background'
@@ -17,7 +18,8 @@ export default function Meds() {
   const start = (m?: Med) => { setName(m?.name ?? ''); setWho(m?.who ?? ''); setTimes(m?.times ?? START[1]); setEach(String(m?.each ?? 1)); setLeft(m?.left == null ? '' : String(m.left)); setUntil(m?.until ?? ''); setOpen(true) }
   const good = times.map(x => { const h = clock(x); return h ? h.map(n => String(n).padStart(2, '0')).join(':') : '' }), form = open || (d && !d.meds.length)
   return <Screen back title={t('مواعيد الدوا', 'Medicine times')} onRefresh={() => q.refetch()} footer={form ? undefined : <Button icon="add" title={t('دوا جديد', 'New medicine')} onPress={() => start()} />}>
-    {error || q.error ? <Note bad text={error || q.error!.message} /> : ok ? <Note text={ok} /> : null}
+    {error || q.error ? <Note bad text={error || q.error!.message} /> : ok ? <Note good text={ok} /> : null}
+    <Say area="medicines" hint={t('كونكور حباية كل يوم 9 الصبح', 'Concor, one pill daily at 9')} />
     {d?.meds.length ? <OnTime /> : null}
     {!d ? q.error ? null : <Skeleton rows={2} /> : d.doses.length ? <Rise><Card style={{ gap: 6, backgroundColor: c.soft, borderColor: c.soft }}><Row><T w={700} style={{ flex: 1 }}>{t('النهارده', 'Today')}</T><T size={13} dim>{t(`${d.doses.filter(x => x.taken).length} من ${d.doses.length}`, `${d.doses.filter(x => x.taken).length} of ${d.doses.length}`)}</T></Row>
       {d.doses.map(x => <Press key={x.id + x.key} accessibilityRole="checkbox" accessibilityLabel={`${x.name} ${x.t}`} accessibilityState={{ checked: x.taken }} disabled={!!busy} onPress={() => act(x.id + x.key, () => api('POST', `/care/meds/${x.id}/dose`, { key: x.key, taken: !x.taken }))} style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12 }}><Icon name={x.taken ? 'checkmark-circle' : 'ellipse-outline'} size={28} color={x.taken ? c.accent : c.dim} /><View style={{ flex: 1 }}><T w={500} dim={x.taken}>{x.name}{x.each === 1 ? '' : ` × ${x.each}`}</T>{x.who ? <T size={13} dim>{x.who}</T> : null}</View><T w={700} dim={x.taken}>{x.t}</T></Press>)}</Card></Rise> : null}

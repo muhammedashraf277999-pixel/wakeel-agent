@@ -4,6 +4,7 @@ import { Button, Card, Chips, Field, Note, Screen, T, Tile, Tiles } from '../../
 import { asFile, Kinds, type Kind } from '../../components/saveas'
 import { startChat } from '../../lib/ask'
 import { t } from '../../lib/i18n'
+import { opened } from '../../lib/recent'
 import { sections } from '../../lib/tools'
 
 /** One part of the app: say what you want in it, or open one of its tools. */
@@ -18,6 +19,6 @@ export default function SectionScreen() {
       <Kinds value={kind} onChange={setKind} />
       {error ? <Note bad text={error} /> : null}
       <Button icon="sparkles" busy={busy} disabled={busy || text.trim().length < 3} title={t('ابدأ', 'Start')} onPress={go} /></Card>
-    {s.lists.map(l => <Tiles key={l.title} title={l.title}>{l.list.map(([icon, label, to]) => <Tile key={to} icon={icon} label={label} onPress={() => (to === '/events' ? router.navigate(to) : router.push(to))} />)}</Tiles>)}
+    {s.lists.map(l => <Tiles key={l.title} title={l.title}>{l.list.map(([icon, label, to]) => <Tile key={to} icon={icon} label={label} onPress={() => { opened(to); if (to === '/events') router.navigate(to); else router.push(to) }} />)}</Tiles>)}
   </Screen>
 }

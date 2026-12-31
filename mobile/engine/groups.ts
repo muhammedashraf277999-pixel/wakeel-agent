@@ -5,6 +5,14 @@ export const NOTION = /نو[شسص]ن|[لتي]وشن|نوتش[يو]?ن|نوش[ي
 /** Tools that go with a request only when its words call for them, so each step sends less. `more_tools` opens the rest. */
 const GROUPS: [RegExp, string[]][] = [
   [LIVE, LIVE_TOOLS],
+  [/[أا]سلوب|طريق(?:تي|ة كلامي|ة كتابتي)|زي ما بكتب|اكتب زيي|my (?:writing )?style|write like me/i, ['my_style', 'list_files']],
+  [/مجلس|محتار|متردد|قرار|[أا]سيب|[أا]ستقيل|should i|decision/i, ['council']],
+  [/نصب|نصاب|احتيال|مضمون|أمان|امان|حقيقي|وهمي|رابط|لينك|جايز|كسبت|https?:|scam|phish|fraud|legit|safe/i, ['scam_check']],
+  [/خريط[ةه] ?(?:ال)?(?:ذهني|مفاهيم|[أا]فكار)|رسم[ةه] مترابط|مايند|mind ?map|concept map/i, ['mind_map', 'list_files']],
+  [/كت[اا]?لوج|بضاع[ةت]|منتجاتي|catalog/i, ['catalogue', 'list_files']],
+  [/شجر[ةه]|عيل[ةت]|عائل[ةت]|قرايب|جدي|جدتي|family tree|ancest/i, ['family_tree', 'list_files']],
+  [/يوميات|يومي(?!ا)|مذكرات|النهارد[ةه] (?:كان|كنت|حصل)|مزاج|diary|journal|mood/i, ['diary']],
+  [/عليا|مستحق|التزام|اللي جاي|الشهر ده|الشهر الجاي|مطلوب مني|ميزاني|coming up|this month|upcoming|due/i, ['coming_up']],
   [/موقع|مواقع|منتد|جروب|قناة|قناه|قنوات|صفحات|كل الصفح|t\.me\/|forum|thread|website|\bsite\b|channel|group|https?:/i, ['read_site']],
   [/عاد[ةه]|عادات|يوميا|كل يوم|habit/i, ['habits']],
   [/سعر|رخص|ينزل|خصم|تابع|راقب|price|cheaper|discount/i, ['price_watch']],

@@ -22,7 +22,7 @@ export default function WirdScreen() {
   if (!w) return <Screen back title={t('الورد اليومي', 'Daily wird')}>{wrong ? <Note bad text={wrong} /> : <Skeleton rows={3} />}</Screen>
   const on = parts.filter(p => w[p]), set = (k: string, args: object, then?: () => void) => send('wird', k, { action: 'set', ...args }, then)
   return <Screen back title={t('الورد اليومي', 'Daily wird')} onRefresh={() => q.refetch()}>
-    {wrong ? <Note bad text={wrong} /> : ok ? <Note text={ok} /> : null}
+    {wrong ? <Note bad text={wrong} /> : ok ? <Note good text={ok} /> : null}
     {on.length ? <Rise><Card style={{ gap: 6, backgroundColor: c.soft, borderColor: c.soft }}><Row><T w={700} style={{ flex: 1 }}>{t('النهارده', 'Today')}</T>{w.streak ? <T w={700} color={c.accent}>{t(`${dayz(w.streak)} 🔥`, `${w.streak} days 🔥`)}</T> : null}</Row>
       {on.map(p => { const done = w.today.includes(p); return <Press key={p} accessibilityRole="checkbox" accessibilityLabel={names()[p]} accessibilityState={{ checked: done }} disabled={!!busy} onPress={() => send('wird', p, { action: done ? 'undo' : 'done', what: p })} style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12 }}><Icon name={done ? 'checkmark-circle' : 'ellipse-outline'} size={28} color={done ? c.accent : c.dim} /><View style={{ flex: 1 }}><T w={500} dim={done}>{names()[p]}</T>{p === 'quran' ? <T size={13} dim>{t(`من صفحة ${w.page + 1} لـ ${Math.min(604, w.page + w.pages)}`, `Pages ${w.page + 1} to ${Math.min(604, w.page + w.pages)}`)}</T> : null}</View><T w={700} dim={done}>{w[p]}</T></Press> })}
       <OnTime /></Card></Rise> : null}

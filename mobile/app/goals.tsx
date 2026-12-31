@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 import { Bin, cash, dateText, digits, Fill, Head, isDate, useKeep } from '../components/care'
+import { Say } from '../components/say'
 import { Button, Card, Empty, Field, Note, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { t } from '../lib/i18n'
 
@@ -9,7 +10,8 @@ type Goal = { id: string; name: string; target: number; coin: string; by: string
 export default function Goals() {
   const c = useColors(), { q, d, busy, ok, wrong, send } = useKeep<{ goals: Goal[] }>(), [name, setName] = useState(''), [target, setTarget] = useState(''), [by, setBy] = useState(''), [have, setHave] = useState(''), [put, setPut] = useState<Record<string, string>>({}), no = (s: string) => Number(digits(s))
   return <Screen back title={t('هدف التحويش', 'Saving goal')} onRefresh={() => q.refetch()}>
-    {wrong ? <Note bad text={wrong} /> : ok ? <Note text={ok} /> : null}
+    {wrong ? <Note bad text={wrong} /> : ok ? <Note good text={ok} /> : null}
+    <Say area="saving_goal" hint={t('عايز أحوش 20 ألف للابتوب', 'Save 20,000 for a laptop')} />
     {!d ? q.error ? null : <Skeleton rows={1} /> : d.goals.map((g, i) => { const v = put[g.id] ?? '', add = (sign: number) => send('goals', g.id, { action: 'save', name: g.id, amount: sign * no(v) }, () => setPut({ ...put, [g.id]: '' })); return <Rise key={g.id} i={i}><Card style={{ gap: 12 }}><Head icon="flag" title={g.name} sub={g.by ? t(`لحد \u2066${g.by}\u2069`, `By ${g.by}`) : undefined}><Bin label={t(`امسح ${g.name}`, `Delete ${g.name}`)} what={t(`تمسح هدف "${g.name}"؟`, `Delete "${g.name}"?`)} disabled={!!busy} onPress={() => send('goals', g.id, { action: 'remove', name: g.id })} /></Head>
       <Row style={{ alignItems: 'baseline' }}><T size={28} w={700} style={{ lineHeight: 40 }}>{cash(g.saved, g.coin)}</T><T dim>{t('من', 'of')} {cash(g.target, g.coin)}</T></Row><Fill part={g.saved / g.target} label={g.name} />
       <T w={500} color={c.accent}>{g.saved >= g.target ? t('وصلت 🎉', 'You made it 🎉') : g.month ? t(`حوّش ${cash(g.month, g.coin)} في الشهر علشان توصل في ميعادك.`, `Put aside ${cash(g.month, g.coin)} a month to be on time.`) : t(`فاضل ${cash(g.target - g.saved, g.coin)}`, `${cash(g.target - g.saved, g.coin)} to go`)}</T>

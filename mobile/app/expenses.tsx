@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { View } from 'react-native'
+import { Say } from '../components/say'
 import { Button, Card, Empty, Field, Icon, Note, Press, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { api, uuidv7 } from '../lib/api'
 import { t, when } from '../lib/i18n'
@@ -19,6 +20,7 @@ export default function Expenses() {
   return <Screen back title={t('المصاريف', 'Spending')}>
     <Row style={{ justifyContent: 'space-between' }}><Button kind="soft" title={t('الشهر اللي قبله', 'Previous')} onPress={() => setBack(back + 1)} /><T w={700}>{month}</T><Button kind="soft" disabled={!back} title={t('اللي بعده', 'Next')} onPress={() => setBack(back - 1)} /></Row>
     {error ? <Note bad text={error} /> : null}
+    <Say area="add_expense" hint={t('صرفت 150 غدا و40 مواصلات', 'Spent 150 on lunch and 40 on transport')} />
     <Card><T dim>{t('إجمالي الشهر', 'Month total')}</T>{sums.length ? sums.map(([k, v]) => <T key={k} size={28} w={700}>{Math.round(v * 100) / 100} {k}</T>) : <T size={28} w={700}>0</T>}
       {q.data?.totals.map(x => <View key={x.category + x.currency} style={{ gap: 4 }}><Row><T size={14} style={{ flex: 1 }}>{x.category}</T><T size={14} dim>{x.total} {x.currency}</T></Row><View style={{ height: 6, borderRadius: 3, backgroundColor: c.soft }}><View style={{ height: 6, borderRadius: 3, backgroundColor: c.accent, width: `${(x.total / top) * 100}%` }} /></View></View>)}</Card>
     {back ? null : <Card style={{ gap: 12 }}><Row><Field ltr label={t('المبلغ (جنيه)', 'Amount (EGP)')} keyboardType="decimal-pad" value={f.amount} onChangeText={v => set({ ...f, amount: v })} style={{ width: 130 }} /><View style={{ flex: 1 }}><Field label={t('النوع', 'Category')} placeholder={t('أكل', 'Food')} maxLength={40} value={f.category} onChangeText={category => set({ ...f, category })} /></View></Row>

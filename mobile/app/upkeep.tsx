@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 import { away, Bin, cash, dateText, digits, Head, inDays, isDate, useKeep } from '../components/care'
+import { Say } from '../components/say'
 import { Act, Acts, Button, Card, Empty, Field, Note, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { t } from '../lib/i18n'
 
@@ -12,7 +13,8 @@ export default function Upkeep() {
   const c = useColors(), { q, d, busy, ok, wrong, send } = useKeep<{ jobs: Job[] }>(), [f, setF] = useState(blank), [open, setOpen] = useState(false), [did, setDid] = useState<{ id: string; km: string; cost: string } | null>(null), [now, setNow] = useState(''), set = (v: Partial<typeof blank>) => setF(o => ({ ...o, ...v })), no = (s: string) => Number(digits(s)), some = (k: string, s: string) => (s.trim() && no(s) >= 0 ? { [k]: no(s) } : {})
   const form = open || (d && !d.jobs.length), car = d?.jobs.find(j => j.km)?.thing, spent = d?.jobs.reduce((n, j) => n + j.spent, 0) ?? 0
   return <Screen back title={t('صيانة العربية والأجهزة', 'Upkeep')} onRefresh={() => q.refetch()} footer={form ? undefined : <Button icon="add" title={t('صيانة جديدة', 'New job')} onPress={() => setOpen(true)} />}>
-    {wrong ? <Note bad text={wrong} /> : ok ? <Note text={ok} /> : null}
+    {wrong ? <Note bad text={wrong} /> : ok ? <Note good text={ok} /> : null}
+    <Say area="upkeep" hint={t('غيرت زيت العربية النهارده على 80 ألف', 'Changed the oil today at 80,000 km')} />
     {car ? <Card style={{ gap: 8 }}><Row style={{ alignItems: 'flex-end' }}><View style={{ flex: 1 }}><Field ltr label={t(`عداد ${car} دلوقتي`, `${car}: counter now`)} keyboardType="number-pad" value={now} onChangeText={setNow} maxLength={8} /></View><Button kind="soft" icon="speedometer" title={t('حدّث', 'Update')} busy={busy === 'km'} disabled={!!busy || !(no(now) > 0)} onPress={() => send('jobs', 'km', { action: 'km', thing: car, km: no(now) }, () => setNow(''))} /></Row>{spent ? <T size={13} dim>{t(`صرفت على الصيانة ${cash(spent)}`, `Spent on upkeep: ${cash(spent)}`)}</T> : null}</Card> : null}
     {form ? <Rise><Card style={{ gap: 12 }}><Head icon="construct" title={t('صيانة جديدة', 'New job')} sub={t('هفكرك قبلها بأسبوع أو بـ 500 كم.', 'You are told a week or 500 km before.')} />
       <Acts>{ready().map(r => <Act key={r.label} icon="add" title={r.label} onPress={() => set({ thing: r.thing, name: r.name, months: r.months, every: r.every })} />)}</Acts>

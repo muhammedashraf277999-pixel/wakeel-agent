@@ -26,6 +26,14 @@
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/wakeel_widget" />
     </receiver>
+    <!-- Text marked in any app, and the phone's assistant gesture when the person picks this app for it. -->
+    <activity android:name=".Door" android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay">
+      <intent-filter android:label="@string/wakeel_ask"><action android:name="android.intent.action.PROCESS_TEXT" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
+      <intent-filter android:label="@string/wakeel_widget"><action android:name="android.intent.action.ASSIST" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
+    </activity>
+    <service android:name=".TalkTile" android:exported="true" android:icon="@drawable/wakeel_mic" android:label="@string/wakeel_tile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+    </service>
     <provider android:name=".Shots" android:authorities="${applicationId}.shots" android:exported="false" android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/wakeel_shots" />
     </provider>

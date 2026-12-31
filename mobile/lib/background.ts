@@ -49,3 +49,5 @@ export async function askCalendar() {
   const r = await PermissionsAndroid.requestMultiple(['android.permission.READ_CALENDAR', 'android.permission.WRITE_CALENDAR'])
   if (Object.values(r).includes('never_ask_again')) Native.openAppInfo()
 }
+export const askTile = () => Native.askTile()
+export const openAssistant = () => Native.openAssistant()

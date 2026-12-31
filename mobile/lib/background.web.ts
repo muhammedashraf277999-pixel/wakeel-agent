@@ -18,3 +18,5 @@ export const stopBackground = () => {}
 export const changeBackground = async (_on: boolean) => {}
 export const askForPermissions = async () => {}
 export const askCalendar = async () => {}
+export const askTile = () => false
+export const openAssistant = () => false

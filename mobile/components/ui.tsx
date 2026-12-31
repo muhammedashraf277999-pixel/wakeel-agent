@@ -74,12 +74,14 @@ export const Tiles = ({ title, children }: { title?: string; children: ReactNode
 export function Button({ title, onPress, kind = 'main', busy, disabled, icon, style }: { title: string; onPress: () => void; kind?: 'main' | 'soft' | 'bad'; busy?: boolean; disabled?: boolean; icon?: IconName; style?: StyleProp<ViewStyle> }) {
   const c = useColors()
   const [bg, fg] = { main: [c.accent, c.onAccent], soft: [c.card, c.text], bad: [c.badSoft, c.bad] }[kind]
-  const off = busy || disabled
-  return <Press accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!off, busy: !!busy }} disabled={off} onPress={onPress}
-    style={[{ backgroundColor: bg, borderRadius: 15, minHeight: 50, paddingHorizontal: 18, borderWidth: 1, borderColor: kind === 'soft' ? c.line : kind === 'main' ? 'rgba(255,255,255,0.14)' : 'transparent', boxShadow: kind === 'main' && !off ? '0 1px 2px rgba(6, 60, 42, 0.25), 0 8px 20px rgba(6, 90, 64, 0.20)' : kind === 'soft' ? '0 1px 2px rgba(6, 30, 22, 0.05)' : undefined, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', opacity: off ? 0.5 : 1 }, style]}>
+  const off = busy || disabled, [told, setTold] = useState(false), waits = kind === 'main' && !!disabled && !busy
+  // A button that is not ready says so when it is pressed, instead of looking broken.
+  useEffect(() => { if (!told) return; const w = setTimeout(() => setTold(false), 2500); return () => clearTimeout(w) }, [told])
+  return <Press accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: !!off, busy: !!busy }} disabled={waits ? undefined : off} onPress={() => (waits ? setTold(true) : onPress())}
+    style={[{ backgroundColor: bg, borderRadius: 15, minHeight: 50, paddingHorizontal: 18, borderWidth: 1, borderColor: kind === 'soft' ? c.line : kind === 'main' ? 'rgba(255,255,255,0.14)' : 'transparent', boxShadow: kind === 'main' && !off ? '0 1px 2px rgba(6, 60, 42, 0.25), 0 8px 20px rgba(6, 90, 64, 0.20)' : kind === 'soft' ? '0 1px 2px rgba(6, 30, 22, 0.05)' : undefined, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', opacity: off && !told ? 0.5 : 1 }, style]}>
     {kind === 'main' ? <LinearGradient colors={[c.accent2, c.accent]} style={StyleSheet.absoluteFill} /> : null}
     {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={19} color={kind === 'soft' ? c.accent : fg} /> : null}
-    <T w={500} color={fg}>{title}</T>
+    <T w={500} color={fg}>{told && waits ? t('كمّل الخانات الناقصة الأول', 'Fill in what is missing first') : title}</T>
   </Press>
 }
 export function Field({ label, hint, ltr, style, ...p }: TextInputProps & { label: string; hint?: string; ltr?: boolean }) {
@@ -112,9 +114,9 @@ export function Badge({ status }: { status: string }) {
   const [bg, fg] = ['failed', 'cancelled'].includes(status) ? [c.badSoft, c.bad] : ['waiting_approval', 'waiting_network', 'waiting_quota', 'waiting_phone'].includes(status) ? [c.warnSoft, c.warn] : [c.soft, c.accent]
   return <View style={{ backgroundColor: bg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 1 }}><T size={12} w={500} color={fg}>{statusText(status)}</T></View>
 }
-export function Note({ text, bad }: { text: string; bad?: boolean }) {
+export function Note({ text, bad, good }: { text: string; bad?: boolean; /** It was done. */ good?: boolean }) {
   const c = useColors()
-  return <View accessibilityLiveRegion="polite" style={{ backgroundColor: bad ? c.badSoft : c.warnSoft, borderRadius: 14, padding: 12 }}><T size={14} color={bad ? c.bad : c.warn}>{text.replace(/\d{4}-\d\d-\d\d/g, '\u2066$&\u2069')}</T></View>
+  return <View accessibilityLiveRegion="polite" style={{ backgroundColor: bad ? c.badSoft : good ? c.soft : c.warnSoft, borderRadius: 14, padding: 12 }}><T size={14} color={bad ? c.bad : good ? c.accent : c.warn}>{text.replace(/\d{4}-\d\d-\d\d/g, '\u2066$&\u2069')}</T></View>
 }
 export function Skeleton({ rows = 4 }: { rows?: number }) {
   const c = useColors(), a = useRef(new Animated.Value(0.45)).current

@@ -14,7 +14,7 @@ export default function Zakat() {
   const field = (k: keyof Sums, label: string) => <View style={{ flex: 1 }}><Field ltr label={label} placeholder="0" keyboardType="decimal-pad" value={f![k]} onChangeText={v => { setF({ ...f!, [k]: v }); setR(null) }} maxLength={15} /></View>, note = d?.zakat.note ?? '', link = note.match(LINK)
   if (!d || !f) return <Screen back title={t('حاسبة الزكاة', 'Zakat')}>{wrong ? <Note bad text={wrong} /> : <Skeleton rows={2} />}</Screen>
   return <Screen back title={t('حاسبة الزكاة', 'Zakat')}>
-    {wrong ? <Note bad text={wrong} /> : ok ? <Note text={ok} /> : null}
+    {wrong ? <Note bad text={wrong} /> : ok ? <Note good text={ok} /> : null}
     {r ? <Rise><Card style={{ gap: 6, backgroundColor: c.soft, borderColor: c.soft }}><T dim>{r.due ? t('الزكاة الواجبة', 'Zakat due') : t('مفيش زكاة على المبلغ ده', 'No zakat is due on this sum')}</T><T size={34} w={700} style={{ lineHeight: 48 }}>{cash(r.due)}</T>
       <Row><T dim style={{ flex: 1 }}>{t('المجموع', 'Total')}</T><T w={700}>{cash(r.total)}</T></Row><Row><T dim style={{ flex: 1 }}>{t('النصاب دلوقتي', 'Threshold today')}</T><T w={700}>{cash(r.least)}</T></Row><Row><T dim style={{ flex: 1 }}>{t('جرام عيار 21', 'Gram of 21k')}</T><T w={700}>{cash(r.gram21)}</T></Row></Card></Rise> : null}
     <Rise i={1}><Card style={{ gap: 12 }}><Head icon="calculator" title={t('اللي عندك', 'What you have')} sub={t('بالجنيه، واللي فات عليه سنة هجرية. الدهب بالجرام.', 'In EGP, held for a lunar year. Gold in grams.')} />

@@ -5,9 +5,12 @@ import { Button, Card, Glyph, Icon, Note, Press, Row, Screen, T, useColors, type
 import { OnTime } from '../../components/ontime'
 import { Photos } from '../../components/photos'
 import { Mic } from '../../components/voice'
+import { hits } from '../../engine/find'
 import { clockIn } from '../../engine/live'
 import { api, useApi, uuidv7 } from '../../lib/api'
 import { getLang, t } from '../../lib/i18n'
+import { opened } from '../../lib/recent'
+import { tools } from '../../lib/tools'
 import { pickPhotos } from '../../lib/transfer'
 
 type Mode = 'auto' | 'assistant' | 'teacher'
@@ -33,6 +36,8 @@ export default function Home() {
   })
   const photo = (camera: boolean) => act(async () => { const l = await pickPhotos(camera); setImages(a => [...a, ...l.map(p => p.id)].slice(-5)) })
   const tool = (icon: IconName, label: string, onPress: () => void) => <Press accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={22} color={c.dim} /></Press>
+  // A short line that names a tool offers it, one press away. Longer ones are requests.
+  const said = text.trim(), near = said.length > 2 && said.split(/\s+/).length < 4 ? tools().flatMap(g => g.list).filter(([, label, , more]) => hits(said, `${label} ${more}`, false)).slice(0, 2) : []
   return <Screen title={t('وكيلي', 'Wakeel')} action={<Press accessibilityRole="button" accessibilityLabel={t('محادثاتك', 'Your chats')} onPress={() => router.push('/chats')} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name="time-outline" size={24} color={c.text} /></Press>}>
     <View style={{ paddingTop: 40, paddingBottom: 12, gap: 2 }}><T dim style={{ textAlign: 'center' }}>{hour < 12 ? t('صباح الخير', 'Good morning') : t('مساء الخير', 'Good evening')}{name ? (ar ? ` يا ${name}` : `, ${name}`) : ''}</T><T size={27} w={700} style={{ textAlign: 'center' }}>{t('أعمل لك إيه النهارده؟', 'What can I do for you?')}</T></View>
     <View style={{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: 26, padding: 10, boxShadow: '0 12px 34px rgba(3, 30, 20, 0.10)' }}>
@@ -47,6 +52,7 @@ export default function Home() {
         <Press accessibilityRole="button" accessibilityLabel={t('ابعت الرسالة', 'Send message')} accessibilityState={{ disabled: !can }} disabled={!can} onPress={() => send()} style={{ width: 46, height: 46, marginStart: 8, borderRadius: 23, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', opacity: can ? 1 : 0.45 }}><Icon name="arrow-up" size={24} color={c.onAccent} /></Press>
       </Row>
     </View>
+    {near.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>{near.map(([icon, label, to]) => <Press key={to} accessibilityRole="button" accessibilityLabel={t(`افتح ${label}`, `Open ${label}`)} onPress={() => { opened(to); if (to === '/events') router.navigate(to); else router.push(to) }} style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 22, flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: c.soft }}><Icon name={icon} size={16} color={c.accent} /><T size={14} w={500}>{label}</T></Press>)}</View> : null}
     <View accessibilityRole="radiogroup" accessibilityLabel={t('طريقة الرد', 'Way of answering')} style={{ flexDirection: 'row', justifyContent: 'center', gap: 6 }}>{([['auto', 'sparkles-outline', t('تلقائي', 'Auto')], ['assistant', 'flash-outline', t('مساعد', 'Assistant')], ['teacher', 'school-outline', t('مدرس', 'Teacher')]] as [Mode, IconName, string][]).map(([v, icon, label]) => { const on = v === mode; return <Press key={v} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: on }} onPress={() => setMode(v)} style={{ minHeight: 44, paddingHorizontal: 16, borderRadius: 22, flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: on ? c.soft : 'transparent' }}><Icon name={icon} size={16} color={on ? c.accent : c.dim} /><T size={14} w={500} color={on ? c.accent : c.dim}>{label}</T></Press> })}</View>
     {error ? <Note bad text={error} /> : null}
     <Now ready={me?.ready} />

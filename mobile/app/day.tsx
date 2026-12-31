@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { router } from 'expo-router'
+import { router, type Href } from 'expo-router'
 import { useState } from 'react'
 import { ScrollView, View } from 'react-native'
+import { cash, Head, inDays } from '../components/care'
 import { OnTime } from '../components/ontime'
 import { Button, Card, Chips, Field, Glyph, Icon, More, Note, Press, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { clockIn } from '../engine/live'
@@ -15,7 +16,7 @@ type Live = { weather: null | Bad | { now: { t: number; feels: number; humid: nu
 const deg = (n: number) => `${Math.round(n)}°`, price = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 })
 /** The day in one look: weather, prayers, prices, appointments, and the alerts that watch by themselves. */
 export default function Day() {
-  const c = useColors(), client = useQueryClient(), q = useApi<Today>('/today', 30_000), live = useApi<Live>('/today/live', 600_000), events = useApi<{ id: string; title: string; at: number; done: number }[]>('/events', 60_000).data ?? []
+  const c = useColors(), client = useQueryClient(), q = useApi<Today>('/today', 30_000), live = useApi<Live>('/today/live', 600_000), ahead = useApi<{ list: { on: string; icon: string; what: string; pay: number | null; coin: string; to: string }[]; total: string }>('/ahead', 60_000).data, events = useApi<{ id: string; title: string; at: number; done: number }[]>('/events', 60_000).data ?? []
   const [name, setName] = useState(''), [edit, setEdit] = useState(false), [wish, setWish] = useState(''), [id, setId] = useState(uuidv7), [busy, setBusy] = useState(''), [error, setError] = useState(''), [ok, setOk] = useState('')
   const act = async (k: string, fn: () => Promise<unknown>) => { if (busy) return; setBusy(k); setError(''); setOk(''); try { await fn(); await client.invalidateQueries() } catch (e) { setError((e as Error).message) } setBusy('') }
   const d = q.data, w = live.data?.weather, m = live.data?.money, soon = events.filter(e => !e.done && e.at < Date.now() + 36 * 3600_000).slice(0, 4)
@@ -23,7 +24,7 @@ export default function Day() {
   const move = (n: string) => act('city', async () => { await api('POST', '/today', { city: n }); setEdit(false); setName('') }), set = (k: string, v: object) => act(k, () => api('POST', '/today', v))
   const left = d.next ? Math.max(0, Math.round((d.next.at - Date.now()) / 60_000)) : 0
   return <Screen back title={t('يومك', 'Your day')} onRefresh={() => { q.refetch(); live.refetch() }}>
-    {error ? <Note bad text={error} /> : ok ? <Note text={ok} /> : null}
+    {error ? <Note bad text={error} /> : ok ? <Note good text={ok} /> : null}
     {!d.city || edit ? <Card style={{ gap: 12 }}><Row><Glyph icon="location" size={40} /><View style={{ flex: 1 }}><T w={700}>{t('انت في أنهي مدينة؟', 'Which city are you in?')}</T><T size={13} dim>{t('علشان الجو ومواقيت الصلاة. بتتكتب مرة واحدة، ومن غير إذن الموقع.', 'For the weather and prayer times. Written once, with no location permission.')}</T></View></Row>
       <Chips value={d.city?.name ?? ''} onChange={move} items={d.cities.slice(0, 12).map(v => ({ v, label: v }))} />
       <Row style={{ alignItems: 'flex-end' }}><View style={{ flex: 1 }}><Field label={t('مدينة تانية', 'Another city')} value={name} onChangeText={setName} maxLength={80} placeholder={t('اسم المدينة', 'City name')} /></View><Button title={t('اختارها', 'Choose')} busy={busy === 'city'} disabled={!!busy || name.trim().length < 2} onPress={() => move(name.trim())} /></Row>
@@ -49,6 +50,8 @@ export default function Day() {
       <Field label={t('تنبيه جديد', 'New alert')} placeholder="لو الدولار عدى 60" value={wish} onChangeText={setWish} maxLength={150} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{['لو هتمطر', 'لو الحرارة نزلت عن 8', 'لو الدهب عيار 21 نزل عن '].map(s => <Press key={s} accessibilityRole="button" accessibilityLabel={s} onPress={() => setWish(s)} style={{ minHeight: 38, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 19, backgroundColor: c.soft }}><T size={13}>{s.trim()}</T></Press>)}</View>
       <Button kind="soft" icon="add" busy={busy === 'wish'} disabled={!!busy || wish.trim().length < 3} title={t('ضيف التنبيه', 'Add the alert')} onPress={() => act('wish', async () => { const r = await api<{ text: string }>('POST', '/alerts', { id, text: wish.trim() }); setOk(r.text); setWish(''); setId(uuidv7()) })} /></Card></Rise>
+    {ahead?.list.length ? <Rise i={4}><Card style={{ gap: 4 }}><Head icon="hourglass" title={t('اللي جاي عليك', 'Coming up for you')} sub={ahead.total ? t(`محتاج ${ahead.total} في 30 يوم`, `${ahead.total} needed in 30 days`) : t('خلال 30 يوم', 'Within 30 days')} />
+      {ahead.list.slice(0, 6).map((x, i) => <Press key={i} accessibilityRole="button" accessibilityLabel={`${x.what} ${inDays(x.on)}`} onPress={() => router.push(x.to as Href)} style={{ minHeight: 44, justifyContent: 'center' }}><Row style={{ gap: 10 }}><T size={18}>{x.icon}</T><View style={{ flex: 1 }}><T w={500} lines={1}>{x.what}</T><T size={12} dim>{inDays(x.on)}</T></View>{x.pay ? <T w={700} size={14}>{cash(x.pay, x.coin)}</T> : null}</Row></Press>)}</Card></Rise> : null}
     <Rise i={4}><Card label={t('إنتاجيتك', 'Your focus')} onPress={() => router.navigate('/focus')}><Row><Glyph icon="timer" size={36} /><View style={{ flex: 1 }}><T w={700}>{t('إنتاجيتك', 'Your focus')}</T><T size={13} dim>{t('وقت تركيز، وعادات، وملاحظات وقوايم', 'Focus time, habits, notes and lists')}</T></View></Row></Card></Rise>
     <Rise i={5}><Card label={t('مواعيدك', 'Your appointments')} onPress={() => router.navigate('/events')} style={{ gap: 8 }}><Row><Glyph icon="calendar" size={36} /><T w={700} style={{ flex: 1 }}>{soon.length ? t('مواعيدك القريبة', 'Coming up') : t('مفيش مواعيد قريبة', 'Nothing coming up')}</T></Row>{soon.map(e => <Row key={e.id}><T style={{ flex: 1 }} lines={1}>{e.title}</T><T size={13} dim>{when(e.at)}</T></Row>)}</Card></Rise>
   </Screen>

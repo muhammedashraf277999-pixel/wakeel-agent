@@ -12,7 +12,7 @@ export default function Barcode() {
   const { busy, error, ok, act } = useAct(), [code, setCode] = useState(''), [got, setGot] = useState<Got | null>(null), typed = digits(code)
   const find = (k: string, body: () => Promise<object | null>) => act(k, async () => { setGot(null); const b = await body(); if (b) setGot(await api<Got>('POST', '/barcode', b)) }), p = got?.product, list = (into: string) => act(into, () => api('POST', '/life/notes', { id: uuidv7(), text: p!.name.replace(/[،,]/g, ' '), list: into }))
   return <Screen back title={t('قارئ الباركود', 'Barcode reader')}>
-    {error ? <Note bad text={error} /> : ok ? <Note text={ok} /> : null}
+    {error ? <Note bad text={error} /> : ok ? <Note good text={ok} /> : null}
     <Rise><Card style={{ gap: 12 }}><Row><Glyph icon="barcode" size={36} /><View style={{ flex: 1 }}><T w={700}>{t('صوّر الباركود', 'Photograph the barcode')}</T><T size={13} dim>{t('قرّب الكاميرا وخليه مفرود وفي نور كويس. الصورة بتتقري على جهازك.', 'Close, flat and well lit. The picture is read on your device.')}</T></View></Row>
       <Snap title={t('صوّر', 'Take a photo')} busy={busy === 'photo'} disabled={!!busy} onPhoto={take => find('photo', async () => { const file = await take(); return file ? { file } : null })} />
       <Row style={{ alignItems: 'flex-end' }}><View style={{ flex: 1 }}><Field ltr label={t('أو اكتب الرقم اللي تحته', 'Or type the number under it')} keyboardType="number-pad" value={code} onChangeText={setCode} maxLength={20} /></View><Button kind="soft" icon="search" title={t('دوّر', 'Find')} busy={busy === 'code'} disabled={!!busy || !/^\d{8,14}$/.test(typed)} onPress={() => find('code', async () => ({ code: typed }))} /></Row></Card></Rise>

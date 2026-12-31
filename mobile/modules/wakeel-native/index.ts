@@ -71,6 +71,9 @@ export default requireNativeModule<{
   view(name: string, mime: string): boolean
   wakeAt(at: number | null): void
   /** Whether Android lets reminders come at their very minute. */
+  /** Asks the person to add the button of the pulled-down bar. False where the phone cannot ask. */
+  askTile(): boolean
+  openAssistant(): boolean
   canBeExact(): boolean
   askExact(): boolean
   setBackground(on: boolean): void

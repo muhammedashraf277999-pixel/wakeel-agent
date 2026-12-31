@@ -65,7 +65,7 @@ const day = (n: number) => { const d = new Date(n); return `${d.getFullYear()}-$
 const cell = (s: string) => s.replace(/[|\n]+/g, ' ').trim().slice(0, 80)
 
 /** The chat and the pictures that came with it. */
-async function open(x: RunCtx, a: Record<string, unknown>) {
+export async function openChat(x: RunCtx, a: Record<string, unknown>) {
   const pasted = str(a.text, 60_000), name = str(a.file, 400), photos = new Map<string, Uint8Array>()
   if (!name) { if (!pasted) throw new Error('اكتب file أو text'); return { said: readChat(pasted), photos } }
   const f = await latest(x, name); if (f.mime !== 'application/zip') return { said: f.mime.startsWith('text/') ? readChat(text(f.data)) : [], photos }
@@ -87,7 +87,7 @@ export const chatTool: Tool = {
   title: 'قراءة محادثة واتساب', resumes: true,
   def: { type: 'function', function: { name: 'read_chat', description: "Read an exported WhatsApp chat (.txt or .zip) or copied messages, to summarize it or answer from it. Gives the newest part first, in order, with day, time and sender. Older parts with part 2, 3. In a summary: what matters, decisions with who said them, dates, open questions, and what is asked from the user. For money use shared_expenses.", parameters: { type: 'object', required: [], properties: { ...WHERE, part: { type: 'integer' } } } } },
   run: async (a, x) => {
-    const l = pick((await open(x, a)).said, a); if (!l.length) return 'مفيش رسايل في الأيام دي.'
+    const l = pick((await openChat(x, a)).said, a); if (!l.length) return 'مفيش رسايل في الأيام دي.'
     const parts: string[][] = [[]]; let size = 0
     for (const m of [...l].reverse()) { const d = new Date(m.at), s = `${day(m.at)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} [${m.who}]: ${m.text.slice(0, 2000)}`; if (size + s.length > 9500 && parts.at(-1)!.length) { parts.push([]); size = 0 } parts.at(-1)!.unshift(s); size += s.length + 1 }
     const n = Math.min(Math.max(1, Math.round(Number(a.part)) || 1), parts.length)
@@ -100,7 +100,7 @@ export const sharedTool: Tool = {
     ...WHERE,
     people: { type: 'array', items: { type: 'string' }, description: 'everyone who shares the costs, only when the user named them' }, about: S('only the costs of this, like "the trip", when the user limits it') } } } },
   run: async (a, x) => {
-    const { said: all, photos } = await open(x, a)
+    const { said: all, photos } = await openChat(x, a)
     const inside = pick(all, a)
     // Only messages that could hold money go out, with the ones around them that say what it was for.
     const has = inside.map(m => !!m.photo || amountsIn(m.text).length > 0), near = inside.filter((_, i) => has[i] || has[i - 1] || has[i + 1]), l = near.slice(-MOST)

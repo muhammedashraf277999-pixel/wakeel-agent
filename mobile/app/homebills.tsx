@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 import { Bars, Bin, cash, digits, Head, Snap, useKeep } from '../components/care'
+import { Say } from '../components/say'
 import { Button, Card, Chips, Empty, Field, Note, Rise, Row, Screen, Skeleton, T, useColors, type IconName } from '../components/ui'
 import { api } from '../lib/api'
 import { t } from '../lib/i18n'
@@ -15,7 +16,8 @@ export default function HomeBills() {
   const look = (take: () => Promise<string | null>) => act('read', async () => { const file = await take(); if (!file) return; const r = await api<{ kind: Kind; amount: number | null; reading: number | null; month: string | null }>('POST', '/keep/bill-photo', { file }); set({ kind: r.kind, amount: r.amount === null ? '' : String(r.amount), reading: r.reading === null ? '' : String(r.reading), month: r.month ?? '' }); setRead(true) })
   const have = kinds().filter(k => d?.bills.some(b => b.kind === k.v))
   return <Screen back title={t('فواتير البيت', 'Home bills')} onRefresh={() => q.refetch()}>
-    {wrong ? <Note bad text={wrong} /> : ok ? <Note text={ok} /> : null}
+    {wrong ? <Note bad text={wrong} /> : ok ? <Note good text={ok} /> : null}
+    <Say area="home_bills" hint={t('كهربا الشهر ده 420', 'Electricity this month 420')} />
     <Rise><Card style={{ gap: 12 }}><Head icon="flash" title={t('فاتورة أو عداد', 'A bill or a meter')} sub={t('صوّرها، وأنا أقارنها بالشهور اللي فاتت وأنبهك لو زادت.', 'Photograph it: it is set beside the months before, and you are told if it rose.')} />
       <Snap title={t('صوّر الفاتورة أو العداد', 'Photograph it')} busy={busy === 'read'} disabled={!!busy} onPhoto={look} />
       {read ? <Note text={t('راجع الأرقام على الورقة وبعدها احفظ.', 'Check the numbers against the paper, then save.')} /> : null}

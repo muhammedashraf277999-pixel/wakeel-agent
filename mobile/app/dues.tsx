@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 import { Bin, cash, dateText, digits, Fill, Head, inDays, away, isDate, useKeep } from '../components/care'
+import { Say } from '../components/say'
 import { Act, Acts, Button, Card, Chips, Empty, Field, Note, Rise, Row, Screen, Skeleton, T, useColors, type IconName } from '../components/ui'
 import { t } from '../lib/i18n'
 
@@ -14,7 +15,8 @@ export default function Dues() {
   const many = f.kind === 'loan' || f.kind === 'circle', no = (s: string) => Number(digits(s)), form = open || (d && !d.dues.length), good = f.name.trim().length > 1 && no(f.amount) > 0 && (!many || (no(f.count) > 0 && isDate(f.date))) && (!f.date.trim() || isDate(f.date))
   const box = (label: string, v: string, color?: string) => <Card style={{ flex: 1, padding: 12, gap: 2 }}><T size={13} dim>{label}</T><T size={16} w={700} color={color}>{v || '0'}</T></Card>
   return <Screen back title={t('الأقساط والجمعيات', 'Installments and debts')} onRefresh={() => q.refetch()} footer={form ? undefined : <Button icon="add" title={t('ضيف قسط أو جمعية أو سلفة', 'Add one')} onPress={() => setOpen(true)} />}>
-    {wrong ? <Note bad text={wrong} /> : ok ? <Note text={ok} /> : null}
+    {wrong ? <Note bad text={wrong} /> : ok ? <Note good text={ok} /> : null}
+    <Say area="dues" hint={t('سلفت أحمد 500 لأول الشهر', 'I lent Ahmed 500 until the 1st')} />
     {d?.dues.length ? <Row style={{ alignItems: 'stretch' }}>{box(t('الشهر ده', 'This month'), d.totals.month, c.accent)}{box(t('عليك', 'You owe'), d.totals.owe)}{box(t('ليك', 'Owed to you'), d.totals.lent)}</Row> : null}
     {form ? <Rise><Card style={{ gap: 12 }}><Head icon="wallet" title={t('ضيف واحد', 'Add one')} sub={t('هفكرك قبل كل دفعة بيومين، وفي يومها.', 'You are reminded two days before each payment, and on the day.')} />
       <Chips value={f.kind} onChange={kind => set({ kind })} items={kinds()} />
