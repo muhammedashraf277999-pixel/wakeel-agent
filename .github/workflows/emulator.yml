@@ -6,7 +6,7 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy: { matrix: { ref: [1a31e20fa39c1a495c5274161ae3c8f93ed49c49, bed284199b99d6943e7154e038a6e7b1f351926b] } }
+    strategy: { matrix: { ref: [bed284199b99d6943e7154e038a6e7b1f351926b, 364cb180a57c383fc6b732279b208db8d8d2c1cd] } }
     steps:
       - uses: actions/cache@v4
         id: apk
@@ -29,10 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
-        with: { path: app.apk, key: lock-1a31e20fa39c1a495c5274161ae3c8f93ed49c49, fail-on-cache-miss: true }
+        with: { path: app.apk, key: lock-bed284199b99d6943e7154e038a6e7b1f351926b, fail-on-cache-miss: true }
       - run: mv app.apk mobile/old.apk
       - uses: actions/cache/restore@v4
-        with: { path: app.apk, key: lock-bed284199b99d6943e7154e038a6e7b1f351926b, fail-on-cache-miss: true }
+        with: { path: app.apk, key: lock-364cb180a57c383fc6b732279b208db8d8d2c1cd, fail-on-cache-miss: true }
       - run: |
           mv app.apk mobile/new.apk; pip install --quiet pillow || pip install --quiet --break-system-packages pillow
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm

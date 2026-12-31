@@ -26,11 +26,12 @@ def says(want, wait=25):
 def top():
     for _ in range(4): adb('shell', 'input', 'swipe', '540', '700', '540', '2000', '200'); time.sleep(.5)
 adb('root'); time.sleep(3); ports(); adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); time.sleep(15)
+adb('shell', 'setprop', 'persist.sys.locale', 'ar-EG'); adb('shell', 'setprop', 'ctl.restart', 'zygote'); time.sleep(60); adb('wait-for-device'); time.sleep(20); ports(); print('locale', adb('shell', 'getprop', 'persist.sys.locale').strip())
 print(adb('install', '-r', sys.argv[2])); launch(); find('اعمل الحساب', wait=120)
 type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); tap('اكتبها تاني', edit=True); adb('shell', 'input', 'text', 'testpass2026'); hide_keyboard(); tap('اعمل الحساب', scroll=True); find('وصّل المساعد الأول', wait=60)
 tabs(); tap('المهام'); tap('وصّل المساعد الأول', wait=30); tap('FreeLLMAPI'); type_in('المفتاح', 'kkkk'); tap('جرّب الاتصال واحفظ', wait=30); find('خليه شغال والموبايل نايم')
 print(adb('install', '-r', sys.argv[1])); adb('logcat', '-c'); launch(); time.sleep(10); tabs(); shot('home')
-LIST = ['يومك', 'إنتاجيتك', 'مواعيد الدوا', 'الصحة والرياضة', 'الأكل والمشتريات', 'متابعة سعر منتج', 'الاشتراكات والضمانات', 'الأقساط والجمعيات', 'هدف التحويش', 'فواتير البيت', 'صيانة العربية والأجهزة', 'مناسبات العيلة', 'حاسبة الزكاة', 'الورد اليومي', 'قارئ الباركود']
+LIST = ['يومك', 'إنتاجيتك', 'مواعيد الدوا', 'الصحة والرياضة', 'الأكل والمشتريات', 'متابعة سعر منتج', 'الاشتراكات والضمانات', 'الأقساط والجمعيات', 'هدف التحويش', 'فواتير البيت', 'صيانة العربية والأجهزة', 'مناسبات العيلة', 'حاسبة الزكاة', 'الورد اليومي', 'قارئ الباركود', 'كاشف النصب', 'مجلس الآراء', 'يكتب بأسلوبك', 'يومياتك', 'شجرة العيلة']
 for i, n in enumerate(LIST):
     def one():
         go(n); time.sleep(2); shot(f'open-{i:02}'); l = texts()
@@ -55,4 +56,14 @@ def chip(): tabs(); tap('الأقسام'); tap('المساعد الشخصي', sc
 step('chip', chip)
 def chat(): tabs(); tap('الرئيسية'); tap('محادثاتك'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'hello'); tap('ابعت الرسالة'); return says('ANSWER hello', 60)
 step('chat', chat)
+def quick(): go('الصحة والرياضة'); type_in('قولها وأنا أسجلها', '130/85'); tap('سجلها'); return ' | '.join(texts())[:300]
+def scam(): go('كاشف النصب'); type_in('الرسالة أو العرض', 'http://faceb00k-win.xyz/a'); tap('افحصها', scroll=True); return says('faceb00k-win', 40)
+def kin(): go('شجرة العيلة'); type_in('الاسم', 'Kamel'); tap('ضيفه للشجرة', scroll=True); return says('Kamel')
+def marked():
+    print(adb('shell', 'am', 'start', '-a', 'android.intent.action.PROCESS_TEXT', '-t', 'text/plain', '--es', 'android.intent.extra.PROCESS_TEXT', 'hello%sfrom%sa%spage', '-p', APP)); time.sleep(5); shot('marked'); return says('أعمل إيه بده؟')
+def assist(): print(adb('shell', 'am', 'start', '-a', 'android.intent.action.ASSIST', '-p', APP)); time.sleep(5); shot('assist'); return ' | '.join(texts())[:300]
+def tile():
+    adb('shell', 'cmd', 'statusbar', 'add-tile', APP + '/app.wakeel.core.TalkTile'); time.sleep(3); launch(); time.sleep(4); print(adb('shell', 'cmd', 'statusbar', 'click-tile', APP + '/app.wakeel.core.TalkTile')); time.sleep(6); shot('tile'); return ' | '.join(texts())[:300]
+def ways(): tabs(); tap('الأقسام'); tap('ظبط الوكيل', scroll=True); tap('اختصارات الموبايل', scroll=True); time.sleep(2); shot('ways'); return says('المساعد الأساسي')
+for n, f in [('quick', quick), ('scam', scam), ('kin', kin), ('ways', ways), ('marked', marked), ('assist', assist), ('tile', tile)]: step('new ' + n, f)
 print('js log', adb('logcat', '-d', 'ReactNativeJS:V', 'AndroidRuntime:E', '*:S')[-3000:]); print('BAD LIST', bad)
