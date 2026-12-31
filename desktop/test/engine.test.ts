@@ -1773,7 +1773,7 @@ assert.ok(!readdirSync(dir).some(f => f.includes(b.id))); assert.deepEqual((awai
     const F = await import('../../mobile/engine/fit'), { DISHES, FOODS, sum } = await import('../../mobile/engine/foods'), { MOVES } = await import('../../mobile/engine/moves')
     assert.equal(new Set([...DISHES.map(d => d.id), ...MOVES.map(m => m.id)]).size, DISHES.length + MOVES.length); for (const f of Object.values(FOODS)) assert.ok(Math.abs(f[5] * 4 + f[6] * 9 + f[7] * 4 - f[4]) < 90, f[1])
     assert.equal(Math.round(sum({ rice: 100, farkha: 100 }).kcal), 295); assert.equal(sum({ malh: 5 }).salt.toFixed(1), '4.8')
-    const me = { sex: 'm', age: 35, height: 175, kg: 92, goal: 'lose', want: 80, busy: 'low', cases: [], leave: [], limits: [], level: 2 } as Parameters<typeof F.need>[0], day = '2027-01-10'
+    const me = { sex: 'm', age: 35, height: 175, kg: 92, goal: 'lose', want: 80, busy: 'low', cases: [], leave: [], limits: [], level: 2, train: 'quiet', aim: 'muscle', days: 3, gear: [] } as Parameters<typeof F.need>[0], day = '2027-01-10'
     assert.deepEqual([F.need(me).burn, F.need(me).kcal, F.need({ ...me, sex: 'f', kg: 55, age: 60 }).kcal], [2210, 1710, 1200])
     for (const v of [{}, { cases: ['sugar', 'pressure'] }, { leave: ['fava', 'fish', 'milk'] }, { goal: 'gain', kg: 110 }] as Partial<typeof me>[]) for (let i = 10; i < 20; i++) { const p = { ...me, ...v }, m = F.menu(p, `2027-01-${i}`); assert.ok(Math.abs(m.total.kcal - F.need(p).kcal) / F.need(p).kcal < 0.08, JSON.stringify([v, i, m.total.kcal])); if (v.leave) assert.ok(!m.meals.some(x => x.items.some(y => /فول|سمك|لبن|زبادي|جبنة|تونة/.test(y.name)))) }
     for (const v of [{ age: 16 }, { cases: ['pregnant'] }, { cases: ['insulin'] }, { cases: ['kidney'] }, { kg: 50 }] as Partial<typeof me>[]) assert.ok(F.doctorFirst({ ...me, ...v }), JSON.stringify(v)); assert.equal(F.doctorFirst(me), '')
@@ -1785,6 +1785,28 @@ assert.ok(!readdirSync(dir).some(f => f.includes(b.id))); assert.deepEqual((awai
     await go('POST', '/fit/moved', { minutes: 20 }); assert.match((await go('POST', '/fit/moved', { minutes: 20 })).text, /متسجل/)
     await go('POST', '/fit/alarms', { meals: '08:00', move: '19:00', water: true, weigh: false }); assert.ok((await go('GET', '/fit/shopping')).length > 10); await go('POST', '/fit/alarms', { meals: null, move: null, water: false, weigh: false })
     await go('POST', '/fit', { ...me, cases: ['insulin'] }); const s = await go('GET', '/fit'); assert.ok(s.stop && !s.menu && !s.need && s.move)
+  }
+  { // Strength in the gym and at home: enough sets, no repeats, safe places left out, and more weight only when it was earned.
+    const F = await import('../../mobile/engine/fit'), T = await import('../../mobile/engine/train'), { LIFTS, BOOKS } = await import('../../mobile/engine/lifts'), { MOVES } = await import('../../mobile/engine/moves')
+    assert.equal(new Set([...LIFTS.map(l => l.id), ...MOVES.map(m => m.id)]).size, LIFTS.length + MOVES.length); assert.ok(LIFTS.length >= 60 && BOOKS.length >= 12)
+    const none = { n: 0, swap: {}, log: {} }, who = { train: 'gym', aim: 'muscle', days: 4, gear: [], level: 2, limits: [], cases: [], age: 35 } as Parameters<typeof T.week>[0]
+    for (const train of ['gym', 'home'] as const) for (const gear of [[], ['dumbbells'], ['bands', 'bar']] as (typeof who.gear)[]) for (const level of [1, 2, 3] as const) for (const aim of ['muscle', 'strength', 'health'] as const) for (const days of [2, 3, 4, 5, 6]) for (const limits of [[], ['knee', 'back'], ['shoulder', 'wrist']]) {
+      const w = { ...who, train, gear, level, aim, days, limits }, plan = T.week(w, none), tag = JSON.stringify([train, gear, level, aim, days, limits]); assert.equal(plan.length, Math.min(days, level + 3), tag)
+      for (const d of plan) { assert.ok(d.list.length >= 4, tag + d.name + d.list.length); assert.equal(new Set(d.list.map(x => x.id)).size, d.list.length, tag); for (const x of d.list) assert.ok(![...LIFTS, ...MOVES].find(l => l.id === x.id)!.no?.some(n => limits.includes(n)), tag + x.id) }
+    }
+    for (const days of [4, 5]) for (const name of ['صدر', 'ضهر', 'كتف', 'فخد أمامي', 'فخد خلفي', 'مؤخرة']) assert.ok(T.weekSets({ ...who, days }, none).find(x => x.name === name)!.sets >= 9, `${days} ${name} ${JSON.stringify(T.weekSets({ ...who, days }, none))}`)
+    const w = { lo: 6, hi: 10, step: 2.5 }, d = (kg: number, ...reps: number[]) => ({ day: 'x', kg, reps }); assert.equal(T.next(undefined, w).kg, null); assert.equal(T.next([d(40, 10, 10, 10)], w).kg, 42.5); assert.equal(T.next([d(40, 10, 9, 8)], w).kg, 40); assert.equal(T.next([d(40, 5, 5, 4)], w).kg, 40); assert.equal(T.next([d(40, 5, 5, 4), d(40, 5, 4, 4)], w).kg, 35); assert.ok(T.lightWeek(20, 4) && !T.lightWeek(19, 4)); assert.equal(T.aimOf({ ...who, aim: 'strength', cases: ['pressure'] }), 'health')
+    const old = { sex: 'm', age: 35, height: 175, kg: 92, goal: 'lose', want: 80, busy: 'low', cases: [], leave: [], limits: [], level: 2 }; assert.equal(F.profile.parse(old).train, 'quiet')
+    const gym = F.profile.parse({ ...old, train: 'gym', days: 4 }); assert.equal(F.need(gym).kcal, F.need(F.profile.parse(old)).kcal); assert.ok(F.need(gym).aim > 110 && F.need(gym).aim < 130)
+    for (let i = 10; i < 20; i++) { const m = F.menu(gym, `2027-01-${i}`), n = F.need(gym); assert.ok(Math.abs(m.total.kcal - n.kcal) / n.kcal < 0.1 && m.total.protein > n.aim * 0.8, JSON.stringify([i, m.total, n])) }
+    {
+      await go('POST', '/fit', { ...old, train: 'gym', aim: 'muscle', days: 4, gear: [] }); const v = await go('GET', '/fit'), s = v.move.steps.find((x: { lift?: object }) => x.lift); assert.equal(v.plan.week.length, 4); assert.ok(s && v.move.minutes < 100, v.move.minutes)
+      await go('POST', '/fit/lift', { key: s.lift.key }); const at = (await go('GET', '/fit')).move.steps.find((x: { lift?: { key: string } }) => x.lift?.key === s.lift.key); assert.notEqual(at.id, s.id); await refused(go('POST', '/fit/lift', { key: '4:3:core9' }), 404); await refused(go('POST', '/fit/moved', { minutes: 40, sets: [{ id: 'nothing', kg: 1, reps: 1 }] }), 400)
+      await go('POST', '/fit', { ...old, cases: ['heart'], train: 'gym', aim: 'muscle', days: 4, gear: [] }); assert.equal((await go('GET', '/fit')).plan, null)
+      assert.match(F.howTo('سكوات'), /1\./); assert.match(F.booksText(), /في الخطة/); assert.deepEqual(F.fitAsk('جدول الجيم')?.args, { action: 'program' })
+    }
+    const kept = T.keep(none, '2027-01-10', [{ id: LIFTS[0].id, kg: 40, reps: 10 }, { id: LIFTS[0].id, kg: 40, reps: 8 }]); assert.deepEqual(kept.log[LIFTS[0].id], [{ day: '2027-01-10', kg: 40, reps: [10, 8] }]); assert.equal(kept.n, 1)
+    ok('strength schedules for the gym and for home, with weights that go up only when they are earned')
   }
   assert.match((await go('POST', '/scan/text', { pages: [jpg], model: true })).text, /شاي/); await refused(go('POST', '/scan/text', { pages: [jpg], model: false }), 400); await refused(go('POST', '/scan/text', { pages: [bytes('<html>')], model: true }), 400)
   const sheet = await go('POST', '/scan/excel', { id: id(), name: 'جدول', pages: [jpg], model: true }); assert.deepEqual(sheet.rows, [['الصنف', 'السعر'], ['شاي', '50']]); assert.equal(sheet.name, 'جدول.xlsx'); ok('speech without a key, a limit kept without a word, live translation, and a photographed table in Excel')

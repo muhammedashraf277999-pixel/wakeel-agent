@@ -25,7 +25,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/ميلاد|عيد|مناسب|تهنئ|هدي[ةه]|birthday|anniversar|occasion|gift/i, ['occasions']],
   [/زكا[ةه]|نصاب|zakat/i, ['zakat']],
   [/[أا]ذكار|ورد|قر[أآا]ن|ختم[ةه]|مصحف|adhkar|azkar|quran/i, ['wird']],
-  [/رجيم|دايت|تخسيس|[اأ]خس|تغذي|تمارين|كرش|وزن|ضغط|سكر|نبض|سعر(?:ات|ه)|كالوري|تمرين|اتمرن|مشيت|جريت|شربت|كوباي|صح[ةه]|صحت|قياس|دكتور|weight|pressure|sugar|glucose|calor|kcal|workout|exercise|water|health|diet/i, ['health_log', 'fit_plan']],
+  [/رجيم|دايت|جيم|عضلات|بنش|سكوات|ديدلفت|تخسيس|[اأ]خس|تغذي|تمارين|كرش|وزن|ضغط|سكر|نبض|سعر(?:ات|ه)|كالوري|تمرين|اتمرن|مشيت|جريت|شربت|كوباي|صح[ةه]|صحت|قياس|دكتور|weight|pressure|sugar|glucose|calor|kcal|workout|exercise|water|health|diet/i, ['health_log', 'fit_plan']],
   [/(?:حم[ّ]?ل|نز[ّ]?ل|تحميل|تنزيل|download|save).{0,60}(?:فيديو|كورس|قا[يئ]م|سلسل[ةه]|playlist|course|video|list)|(?:فيديو|كورس|قا[يئ]م[ةه]|playlist|course).{0,60}(?:حم[ّ]?ل|نز[ّ]?ل|download)/i, ['video_list']],
   [/بار ?كود|barcode|\b\d{8}\b|\b\d{12,13}\b/i, ['product_code']],
   [/[أا]كل|طبخ|غدا|عشا|فطار|تلاج|مطبخ|مقادير|وصف[ةه]|بقال|سوبر|recipe|cook|meal|fridge|dinner|lunch|groc/i, ['notes']],

@@ -34,7 +34,7 @@ import { addMed, addRenewal, careAsk, CARE, CARE_NOTE, careLine, careOf, daysLef
 import { NO_CODE, productOf, readCode } from './barcode'
 import { findCourses } from './open'
 import { addList, dropList, listsOf, listView, nowOf, pauseList, pump, QUALITIES, seenVideo, startList } from './lists'
-import { alarms, ateMeal, didMove, doctorFirst, dueFit, fitAsk, fitOf, fitView, FIT_ASKS, FIT_NOTE, nextFit, profile as fitProfile, setAlarms, setFit, shopping, swapMeal } from './fit'
+import { alarms, ateMeal, didMove, doctorFirst, dueFit, fitAsk, fitOf, fitView, FIT_ASKS, FIT_NOTE, nextFit, profile as fitProfile, sets as liftSets, setAlarms, setFit, shopping, swapLift, swapMeal } from './fit'
 import { addHealth, bmi, doctorPdf, dropHealth, eaten, entry as healthEntry, HEALTH, HEALTH_NOTE, healthAsk, healthOf, week as weekMoves, type Kind as HealthKind } from './health'
 import { addDiary, aheadOf, CARE_LINE, describeStyle, diaryLine, diaryOf, dropDiary, forgetStyle, inDanger, learnStyle, lookBack, month as monthKey, monthOf, peopleIn, scamCheck, setStyle, styleFrom, styleNote, styleOf, wiseAsk } from './wise'
 import { openChat } from './shared'
@@ -1715,7 +1715,8 @@ if (!await setting(q, 'learn_off') && safeRule(b.why)) await saveRule(q, b.memor
     ['POST', /^\/fit$/, on(fitProfile, async (b, _m, { db }) => ({ text: await db.tx(q => setFit(q, b)) }))],
     ['POST', /^\/fit\/alarms$/, on(alarms, async (b, _m, { db }) => ({ text: await db.tx(q => setAlarms(q, b)) }))],
     ['POST', /^\/fit\/(swap|ate)$/, on(z.object({ key: z.string().regex(/^\d{4}-\d\d-\d\d:[blds]\d?$/) }).strict(), async (b, m, { db }) => ({ text: await db.tx(q => (m[1] === 'swap' ? swapMeal : ateMeal)(q, b.key)) }))],
-    ['POST', /^\/fit\/moved$/, on(z.object({ minutes: z.number().min(1).max(180) }).strict(), async (b, _m, { db }) => ({ text: await db.tx(q => didMove(q, b.minutes)) }))],
+    ['POST', /^\/fit\/moved$/, on(z.object({ minutes: z.number().min(1).max(180), sets: liftSets.default([]) }).strict(), async (b, _m, { db }) => ({ text: await db.tx(q => didMove(q, b.minutes, undefined, b.sets)) }))],
+    ['POST', /^\/fit\/lift$/, on(z.object({ key: z.string().regex(/^[2-6]:[0-5]:[a-z]{2,6}\d$/) }).strict(), async (b, _m, { db }) => ({ text: await db.tx(q => swapLift(q, b.key)) }))],
     ['GET', /^\/fit\/shopping$/, async (_b, _m, { db }) => { const f = await fitOf(db); if (!f.me || doctorFirst(f.me)) throw new ApiError(400, 'اعمل خطتك الأول'); return shopping(f.me, dayOf(), 7, f.swap) }],
     ['GET', /^\/health$/, async (_b, _m, { db }) => { const h = await healthOf(db); return { weight: h.weight.slice(-60), pressure: h.pressure.slice(-60), sugar: h.sugar.slice(-60), move: h.move.slice(-30), meal: h.meal.slice(-30), cups: h.cups, water: h.water[dayOf()] ?? 0, height: h.height, bmi: bmi(h), week: weekMoves(h), eaten: eaten(h) } }],
     ['POST', /^\/health$/, on(healthEntry.extend({ id: id36 }).strict(), async ({ id, ...e }, _m, { db }) => ({ text: await db.tx(q => addHealth(q, e, id)) }))],
