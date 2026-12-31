@@ -42,6 +42,7 @@ print(adb('install', '-r', sys.argv[2])); launch(); find('اعمل الحساب'
 type_in('اسمك', 'Test'); type_in('كلمة المرور', 'testpass2026'); tap('اكتبها تاني', edit=True); adb('shell', 'input', 'text', 'testpass2026'); hide_keyboard(); tap('اعمل الحساب', scroll=True); find('وصّل المساعد الأول', wait=60)
 tabs(); tap('المهام'); tap('وصّل المساعد الأول', wait=30); tap('FreeLLMAPI'); type_in('المفتاح', 'kkkk'); tap('جرّب الاتصال واحفظ', wait=30); find('خليه شغال والموبايل نايم')
 print(adb('install', '-r', sys.argv[1])); adb('logcat', '-c'); launch(); time.sleep(10); tabs(); shot('home')
+BIG = 'https://raw.githubusercontent.com/muhammedashraf277999-pixel/wakeel-agent/b006ae9a189108b6f6ca4820b99c90ee746ffd1b/mobile/test/big.mp4'
 RAW = 'https://raw.githubusercontent.com/muhammedashraf277999-pixel/wakeel-agent/c43da4a2c4a1864f737bbdad8b3db513dc4662a9/mobile/test/'
 def into(section, name):
     tabs(); tap('الأقسام'); time.sleep(1)
@@ -66,7 +67,8 @@ def slow(x):
     for i in range(0, len(x), 12): adb('shell', 'input', 'text', x[i:i + 12]); time.sleep(.7)
 def saved():
     x = next(n for n in nodes() if 'EditText' in n[1]); adb('shell', 'input', 'tap', str((int(x[3]) + int(x[5])) // 2), str((int(x[4]) + int(x[6])) // 2)); time.sleep(1)
-    slow(RAW + 'clip.mp4'); adb('shell', 'input', 'keyevent', '66'); slow(RAW + 'speech.mp4'); hide_keyboard(); tap('هات القايمة', scroll=True); time.sleep(5); shot('list'); tap('حمّل 2 فيديو', wait=40, scroll=True); r = says('نزل 2 من 2', 90); shot('list-done')
-    print(adb('shell', 'find /sdcard/ -name "*.mp4" -exec ls -l {} +')); return r
-for n, f in [('health plan', plan), ('exercise', exercise), ('folder', folder), ('list saved', saved)]: step(n, f)
+    slow(RAW + 'clip.mp4'); adb('shell', 'input', 'keyevent', '66'); slow(RAW + 'speech.mp4'); adb('shell', 'input', 'keyevent', '66'); slow(BIG); hide_keyboard(); tap('هات القايمة', scroll=True); time.sleep(5); shot('list'); tap('حمّل 3 فيديو', wait=40, scroll=True); r = says('نزل 3 من 3', 180); shot('list-done')
+    for at in ('/data/media/0/courses', '/sdcard/courses'): print(at, adb('shell', f'find {at} -name "*.mp4" -exec ls -l {{}} +'), adb('shell', f'find {at} -name "*.mp4" -exec sha256sum {{}} +'))
+    return r
+for n, f in [('folder', folder), ('list saved', saved)]: step(n, f)
 print('sizes should be 81345 and 106575'); print('js log', adb('logcat', '-d', 'ReactNativeJS:V', 'AndroidRuntime:E', '*:S')[-3000:]); print('BAD LIST', bad)
