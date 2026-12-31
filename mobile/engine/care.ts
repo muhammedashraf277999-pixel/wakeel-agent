@@ -20,9 +20,9 @@ const care = z.object({ prices: z.array(price).default([]), renewals: z.array(re
 export type Care = z.infer<typeof care>; export type Renewal = z.infer<typeof renewal>; export type Med = z.infer<typeof med>; export type Watched = z.infer<typeof price>
 export const careOf = async (q: Q): Promise<Care> => { let j: unknown = {}; try { j = JSON.parse((await q.one<{ v: string }>("select v from setting where k = 'care'"))?.v ?? '{}') } catch { /* starts empty */ } const r = care.safeParse(j); return r.success ? r.data : care.parse({}) }
 const save = (q: Q, c: Care) => q.run("insert into setting (k, v) values ('care', ?) on conflict (k) do update set v = excluded.v", JSON.stringify(c))
-const money = (n: number, c: string) => `${n.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${c === 'EGP' ? 'جنيه' : c}`
-const named = <T extends { id: string; name: string }>(l: T[], key: string) => { const k = flat(key).trim(), exact = l.filter(x => x.id === key || flat(x.name) === k), near = exact.length || k.length < 3 ? exact : l.filter(x => flat(x.name).includes(k)); if (near.length > 1) throw new ApiError(400, `فيه أكتر من واحد: ${near.map(x => x.name).join('، ')}. اكتب الاسم كامل`); return near[0] }
-const room = (l: unknown[], n: number) => { if (l.length >= n) throw new ApiError(409, `وصلت للحد (${n}). امسح حاجة قديمة الأول`) }
+export const money = (n: number, c: string) => `${n.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${c === 'EGP' ? 'جنيه' : c}`
+export const named = <T extends { id: string; name: string }>(l: T[], key: string) => { const k = flat(key).trim(), exact = l.filter(x => x.id === key || flat(x.name) === k), near = exact.length || k.length < 3 ? exact : l.filter(x => flat(x.name).includes(k)); if (near.length > 1) throw new ApiError(400, `فيه أكتر من واحد: ${near.map(x => x.name).join('، ')}. اكتب الاسم كامل`); return near[0] }
+export const room = (l: unknown[], n: number) => { if (l.length >= n) throw new ApiError(409, `وصلت للحد (${n}). امسح حاجة قديمة الأول`) }
 
 // ---------- the price of a product, as the shop itself writes it for machines to read
 /** 1,299.00 and 1.299,00 and ١٢٩٩ are all numbers. */
@@ -163,8 +163,8 @@ export async function dropCare(q: Q, part: Part, id: string) { const c = await c
 export async function careLine(q: Q) { const c = await careOf(q), d = today(c).filter(x => !x.taken), soon = c.renewals.map(r => ({ r, n: daysTo(nextOn(r)) })).filter(x => x.n >= 0 && x.n <= 3); return [d.length ? `💊 أدوية النهارده: ${d.map(x => `${x.name} ${x.t}`).join('، ')}` : '', soon.length ? `🔁 قريب: ${soon.map(({ r, n }) => `${r.name} ${n ? `بعد ${n} يوم` : 'النهارده'}`).join('، ')}` : ''].filter(Boolean).join('\n') }
 
 // ---------- tools
-const S = (description: string, more: object = {}) => ({ type: 'string', description, ...more }), N = (description: string) => ({ type: 'number', description }), act = (l: string[]) => S('', { enum: l }), str = (a: Row, k: string) => (typeof a[k] === 'string' ? String(a[k]).trim() : ''), numb = (a: Row, k: string) => (a[k] === undefined || a[k] === null || a[k] === '' ? undefined : Number.isFinite(Number(a[k])) ? Number(a[k]) : undefined)
-const must = (s: string, why: string) => { if (!s) throw new ApiError(400, why); return s }, money3 = (s: string) => { const c = s.toUpperCase(); return coin.safeParse(c).success ? c : 'EGP' }
+export const S = (description: string, more: object = {}) => ({ type: 'string', description, ...more }), N = (description: string) => ({ type: 'number', description }), act = (l: string[]) => S('', { enum: l }), str = (a: Row, k: string) => (typeof a[k] === 'string' ? String(a[k]).trim() : ''), numb = (a: Row, k: string) => (a[k] === undefined || a[k] === null || a[k] === '' ? undefined : Number.isFinite(Number(a[k])) ? Number(a[k]) : undefined)
+export const must = (s: string, why: string) => { if (!s) throw new ApiError(400, why); return s }, money3 = (s: string) => { const c = s.toUpperCase(); return coin.safeParse(c).success ? c : 'EGP' }
 export const careTools: Tool[] = [
   tool('متابعة سعر منتج', 'price_watch', "Follow the price of one product from its page in a shop, with no model, and tell the user when it drops: to target or below, or on any drop when there is no target. Use it and not schedule_task or daily_follow for the price of a product with a link. The link must be one the user gave or one just found by a search. Also lists and removes.", { action: act(['add', 'list', 'remove']), url: S('product page'), target: N('the price the user wants'), name: S('for remove: the product name or id') }, ['action'], async (a, x) => {
     const c = await careOf(x.db)

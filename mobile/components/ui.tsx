@@ -114,7 +114,7 @@ export function Badge({ status }: { status: string }) {
 }
 export function Note({ text, bad }: { text: string; bad?: boolean }) {
   const c = useColors()
-  return <View accessibilityLiveRegion="polite" style={{ backgroundColor: bad ? c.badSoft : c.warnSoft, borderRadius: 14, padding: 12 }}><T size={14} color={bad ? c.bad : c.warn}>{text}</T></View>
+  return <View accessibilityLiveRegion="polite" style={{ backgroundColor: bad ? c.badSoft : c.warnSoft, borderRadius: 14, padding: 12 }}><T size={14} color={bad ? c.bad : c.warn}>{text.replace(/\d{4}-\d\d-\d\d/g, '\u2066$&\u2069')}</T></View>
 }
 export function Skeleton({ rows = 4 }: { rows?: number }) {
   const c = useColors(), a = useRef(new Animated.Value(0.45)).current
