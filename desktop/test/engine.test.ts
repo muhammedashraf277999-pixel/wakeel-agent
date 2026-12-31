@@ -1745,6 +1745,23 @@ assert.ok(!readdirSync(dir).some(f => f.includes(b.id))); assert.deepEqual((awai
     assert.deepEqual(['5/1/2027', '٥/١/٢٠٢٧', '2027-1-5', '05-01-2027'].map(dateText), Array(4).fill('2027-01-05')); assert.deepEqual(['31/2/2027', '2027-13-01', '', '5/1'].map(isDate), [false, false, false, false]); assert.equal(isDate('31/12/2027'), true)
     assert.deepEqual(['ردك عليا بيكون بطيء جدا', 'انت بطيء اوي', 'بتاخد وقت كتير في ردك'].map(isSlowTalk), [true, true, true]); assert.deepEqual(['الموبايل بطيء عندي اعمل ايه', 'ابعت لأحمد ان الرد اتأخر', 'النت بطيء معايا', 'رد على العميل'].map(isSlowTalk), [false, false, false, false])
   }
+  { // Food and exercise: counted, safe, and the doctor's where it should be.
+    const F = await import('../../mobile/engine/fit'), { DISHES, FOODS, sum } = await import('../../mobile/engine/foods'), { MOVES } = await import('../../mobile/engine/moves')
+    assert.equal(new Set([...DISHES.map(d => d.id), ...MOVES.map(m => m.id)]).size, DISHES.length + MOVES.length); for (const f of Object.values(FOODS)) assert.ok(Math.abs(f[5] * 4 + f[6] * 9 + f[7] * 4 - f[4]) < 90, f[1])
+    assert.equal(Math.round(sum({ rice: 100, farkha: 100 }).kcal), 295); assert.equal(sum({ malh: 5 }).salt.toFixed(1), '4.8')
+    const me = { sex: 'm', age: 35, height: 175, kg: 92, goal: 'lose', want: 80, busy: 'low', cases: [], leave: [], limits: [], level: 2 } as Parameters<typeof F.need>[0], day = '2027-01-10'
+    assert.deepEqual([F.need(me).burn, F.need(me).kcal, F.need({ ...me, sex: 'f', kg: 55, age: 60 }).kcal], [2210, 1710, 1200])
+    for (const v of [{}, { cases: ['sugar', 'pressure'] }, { leave: ['fava', 'fish', 'milk'] }, { goal: 'gain', kg: 110 }] as Partial<typeof me>[]) for (let i = 10; i < 20; i++) { const p = { ...me, ...v }, m = F.menu(p, `2027-01-${i}`); assert.ok(Math.abs(m.total.kcal - F.need(p).kcal) / F.need(p).kcal < 0.08, JSON.stringify([v, i, m.total.kcal])); if (v.leave) assert.ok(!m.meals.some(x => x.items.some(y => /فول|سمك|لبن|زبادي|جبنة|تونة/.test(y.name)))) }
+    for (const v of [{ age: 16 }, { cases: ['pregnant'] }, { cases: ['insulin'] }, { cases: ['kidney'] }, { kg: 50 }] as Partial<typeof me>[]) assert.ok(F.doctorFirst({ ...me, ...v }), JSON.stringify(v)); assert.equal(F.doctorFirst(me), '')
+    const w = F.workout({ ...me, limits: ['knee'], cases: ['pressure'] }, day, day); assert.ok(w.minutes >= 15 && w.minutes < 60 && !w.steps.some(s => ['squat', 'plank', 'pushup', 'lunge'].includes(s.id)), JSON.stringify([w.minutes, w.steps.map(s => s.id)]))
+    assert.match(F.foodText('كشري'), /كشري خفيف/); assert.equal(F.fitAsk('كام سعر في البيتزا'), null); assert.deepEqual(F.fitAsk('تمرين النهارده')?.args, { action: 'workout' })
+    await assert.rejects(go('POST', '/fit', { ...me, want: 40 }), /أقل وزن صحي/); assert.match((await go('POST', '/fit', me)).text, /1710/)
+    const v = await go('GET', '/fit'), key = v.menu.meals[1].key, was = v.menu.meals[1].name; assert.equal(v.need.kcal, 1710); await go('POST', '/fit/swap', { key }); const now = await go('GET', '/fit'); assert.notEqual(now.menu.meals[1].name, was)
+    const had = (await go('GET', '/health')).eaten; await go('POST', '/fit/ate', { key }); await go('POST', '/fit/ate', { key }); assert.equal((await go('GET', '/health')).eaten - had, now.menu.meals[1].kcal)
+    await go('POST', '/fit/moved', { minutes: 20 }); assert.match((await go('POST', '/fit/moved', { minutes: 20 })).text, /متسجل/)
+    await go('POST', '/fit/alarms', { meals: '08:00', move: '19:00', water: true, weigh: false }); assert.ok((await go('GET', '/fit/shopping')).length > 10); await go('POST', '/fit/alarms', { meals: null, move: null, water: false, weigh: false })
+    await go('POST', '/fit', { ...me, cases: ['insulin'] }); const s = await go('GET', '/fit'); assert.ok(s.stop && !s.menu && !s.need && s.move)
+  }
   assert.match((await go('POST', '/scan/text', { pages: [jpg], model: true })).text, /شاي/); await refused(go('POST', '/scan/text', { pages: [jpg], model: false }), 400); await refused(go('POST', '/scan/text', { pages: [bytes('<html>')], model: true }), 400)
   const sheet = await go('POST', '/scan/excel', { id: id(), name: 'جدول', pages: [jpg], model: true }); assert.deepEqual(sheet.rows, [['الصنف', 'السعر'], ['شاي', '50']]); assert.equal(sheet.name, 'جدول.xlsx'); ok('speech without a key, a limit kept without a word, live translation, and a photographed table in Excel')
   { // A download that is cut goes on from its last piece.

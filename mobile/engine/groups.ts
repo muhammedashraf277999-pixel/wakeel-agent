@@ -25,7 +25,7 @@ const GROUPS: [RegExp, string[]][] = [
   [/ميلاد|عيد|مناسب|تهنئ|هدي[ةه]|birthday|anniversar|occasion|gift/i, ['occasions']],
   [/زكا[ةه]|نصاب|zakat/i, ['zakat']],
   [/[أا]ذكار|ورد|قر[أآا]ن|ختم[ةه]|مصحف|adhkar|azkar|quran/i, ['wird']],
-  [/وزن|ضغط|سكر|نبض|سعر(?:ات|ه)|كالوري|تمرين|اتمرن|مشيت|جريت|شربت|كوباي|صح[ةه]|صحت|قياس|دكتور|weight|pressure|sugar|glucose|calor|kcal|workout|exercise|water|health/i, ['health_log']],
+  [/رجيم|دايت|تخسيس|[اأ]خس|تغذي|تمارين|كرش|وزن|ضغط|سكر|نبض|سعر(?:ات|ه)|كالوري|تمرين|اتمرن|مشيت|جريت|شربت|كوباي|صح[ةه]|صحت|قياس|دكتور|weight|pressure|sugar|glucose|calor|kcal|workout|exercise|water|health|diet/i, ['health_log', 'fit_plan']],
   [/بار ?كود|barcode|\b\d{8}\b|\b\d{12,13}\b/i, ['product_code']],
   [/[أا]كل|طبخ|غدا|عشا|فطار|تلاج|مطبخ|مقادير|وصف[ةه]|بقال|سوبر|recipe|cook|meal|fridge|dinner|lunch|groc/i, ['notes']],
   [/ملاحظ|نوت|دوّ?ن|فكرة|افكار|أفكار|قايم|قائم|مشتريات|لست[ةه]|note|list|idea/i, ['notes']],

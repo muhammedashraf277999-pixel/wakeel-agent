@@ -63,6 +63,7 @@ export const sections = (): Section[] => [
       ['partly-sunny', t('يومك', 'Your day'), '/day', 'طقس جو حرارة مطر صلاة أذان مواقيت دولار عملات دهب ذهب أسعار تنبيه weather prayer currency gold alert today'],
       ['timer', t('إنتاجيتك', 'Your focus'), '/focus', 'تركيز بومودورو مؤقت عادات عادة ملاحظات نوت قايمة مشتريات إنتاجية focus pomodoro habits notes lists productivity'],
       ['medkit', t('مواعيد الدوا', 'Medicine times'), '/meds', 'دواء أدوية علاج جرعة حباية روشتة تذكير medicine pills dose'],
+      ['nutrition', t('خطة صحتك', 'Your health plan'), '/fit', 'رجيم دايت تخسيس وزن أكل مصري سعرات تمارين بيت هادية من غير تنطيط diet plan lose weight home exercise'],
       ['fitness', t('الصحة والرياضة', 'Health and exercise'), '/health', 'وزن ضغط سكر مية تمرين سعرات رياضة دكتور قياس weight pressure sugar water workout calories'],
       ['restaurant', t('الأكل والمشتريات', 'Food and shopping'), '/food', 'طبخ غدا عشا فطار تلاجة وصفة سوبر ماركت cook recipe fridge groceries'],
       ['pricetag', t('متابعة سعر منتج', 'Price watch'), '/prices', 'رخص خصم نزل متجر شراء تخفيض discount shop price drop'],
