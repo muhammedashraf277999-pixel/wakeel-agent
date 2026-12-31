@@ -91,6 +91,8 @@ export const folder: Omit<NonNullable<Platform['folder']>, 'pick'> = {
   },
   async write(root, path, data) { const f = await real(root, path, true), t = `${f}.${randomBytes(4).toString('hex')}.tmp`; await writeFile(t, data, { flush: true }); await rename(t, f) },
   async remove(root, path) { await unlink(await real(root, path)) },
+  async size(root, path) { return (await stat(await real(root, path)).catch(() => null))?.size ?? null },
+  async append(root, path, data, fresh) { await writeFile(await real(root, path, true), data, { flag: fresh ? 'w' : 'a' }) },
 }
 function wire(s: Socket): Wire {
     const it = s[Symbol.asyncIterator]()
