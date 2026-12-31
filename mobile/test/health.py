@@ -53,6 +53,15 @@ def plan():
     into('المساعد الشخصي', 'خطة صحتك'); type_in('السن', '35'); type_in('الطول (سم)', '172'); type_in('الوزن (كجم)', '95'); hide_keyboard(); shot('fit-form'); tap('اعمل خطتي', scroll=True); time.sleep(3); top(); shot('fit'); r = says('سعر في اليوم'); down(); shot('fit-meal'); down(); shot('fit-meal2'); return r
 def exercise():
     top(); tap('التمرين'); time.sleep(1); shot('fit-move'); down(); shot('fit-move2'); return ' | '.join(texts())[:300]
+def train():
+    top(); tap('ابدأ التمرين', scroll=True); time.sleep(1)
+    for _ in range(14):
+        if any('الوزن (كيلو)' in x for x in texts()): break
+        for t in ('كفاية راحة', 'اللي بعده'):
+            if t in texts(): tap(t); break
+        time.sleep(1)
+    shot('train'); x = [n for n in nodes() if 'EditText' in n[1]]; adb('shell', 'input', 'tap', str((int(x[0][3]) + int(x[0][5])) // 2), str((int(x[0][4]) + int(x[0][6])) // 2)); adb('shell', 'input', 'text', '20'); hide_keyboard(); shot('train2'); tap('خلصته', scroll=True); time.sleep(1); shot('train3'); tap('إنهاء التمرين', scroll=True); r = says('اتسجل'); top(); shot('trained'); down(); down(); down(); down(); shot('trained2'); return r
+def books(): top(); tap('الكتب'); time.sleep(1); shot('books'); return says('في خطتك')
 def alarms():
     top(); tap('التنبيهات وبياناتي'); time.sleep(1); shot('fit-set'); return ' | '.join(texts())[:300]
 def howto(): into('التعلم', 'اتعلم أسرع وأذكى'); shot('howto'); return ' | '.join(texts())[:200]
@@ -70,5 +79,5 @@ def saved():
     slow(RAW + 'clip.mp4'); adb('shell', 'input', 'keyevent', '66'); slow(RAW + 'speech.mp4'); adb('shell', 'input', 'keyevent', '66'); slow(BIG); hide_keyboard(); tap('هات القايمة', scroll=True); time.sleep(5); shot('list'); tap('حمّل 3 فيديو', wait=40, scroll=True); r = says('نزل 3 من 3', 180); shot('list-done')
     for at in ('/data/media/0/courses', '/sdcard/courses'): print(at, adb('shell', f'find {at} -name "*.mp4" -exec ls -l {{}} +'), adb('shell', f'find {at} -name "*.mp4" -exec sha256sum {{}} +'))
     return r
-for n, f in [('folder', folder), ('list saved', saved)]: step(n, f)
+for n, f in [('plan', plan), ('exercise', exercise), ('train', train), ('books', books), ('folder', folder), ('list saved', saved)]: step(n, f)
 print('sizes should be 81345 and 106575'); print('js log', adb('logcat', '-d', 'ReactNativeJS:V', 'AndroidRuntime:E', '*:S')[-3000:]); print('BAD LIST', bad)
