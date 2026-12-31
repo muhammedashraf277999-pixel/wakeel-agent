@@ -6,6 +6,17 @@ def fail(why): raise Miss(why)
 globals()['fail'] = fail
 bad = []
 back = lambda: (adb('shell', 'input', 'keyevent', '4'), time.sleep(2))
+def nodes():
+    # Android writes an attribute that holds a double quote between single ones, so this reads it as XML.
+    adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
+    try: tree = ET.fromstring(adb('shell', 'cat', '/sdcard/ui.xml').strip())
+    except ET.ParseError: return []
+    return [(n.get('text', ''), n.get('class', ''), n.get('content-desc', ''), *re.findall(r'\d+', n.get('bounds'))) for n in tree.iter('node')]
+globals()['nodes'] = nodes
+def allow():
+    for t, _, _, a, b, c, d in nodes():
+        if t in ('سماح', 'السماح', 'Allow'): adb('shell', 'input', 'tap', str((int(a) + int(c)) // 2), str((int(b) + int(d)) // 2)); time.sleep(2); return True
+    print('   no question'); return False
 def texts(): return [t or d for t, _, d, *_ in nodes() if t or d]
 def step(name, fn):
     t0 = time.time()
@@ -35,7 +46,7 @@ print(adb('install', '-r', sys.argv[1])); adb('logcat', '-c'); launch(); time.sl
 def alerts(): return len(re.findall(r'NotificationRecord\([^\n]*channel=alerts', adb('shell', 'dumpsys', 'notification', '--noredact')))
 def saved():
     go('مواعيد الدوا'); shot('dose-blocked'); says('التنبيهات مقفولة'); type_in('اسم الدوا', 'Concor'); tap('احفظ وفكرني', scroll=True); time.sleep(4); shot('dose-ask')
-    tap('السماح'); time.sleep(3); top(); shot('dose-saved'); print('   ', says('التنبيه الجاي')); says('Concor'); return says('التنبيه في ميعاده')
+    allow(); time.sleep(1); top(); shot('dose-saved'); print('   ', says('التنبيه الجاي')); says('Concor'); says('خلّي التنبيه في ميعاده بالظبط'); adb('shell', 'cmd', 'appops', 'set', APP, 'SCHEDULE_EXACT_ALARM', 'allow'); return 'exact ' + adb('shell', 'cmd', 'appops', 'get', APP, 'SCHEDULE_EXACT_ALARM').strip()
 def rings(day, first):
     def run():
         first(); had = alerts(); adb('shell', 'settings', 'put', 'global', 'auto_time', '0'); print('   clock', adb('shell', 'date', f'01{day:02}08582027.40').strip()); end = time.time() + 240
@@ -54,7 +65,9 @@ def due():
     go('الأقساط والجمعيات'); type_in('الاسم', 'phone'); type_in('الدفعة كام؟', '500'); type_in('كام قسط؟', '10'); tap('احفظ', scroll=True); print('   ', says('ناقص')); time.sleep(3)
     tap('دوس تختار اليوم'); time.sleep(2); ok_date(); time.sleep(1); shot('due-form'); tap('احفظ', scroll=True); top(); shot('due'); return says('فاضل')
 def circle():
-    go('الأقساط والجمعيات'); tap('ضيف قسط أو جمعية أو سلفة'); tap('جمعية'); type_in('الاسم', 'work'); type_in('الدفعة كام؟', '1000'); type_in('كام واحد؟', '10'); tap('دوس تختار اليوم'); time.sleep(2); ok_date(); type_in('دورك رقم كام؟', '3'); tap('احفظ', scroll=True); top(); return says('work')
+    go('الأقساط والجمعيات')
+    if not any('ضيف واحد' in x for x in texts()): tap('ضيف قسط أو جمعية أو سلفة')
+    top(); tap('جمعية'); type_in('الاسم', 'work'); type_in('الدفعة كام؟', '1000'); type_in('كام واحد؟', '10'); tap('دوس تختار اليوم'); time.sleep(2); ok_date(); type_in('دورك رقم كام؟', '3'); tap('احفظ', scroll=True); top(); return says('work')
 def event():
     tabs(); tap('المواعيد'); tap('موعد جديد'); type_in('الموعد', 'dentist'); tap('بكرة'); tap('احفظ الموعد', scroll=True); time.sleep(2); shot('event'); return says('dentist')
 def focus(): go('إنتاجيتك'); tap('ابدأ التركيز', scroll=True); time.sleep(2); shot('focus'); return says('وقّف')
