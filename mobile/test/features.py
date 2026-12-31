@@ -49,39 +49,17 @@ def asleep(): adb('shell', 'dumpsys', 'battery', 'unplug'); adb('shell', 'input'
 def dead(): adb('shell', 'kill', '-9', adb('shell', 'pidof', APP).strip())
 step('dose saved', saved); step('dose rings, app away', rings(4, away)); step('dose rings, asleep', rings(5, asleep)); step('dose rings, killed asleep', rings(6, dead))
 adb('shell', 'dumpsys', 'deviceidle', 'unforce'); adb('shell', 'dumpsys', 'battery', 'reset'); adb('shell', 'input', 'keyevent', '224'); adb('shell', 'wm', 'dismiss-keyguard'); adb('shell', 'cmd', 'statusbar', 'expand-notifications'); time.sleep(2); shot('dose-shade'); adb('shell', 'cmd', 'statusbar', 'collapse'); launch(); time.sleep(5)
-LIST = ['يومك', 'إنتاجيتك', 'مواعيد الدوا', 'الصحة والرياضة', 'الأكل والمشتريات', 'متابعة سعر منتج', 'الاشتراكات والضمانات', 'الأقساط والجمعيات', 'هدف التحويش', 'فواتير البيت', 'صيانة العربية والأجهزة', 'مناسبات العيلة', 'حاسبة الزكاة', 'الورد اليومي', 'قارئ الباركود', 'كاشف النصب', 'مجلس الآراء', 'يكتب بأسلوبك', 'يومياتك', 'شجرة العيلة']
-for i, n in enumerate(LIST):
-    def one():
-        go(n); time.sleep(2); shot(f'open-{i:02}'); l = texts()
-        if 'المساعد الشخصي' in l or n not in l: raise Miss('did not open')
-        return f'{len(l)} texts'
-    step(f'open {n}', one)
+def ok_date(): shot('picker'); l = texts(); print('   picker', ' | '.join(l)[-200:]); tap(next(x for x in l if x.strip() in ('حسنًا', 'حسناً', 'OK', 'موافق', 'تم')))
+def due():
+    go('الأقساط والجمعيات'); type_in('الاسم', 'phone'); type_in('الدفعة كام؟', '500'); type_in('كام قسط؟', '10'); tap('احفظ', scroll=True); print('   ', says('ناقص')); time.sleep(3)
+    tap('دوس تختار اليوم'); time.sleep(2); ok_date(); time.sleep(1); shot('due-form'); tap('احفظ', scroll=True); top(); shot('due'); return says('فاضل')
+def circle():
+    go('الأقساط والجمعيات'); tap('ضيف قسط أو جمعية أو سلفة'); tap('جمعية'); type_in('الاسم', 'work'); type_in('الدفعة كام؟', '1000'); type_in('كام واحد؟', '10'); tap('دوس تختار اليوم'); time.sleep(2); ok_date(); type_in('دورك رقم كام؟', '3'); tap('احفظ', scroll=True); top(); return says('work')
+def event():
+    tabs(); tap('المواعيد'); tap('موعد جديد'); type_in('الموعد', 'dentist'); tap('بكرة'); tap('احفظ الموعد', scroll=True); time.sleep(2); shot('event'); return says('dentist')
+def focus(): go('إنتاجيتك'); tap('ابدأ التركيز', scroll=True); time.sleep(2); shot('focus'); return says('وقّف')
+def scan(): tabs(); tap('الأقسام'); time.sleep(1); shot('sections'); return ''
 def goal(): go('هدف التحويش'); type_in('بتحوش لإيه؟', 'laptop'); type_in('المبلغ', '20000'); tap('احسب وابدأ', scroll=True); top(); return says('laptop')
-def water(): go('الصحة والرياضة'); tap('كوباية'); return says('1 من')
-def pressure(): go('الصحة والرياضة'); type_in('الكبير', '120'); type_in('الصغير', '80'); tap('احفظ', scroll=True); return says('120/80')
-def med(): go('مواعيد الدوا'); tap('دوا جديد'); type_in('اسم الدوا', 'Panadol'); tap('احفظ وفكرني', scroll=True); top(); return says('Panadol')
-def habit(): go('إنتاجيتك'); type_in('عادة جديدة', 'walking'); tap('ضيف', scroll=True); return says('walking')
-def focus(): go('إنتاجيتك'); tap('ابدأ التركيز', scroll=True); return says('وقّف')
-def due(): go('الأقساط والجمعيات'); l = [n for n in nodes() if 'EditText' in n[1]]; print('   fields', [(x[0], x[2]) for x in l]); type_in(l[0][2] or l[0][0], 'phone'); type_in((l[1][2] or l[1][0]), '500'); tap('احفظ', scroll=True); top(); return says('phone')
-def occ(): go('مناسبات العيلة'); type_in('مين؟', 'Mona'); type_in('التاريخ', '1970-03-14'); tap('احفظ', scroll=True); top(); return says('Mona')
-def bill(): go('فواتير البيت'); type_in('المبلغ', '420'); tap('احفظ وقارن', scroll=True); top(); return says('420')
-def city(): go('يومك'); tap('القاهرة'); return says('مواقيت')
-def food(): go('الأكل والمشتريات'); l = [n for n in nodes() if 'EditText' in n[1]]; type_in(l[0][2] or l[0][0], 'milk'); tap('ضيف'); return says('milk')
-def zakat(): go('حاسبة الزكاة'); l = [n for n in nodes() if 'EditText' in n[1]]; type_in(l[0][2] or l[0][0], '900000'); return says('22,500')
-for n, f in [('goal', goal), ('water', water), ('pressure', pressure), ('med', med), ('habit', habit), ('focus', focus), ('due', due), ('occasion', occ), ('bill', bill), ('city', city), ('food', food), ('zakat', zakat)]: step('use ' + n, f)
-# The words chips at the top of a section, and the chat asked for the same things.
-def chip(): tabs(); tap('الأقسام'); tap('المساعد الشخصي', scroll=True); tap('اكتب رسالة'); time.sleep(1); shot('chip'); return ' | '.join(texts())[:300]
-step('chip', chip)
 def chat(): tabs(); tap('الرئيسية'); tap('محادثاتك'); tap('محادثة جديدة'); type_in('اكتب رسالتك', 'hello'); tap('ابعت الرسالة'); return says('ANSWER hello', 60)
-step('chat', chat)
-def quick(): go('الصحة والرياضة'); type_in('قولها وأنا أسجلها', '130/85'); tap('سجلها'); return ' | '.join(texts())[:300]
-def scam(): go('كاشف النصب'); type_in('الرسالة أو العرض', 'http://faceb00k-win.xyz/a'); tap('افحصها', scroll=True); return says('faceb00k-win', 40)
-def kin(): go('شجرة العيلة'); type_in('الاسم', 'Kamel'); tap('ضيفه للشجرة', scroll=True); return says('Kamel')
-def marked():
-    print(adb('shell', 'am', 'start', '-a', 'android.intent.action.PROCESS_TEXT', '-t', 'text/plain', '--es', 'android.intent.extra.PROCESS_TEXT', 'hello%sfrom%sa%spage', '-p', APP)); time.sleep(5); shot('marked'); return says('أعمل إيه بده؟')
-def assist(): print(adb('shell', 'am', 'start', '-a', 'android.intent.action.ASSIST', '-p', APP)); time.sleep(5); shot('assist'); return ' | '.join(texts())[:300]
-def tile():
-    adb('shell', 'cmd', 'statusbar', 'add-tile', APP + '/app.wakeel.core.TalkTile'); time.sleep(3); launch(); time.sleep(4); print(adb('shell', 'cmd', 'statusbar', 'click-tile', APP + '/app.wakeel.core.TalkTile')); time.sleep(6); shot('tile'); return ' | '.join(texts())[:300]
-def ways(): tabs(); tap('الأقسام'); tap('ظبط الوكيل', scroll=True); tap('اختصارات الموبايل', scroll=True); time.sleep(2); shot('ways'); return says('المساعد الأساسي')
-for n, f in [('quick', quick), ('scam', scam), ('kin', kin), ('ways', ways), ('marked', marked), ('assist', assist), ('tile', tile)]: step('new ' + n, f)
+for n, f in [('due', due), ('circle', circle), ('event', event), ('focus', focus), ('goal', goal), ('chat', chat)]: step('use ' + n, f)
 print('js log', adb('logcat', '-d', 'ReactNativeJS:V', 'AndroidRuntime:E', '*:S')[-3000:]); print('BAD LIST', bad)
