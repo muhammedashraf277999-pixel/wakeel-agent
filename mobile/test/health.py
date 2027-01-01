@@ -35,7 +35,7 @@ def says(want, wait=25):
         time.sleep(1)
     raise Miss(f'never showed {want}')
 def top():
-    for _ in range(4): adb('shell', 'input', 'swipe', '540', '700', '540', '2000', '200'); time.sleep(.5)
+    for _ in range(9): adb('shell', 'input', 'swipe', '540', '700', '540', '2000', '200'); time.sleep(.5)
 adb('root'); time.sleep(3); ports(); adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); time.sleep(15)
 adb('shell', 'setprop', 'persist.sys.locale', 'ar-EG'); adb('shell', 'setprop', 'ctl.restart', 'zygote'); time.sleep(60); adb('wait-for-device'); time.sleep(20); ports(); print('locale', adb('shell', 'getprop', 'persist.sys.locale').strip())
 print(adb('install', '-r', sys.argv[2])); launch(); find('اعمل الحساب', wait=120)
@@ -52,7 +52,7 @@ def down(): adb('shell', 'input', 'swipe', '540', '1700', '540', '700', '400'); 
 def plan():
     into('المساعد الشخصي', 'خطة صحتك'); type_in('السن', '35'); type_in('الطول (سم)', '172'); type_in('الوزن (كجم)', '95'); hide_keyboard(); shot('fit-form'); tap('اعمل خطتي', scroll=True); time.sleep(3); top(); shot('fit'); r = says('سعر في اليوم'); down(); shot('fit-meal'); down(); shot('fit-meal2'); return r
 def exercise():
-    top(); tap('التمرين'); time.sleep(1); shot('fit-move'); down(); shot('fit-move2'); return ' | '.join(texts())[:300]
+    top(); tap('التمرين'); time.sleep(1); shot('fit-move'); tap('شوف الحركة', scroll=True); time.sleep(1); shot('moves1'); time.sleep(1.3); shot('moves2'); tap('شوف الصور', scroll=True); down(); shot('fit-move2'); return ' | '.join(texts())[:300]
 def train():
     top(); tap('ابدأ التمرين', scroll=True); time.sleep(1)
     for _ in range(14):
@@ -60,8 +60,9 @@ def train():
         for t in ('كفاية راحة', 'اللي بعده'):
             if t in texts(): tap(t); break
         time.sleep(1)
-    shot('train'); x = [n for n in nodes() if 'EditText' in n[1]]; adb('shell', 'input', 'tap', str((int(x[0][3]) + int(x[0][5])) // 2), str((int(x[0][4]) + int(x[0][6])) // 2)); adb('shell', 'input', 'text', '20'); hide_keyboard(); shot('train2'); tap('خلصته', scroll=True); time.sleep(1); shot('train3'); tap('وقف'); time.sleep(1); tap('إنهاء التمرين', scroll=True); r = says('اتسجل'); top(); shot('trained'); down(); down(); down(); down(); shot('trained2'); return r
-def books(): top(); tap('الكتب'); time.sleep(1); shot('books'); return says('في خطتك')
+    shot('train0'); time.sleep(1.3); shot('train'); x = [n for n in nodes() if 'EditText' in n[1]]; adb('shell', 'input', 'tap', str((int(x[0][3]) + int(x[0][5])) // 2), str((int(x[0][4]) + int(x[0][6])) // 2)); adb('shell', 'input', 'text', '20'); hide_keyboard(); shot('train2'); tap('خلصته', scroll=True); time.sleep(1); shot('train3'); tap('وقف'); time.sleep(1); tap('إنهاء التمرين', scroll=True); r = says('اتسجل'); top(); shot('trained'); down(); down(); down(); down(); shot('trained2'); return r
+def books():
+    top(); tap('الكتب'); time.sleep(1); shot('books'); says('في خطتك'); tap('اقرا الملخص المفصل', scroll=True); time.sleep(2); shot('book'); r = says('من وكيلي'); down(); shot('book2'); down(); down(); shot('book3'); return r
 def alarms():
     top(); tap('التنبيهات وبياناتي'); time.sleep(1); shot('fit-set'); return ' | '.join(texts())[:300]
 def howto(): into('التعلم', 'اتعلم أسرع وأذكى'); shot('howto'); return ' | '.join(texts())[:200]
