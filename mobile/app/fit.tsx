@@ -6,6 +6,7 @@ import { OnTime } from '../components/ontime'
 import { TimeField } from '../components/time'
 import { CLIPS, PHOTOS } from '../lib/photos'
 import { Pic } from '../components/pic'
+import { ReadIt } from '../components/readit'
 import { Act, Acts, Button, Card, Chips, Field, Icon, More, Note, Press, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { BOOKS, LIFTS, SLOTS as PLACES } from '../engine/lifts'
 import { AIMS, GEAR, TRAIN } from '../engine/train'
@@ -122,9 +123,9 @@ function Library() {
 function Books() {
   const c = useColors(), [about, setAbout] = useState<'move' | 'food'>('move')
   return <><Chips value={about} onChange={setAbout} items={[{ v: 'move', label: t('التمرين', 'Training') }, { v: 'food', label: t('التغذية', 'Nutrition') }]} />
-    <T size={13} dim>{t('كل كتاب ليه ملخص مفصل بكلامنا، بيتقرا من غير نت. نص الكتب نفسه ليه حقوق، فلو عجبك واحد اشتريه أو استعيره.', 'Each book has a detailed summary in our own words, which opens with no internet.')}</T>
+    <T size={13} dim>{t('كل كتاب ليه ملخص مفصل بكلامنا، بيتقرا من غير نت. وجنبه لينك للكتاب نفسه: كامل لو مجاني، أو الجزء اللي صاحبه ناشره، أو مكان شراه.', 'Each book has a detailed summary in our own words, which opens with no internet, and a link to the book itself: all of it when free, the part its owner put out, or where to buy it.')}</T>
     {BOOKS.filter(b => b.about === about).map((b, i) => <Rise key={b.name} i={i}><Card style={{ gap: 6 }}><T w={700}>{b.name}</T><T size={12} dim>{b.by}</T>{b.says.map(s => <T key={s} size={14}>{`• ${s}`}</T>)}<T size={14} style={{ color: c.accent }}>{t(`في خطتك: ${b.used}`, b.used)}</T>
-      <Acts><Act icon="book" title={t('اقرا الملخص المفصل', 'Read the full summary')} onPress={() => router.push(`/book/${BOOKS.indexOf(b)}`)} /></Acts></Card></Rise>)}</>
+      <Acts><Act icon="book" title={t('اقرا الملخص المفصل', 'Read the full summary')} onPress={() => router.push(`/book/${BOOKS.indexOf(b)}`)} /><ReadIt book={b} /></Acts><T size={12} dim>{b.read[2]}</T></Card></Rise>)}</>
 }
 /** One exercise at a time with its own clock. The clock follows the real time, so a pause of the screen does not stretch it. */
 function Player({ work, onEnd }: { work: Work; onEnd: (minutes: number, sets: SetDone[]) => void }) {

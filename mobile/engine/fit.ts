@@ -169,9 +169,10 @@ export const weekText = (me: Profile, f: Fit) => `## جدول الأسبوع (${
 /** How an exercise is done, by its name. */
 export function howTo(name: string): string { const w = flat(name), en = name.trim().toLowerCase(), l = w.length < 2 ? [] : [...LIFTS, ...MOVES].filter(x => flat(x.name).includes(w) || x.en.toLowerCase().includes(en)).slice(0, 3); return l.map(x => `**${x.name}** (${x.en})\n${x.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\nانتبه: ${x.watch}`).join('\n\n') }
 /** Every book in short, or one book in full when it is named. */
+const readOf = (b: (typeof BOOKS)[number]) => `${{ full: 'الكتاب كامل مجاناً', part: 'جزء من الكتاب للقراءة', shop: 'الكتاب الإلكتروني للبيع' }[b.read[0]]} (${b.read[2]}): ${b.read[1]}`
 export function booksText(name = ''): string { const w = name.trim().toLowerCase(), b = w.length > 2 ? BOOKS.find(x => x.name.toLowerCase().includes(w) || w.includes(x.name.toLowerCase())) : undefined, g = b && GUIDES[b.name]
-  if (b && g) return `**${b.name}** (${b.by})\nملخص بكلامنا من مصادر عامة، مش نص الكتاب. الأجزاء اللي عليها (من وكيلي) شرح مننا.\n${partsOf(g.text).map(p => `## ${p.title}${p.own ? ' (من وكيلي)' : ''}\n${p.lines.join('\n')}`).join('\n')}\n\nالمصادر: ${g.src.map(s => s[1]).join(' ')}`
-  return BOOKS.map(b => `**${b.name}** (${b.by})\n${b.says.map(s => `- ${s}`).join('\n')}\nفي الخطة: ${b.used}${b.url ? `\n${b.url}` : ''}`).join('\n\n') }
+  if (b && g) return `**${b.name}** (${b.by})\n${readOf(b)}\nملخص بكلامنا من مصادر عامة، مش نص الكتاب. الأجزاء اللي عليها (من وكيلي) شرح مننا.\n${partsOf(g.text).map(p => `## ${p.title}${p.own ? ' (من وكيلي)' : ''}\n${p.lines.join('\n')}`).join('\n')}\n\nالمصادر: ${g.src.map(s => s[1]).join(' ')}`
+  return BOOKS.map(b => `**${b.name}** (${b.by})\n${b.says.map(s => `- ${s}`).join('\n')}\nفي الخطة: ${b.used}\n${readOf(b)}`).join('\n\n') }
 /** A food by its name, as people write it. */
 export function foodText(name: string): string {
   const w = flat(name).replace(/^(?:ال)/, ''), hit = (s: string) => flat(s).split(' ').some(x => x.replace(/^ال/, '') === w) || flat(s).includes(flat(name)), dish = DISHES.filter(d => hit(d.name)).slice(0, 3), food = (Object.keys(FOODS) as FoodKey[]).filter(k => k !== 'malh' && hit(FOODS[k][1])).slice(0, 4); if (w.length < 2 || (!dish.length && !food.length)) return ''
