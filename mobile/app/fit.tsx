@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Linking, Switch, View } from 'react-native'
+import { router } from 'expo-router'
 import { digits, Fill, Head, useAct } from '../components/care'
 import { OnTime } from '../components/ontime'
 import { TimeField } from '../components/time'
-import { PHOTOS } from '../lib/photos'
+import { CLIPS, PHOTOS } from '../lib/photos'
 import { Pic } from '../components/pic'
 import { Act, Acts, Button, Card, Chips, Field, Icon, More, Note, Press, Rise, Row, Screen, Skeleton, T, useColors } from '../components/ui'
 import { BOOKS, LIFTS, SLOTS as PLACES } from '../engine/lifts'
@@ -121,9 +122,9 @@ function Library() {
 function Books() {
   const c = useColors(), [about, setAbout] = useState<'move' | 'food'>('move')
   return <><Chips value={about} onChange={setAbout} items={[{ v: 'move', label: t('التمرين', 'Training') }, { v: 'food', label: t('التغذية', 'Nutrition') }]} />
-    <T size={13} dim>{t('أفكار كل كتاب بكلامنا، والخطة ماشية عليها إزاي. نص الكتب نفسه ليه حقوق، فلو عجبك واحد اشتريه أو استعيره.', 'The ideas of each book in our words, and how the plan uses them.')}</T>
+    <T size={13} dim>{t('كل كتاب ليه ملخص مفصل بكلامنا، بيتقرا من غير نت. نص الكتب نفسه ليه حقوق، فلو عجبك واحد اشتريه أو استعيره.', 'Each book has a detailed summary in our own words, which opens with no internet.')}</T>
     {BOOKS.filter(b => b.about === about).map((b, i) => <Rise key={b.name} i={i}><Card style={{ gap: 6 }}><T w={700}>{b.name}</T><T size={12} dim>{b.by}</T>{b.says.map(s => <T key={s} size={14}>{`• ${s}`}</T>)}<T size={14} style={{ color: c.accent }}>{t(`في خطتك: ${b.used}`, b.used)}</T>
-      {b.url ? <Acts><Act icon="open" title={b.free ? t('اقراه مجاناً', 'Read it free') : t('عن الكتاب', 'About it')} onPress={() => void Linking.openURL(b.url!)} /></Acts> : null}</Card></Rise>)}</>
+      <Acts><Act icon="book" title={t('اقرا الملخص المفصل', 'Read the full summary')} onPress={() => router.push(`/book/${BOOKS.indexOf(b)}`)} /></Acts></Card></Rise>)}</>
 }
 /** One exercise at a time with its own clock. The clock follows the real time, so a pause of the screen does not stretch it. */
 function Player({ work, onEnd }: { work: Work; onEnd: (minutes: number, sets: SetDone[]) => void }) {
@@ -140,7 +141,7 @@ function Player({ work, onEnd }: { work: Work; onEnd: (minutes: number, sets: Se
   const up = work.steps[i + 1]
   return <Screen title={t('التمرين', 'Exercise')} footer={<Row><Button style={{ flex: 1 }} icon={rest || s.secs ? 'play-skip-forward' : 'checkmark'} title={rest ? t('كفاية راحة', 'Skip rest') : s.secs ? t('اللي بعده', 'Next') : s.sides && half === 0 ? t('خلصت الناحية دي', 'This side is done') : t('خلصته', 'Done')} onPress={set} />{timed ? <Button kind="soft" icon={run ? 'pause' : 'play'} title={run ? t('وقف', 'Pause') : t('كمّل', 'Go on')} onPress={() => { if (!run) end.current = Date.now() + left * 1000; setRun(!run) }} /> : null}</Row>}>
     <Fill part={i / work.steps.length} label={t(`${i + 1} من ${work.steps.length}`, `${i + 1} of ${work.steps.length}`)} />
-    <Card style={{ gap: 14, alignItems: 'center' }}><Pic id={rest ? up?.id : s.id} name={rest ? up?.name ?? '' : s.name} tall={230} /><T size={13} dim>{rest ? t('راحة', 'Rest') : `${t(`${i + 1} من ${work.steps.length}`, `${i + 1} of ${work.steps.length}`)}${s.rounds > 1 ? t(` · ${work.name ? 'مجموعة' : 'لفة'} ${s.round} من ${s.rounds}`, ` · round ${s.round} of ${s.rounds}`) : ''}`}</T>
+    <Card style={{ gap: 14, alignItems: 'center' }}><Pic id={rest ? up?.id : s.id} name={rest ? up?.name ?? '' : s.name} tall={230} play key={rest ? up?.id : s.id} /><T size={13} dim>{rest ? t('راحة', 'Rest') : `${t(`${i + 1} من ${work.steps.length}`, `${i + 1} of ${work.steps.length}`)}${s.rounds > 1 ? t(` · ${work.name ? 'مجموعة' : 'لفة'} ${s.round} من ${s.rounds}`, ` · round ${s.round} of ${s.rounds}`) : ''}`}</T>
       <T w={700} size={26} style={{ textAlign: 'center' }}>{rest ? t(`اللي جاي: ${up?.name ?? ''}`, `Next: ${up?.en ?? ''}`) : t(s.name, s.en)}</T>
       <T w={700} size={64} style={{ color: c.accent }}>{timed ? String(left) : s.lift ? `× ${range(s.lift)}` : `× ${s.reps}`}</T>{s.sides && !rest ? <T w={500}>{half === 0 ? t('الناحية اليمين', 'Right side') : t('الناحية الشمال', 'Left side')}</T> : null}
       {s.lift && !rest ? <Row style={{ alignSelf: 'stretch', alignItems: 'flex-start' }}>{s.lift.step ? <View style={{ flex: 1 }}><Field ltr label={t('الوزن (كيلو)', 'Weight, kg')} placeholder="20" keyboardType="decimal-pad" value={kg} onChangeText={setKg} maxLength={6} /></View> : null}<View style={{ flex: 1 }}><Field ltr label={t('عملت كام عدة؟', 'Repeats done')} keyboardType="number-pad" value={reps} onChangeText={setReps} maxLength={3} /></View></Row> : null}</Card>
@@ -160,6 +161,6 @@ function Set({ d, a, onEdit }: { d: Full; a: A; onEdit: () => void }) {
       {d.move ? line(t('وقت التمرين', 'Exercise time'), !!al.move, v => put({ move: v ? '19:00' : null })) : null}{al.move ? <At value={al.move} onChange={move => put({ move })} /> : null}
       {line(t('المية كل ساعتين من 10 لـ 8', 'Water every two hours, 10 to 8'), al.water, water => put({ water }))}{line(t('الوزن كل جمعة 9 الصبح', 'Weight, Fridays at 9'), al.weigh, weigh => put({ weigh }))}</Card></Rise>
     <Rise i={1}><Card style={{ gap: 12 }}><Head icon="body" title={t(`${d.me.kg} كجم، ${d.me.height} سم`, `${d.me.kg} kg, ${d.me.height} cm`)} sub={t('عدّل وزنك كل أسبوعين علشان الخطة تتحسب من جديد.', 'Change your weight every two weeks, and the plan is counted again.')} /><Button kind="soft" icon="create" title={t('عدّل بياناتي', 'Change my details')} onPress={onEdit} /></Card></Rise>
-    <Rise i={2}><Card style={{ gap: 4 }}>{Object.keys(PHOTOS).length ? <More title={t('أصحاب الصور', 'Photo credits')}>{[...new Map(Object.values(PHOTOS).map(p => [p.page, p])).values()].map(p => <Press key={p.page} accessibilityRole="link" accessibilityLabel={p.by} onPress={() => void Linking.openURL(p.page)} style={{ minHeight: 44, justifyContent: 'center' }}><T size={13} style={{ color: c.accent }}>{`${p.by} · ${p.licence} · Wikimedia Commons`}</T></Press>)}</More> : null}<More title={t('الأرقام دي منين؟', 'Where the numbers come from')}>{SOURCES.map(s => <Press key={s.name} accessibilityRole="link" accessibilityLabel={s.name} onPress={() => void Linking.openURL(s.url)} style={{ minHeight: 48, justifyContent: 'center' }}><T w={500} style={{ color: c.accent }}>{s.name}</T><T size={13} dim>{s.what}</T></Press>)}</More></Card></Rise>
+    <Rise i={2}><Card style={{ gap: 4 }}>{Object.keys(PHOTOS).length ? <More title={t('أصحاب الصور', 'Photo credits')}>{[...new Map([...Object.values(PHOTOS), ...Object.values(CLIPS)].map(p => [p.page, p])).values()].map(p => <Press key={p.page} accessibilityRole="link" accessibilityLabel={p.by} onPress={() => void Linking.openURL(p.page)} style={{ minHeight: 44, justifyContent: 'center' }}><T size={13} style={{ color: c.accent }}>{`${p.by} · ${p.licence} · ${p.page.split('/')[2]}`}</T></Press>)}</More> : null}<More title={t('الأرقام دي منين؟', 'Where the numbers come from')}>{SOURCES.map(s => <Press key={s.name} accessibilityRole="link" accessibilityLabel={s.name} onPress={() => void Linking.openURL(s.url)} style={{ minHeight: 48, justifyContent: 'center' }}><T w={500} style={{ color: c.accent }}>{s.name}</T><T size={13} dim>{s.what}</T></Press>)}</More></Card></Rise>
   </>
 }

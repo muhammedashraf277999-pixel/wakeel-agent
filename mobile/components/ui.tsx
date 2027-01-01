@@ -30,7 +30,8 @@ export const Icon = ({ name, size = 20, color }: { name: IconName; size?: number
 export const Row = ({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) => <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 10 }, style]}>{children}</View>
 
 /** People who ask their device for less motion get none. */
-let still = false
+/** The person asked the device for less motion. */
+export let still = false
 AccessibilityInfo.isReduceMotionEnabled().then(v => { still = v }, () => {})
 AccessibilityInfo.addEventListener('reduceMotionChanged', v => { still = v })
 const tick = () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}) }

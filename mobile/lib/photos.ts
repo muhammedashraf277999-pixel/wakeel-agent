@@ -128,3 +128,7 @@ export const PHOTOS: Record<string, Photo> = {
   "stepup": { src: require('../assets/photos/stepup.jpg'), by: "Staff Sgt. Orly Tyrell", licence: "Public domain", page: "https://commons.wikimedia.org/wiki/File:Post_Pregnancy_Pt_Class_DVIDS301828.jpg" },
   "sumo": { src: require('../assets/photos/sumo.jpg'), by: "U.S. Marine Corps photo by Lance Cpl. Phuchung Nguyen", licence: "Public domain", page: "https://commons.wikimedia.org/wiki/File:Marine_Corps_officer_candidate_participate_in_physical_training.jpg" },
 }
+/** Short silent loops of the whole move. */
+export const CLIPS: Record<string, Photo> = {}
+/** Lessons that are opened in YouTube, never saved. */
+export const LESSONS: Record<string, { video: string; title: string; channel: string }> = {}

@@ -6,6 +6,7 @@ import { flat } from './find'
 import { DISHES, FOODS, grams, measure, SLOTS, sum, type Dish, type FoodKey, type Slot, type Sum } from './foods'
 import { addHealth, healthOf } from './health'
 import { dayOf } from './life'
+import { GUIDES, partsOf } from './guides'
 import { BOOKS, LIFTS, SLOTS as PLACES } from './lifts'
 import { LIMITS, MOVES, PARTS, type Move, type Part } from './moves'
 import { ApiError, type Row } from './platform'
@@ -167,7 +168,10 @@ export const liftText = (me: Profile, day: string, f: Fit) => { const w = liftin
 export const weekText = (me: Profile, f: Fit) => `## جدول الأسبوع (${TRAIN[me.train]}، الهدف: ${AIMS[me.aim]})\n${week(me, f.gym).map((d, i) => `**${i + 1}. ${d.name}**${d.now ? ' (التمرين الجاي)' : ''}\n${d.list.map(setsText).join('\n')}`).join('\n\n')}\n\nمجموعات كل عضلة في الأسبوع: ${weekSets(me, f.gym).map(x => `${x.name} ${x.sets}`).join('، ')}`
 /** How an exercise is done, by its name. */
 export function howTo(name: string): string { const w = flat(name), en = name.trim().toLowerCase(), l = w.length < 2 ? [] : [...LIFTS, ...MOVES].filter(x => flat(x.name).includes(w) || x.en.toLowerCase().includes(en)).slice(0, 3); return l.map(x => `**${x.name}** (${x.en})\n${x.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\nانتبه: ${x.watch}`).join('\n\n') }
-export const booksText = () => BOOKS.map(b => `**${b.name}** (${b.by})\n${b.says.map(s => `- ${s}`).join('\n')}\nفي الخطة: ${b.used}${b.url ? `\n${b.url}` : ''}`).join('\n\n')
+/** Every book in short, or one book in full when it is named. */
+export function booksText(name = ''): string { const w = name.trim().toLowerCase(), b = w.length > 2 ? BOOKS.find(x => x.name.toLowerCase().includes(w) || w.includes(x.name.toLowerCase())) : undefined, g = b && GUIDES[b.name]
+  if (b && g) return `**${b.name}** (${b.by})\nملخص بكلامنا من مصادر عامة، مش نص الكتاب. الأجزاء اللي عليها (من وكيلي) شرح مننا.\n${partsOf(g.text).map(p => `## ${p.title}${p.own ? ' (من وكيلي)' : ''}\n${p.lines.join('\n')}`).join('\n')}\n\nالمصادر: ${g.src.map(s => s[1]).join(' ')}`
+  return BOOKS.map(b => `**${b.name}** (${b.by})\n${b.says.map(s => `- ${s}`).join('\n')}\nفي الخطة: ${b.used}${b.url ? `\n${b.url}` : ''}`).join('\n\n') }
 /** A food by its name, as people write it. */
 export function foodText(name: string): string {
   const w = flat(name).replace(/^(?:ال)/, ''), hit = (s: string) => flat(s).split(' ').some(x => x.replace(/^ال/, '') === w) || flat(s).includes(flat(name)), dish = DISHES.filter(d => hit(d.name)).slice(0, 3), food = (Object.keys(FOODS) as FoodKey[]).filter(k => k !== 'malh' && hit(FOODS[k][1])).slice(0, 4); if (w.length < 2 || (!dish.length && !food.length)) return ''
@@ -188,10 +192,10 @@ export function nextFit(f: Fit, now = Date.now()): number | null {
   if (!f.me) return null; const l = [f.alarms.meals, f.alarms.move, ...(f.alarms.water ? ['10:00', '12:00', '14:00', '16:00', '18:00', '20:00'] : []), f.alarms.weigh ? '09:00' : null].filter((s): s is string => !!s)
   return l.length ? Math.min(...l.map(s => { const d = new Date(now); d.setHours(+s.slice(0, 2), +s.slice(3), 0, 0); if (+d <= now) d.setDate(d.getDate() + 1); return +d })) : null
 }
-export const fitTool: Tool = tool('خطة الأكل والتمرين', 'fit_plan', "The user's own diet and exercise plan (home or gym) with Egyptian food, counted from a food table: menu (a day's meals with grams), workout (today's exercises with sets and weights), program (the whole week's strength schedule), how (how an exercise is done), books (the training and nutrition books the plan rests on), food (calories of a food or an Egyptian dish), swap (another plate for a meal of today), done (today's exercise is finished), shopping (what to buy for the week), sources. Use it for any question of calories, diet or home exercise before answering from your own knowledge, and give its numbers as they are. The plan itself is set up by the user on the screen: never set a calorie goal, a diet for an illness, or a dose yourself.", {
-  action: act(['menu', 'workout', 'food', 'swap', 'done', 'shopping', 'sources', 'program', 'how', 'books']), name: S('for food: the food or dish; for how: the exercise'), meal: act(keys(SLOTS)), day: S('YYYY-MM-DD, today when not said'), minutes: N('for done') }, ['action'], async (a: Row, x) => {
+export const fitTool: Tool = tool('خطة الأكل والتمرين', 'fit_plan', "The user's own diet and exercise plan (home or gym) with Egyptian food, counted from a food table: menu (a day's meals with grams), workout (today's exercises with sets and weights), program (the whole week's strength schedule), how (how an exercise is done), books (the training and nutrition books the plan rests on; with a book's English name, its detailed summary), food (calories of a food or an Egyptian dish), swap (another plate for a meal of today), done (today's exercise is finished), shopping (what to buy for the week), sources. Use it for any question of calories, diet or home exercise before answering from your own knowledge, and give its numbers as they are. The plan itself is set up by the user on the screen: never set a calorie goal, a diet for an illness, or a dose yourself.", {
+  action: act(['menu', 'workout', 'food', 'swap', 'done', 'shopping', 'sources', 'program', 'how', 'books']), name: S('for food: the food or dish; for how: the exercise; for books: the book in English'), meal: act(keys(SLOTS)), day: S('YYYY-MM-DD, today when not said'), minutes: N('for done') }, ['action'], async (a: Row, x) => {
   if (a.action === 'sources') return SOURCES.map(s => `- [${s.name}](${s.url}): ${s.what}`).join('\n')
-  if (a.action === 'books') return booksText()
+  if (a.action === 'books') return booksText(String(a.name ?? ''))
   if (a.action === 'how') return howTo(String(a.name ?? '')) || 'التمرين ده مش عندي. لو هتشرحه من معلوماتك قول كده.'
   if (a.action === 'food') return foodText(String(a.name ?? '')) || 'مش في جدول الأكل عندي. لو هتجاوب من معلوماتك قول إن الرقم تقدير.'
   const day = /^\d{4}-\d\d-\d\d$/.test(String(a.day ?? '')) ? String(a.day) : dayOf()

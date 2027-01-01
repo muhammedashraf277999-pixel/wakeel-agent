@@ -1,10 +1,19 @@
-import { Image, View } from 'react-native'
-import { PHOTOS } from '../lib/photos'
+import { useState } from 'react'
+import { Image, Linking, View } from 'react-native'
+import { CLIPS, LESSONS, PHOTOS, type Photo } from '../lib/photos'
 import { t } from '../lib/i18n'
-import { T } from './ui'
+import { Act, Acts, still, T, useColors } from './ui'
 
-/** The real photograph of a dish or an exercise, with its owner's name as the licence asks. Nothing when there is none. */
-export function Pic({ id, name, tall = 190 }: { id?: string; name: string; tall?: number }) {
-  const p = id ? PHOTOS[id] : undefined
-  return p ? <View style={{ gap: 2, alignSelf: 'stretch' }}><Image source={p.src} accessibilityLabel={name} resizeMode="cover" style={{ width: '100%', height: tall, borderRadius: 14 }} /><T size={11} dim lines={1}>{t(`الصورة: ${p.by} · ${p.licence}`, `Photo: ${p.by} · ${p.licence}`)}</T></View> : null
+const Credit = ({ of }: { of: Photo }) => <T size={11} dim lines={1}>{t(`الصورة: ${of.by} · ${of.licence}`, `Photo: ${of.by} · ${of.licence}`)}</T>
+/** The real photograph of a dish or an exercise, with its owner's name as the licence asks. Nothing when there is none.
+ * An exercise with photographs of its stages shows them all in order: id, then id-2 and id-3. One with a clip can also be seen moving; `play` starts it. */
+export function Pic({ id = '', name, tall = 190, play = false }: { id?: string; name: string; tall?: number; play?: boolean }) {
+  const c = useColors(), clip = CLIPS[id], lesson = LESSONS[id], [asked, setAsked] = useState<boolean>(), on = !!clip && (asked ?? (play && !still)), all = on ? [clip] : [PHOTOS[id], PHOTOS[`${id}-2`], PHOTOS[`${id}-3`]].filter(Boolean)
+  const at = on ? [t('الحركة كاملة', 'The whole move')] : all.length === 2 ? [t('البداية', 'Start'), t('نهاية الحركة', 'End of the move')] : [t('البداية', 'Start'), t('الحركة', 'The move'), t('النهاية', 'End')], many = all.length > 1
+  if (!all.length && !clip && !lesson) return null
+  return <View style={{ gap: 4, alignSelf: 'stretch' }}>{all.length ? <View style={{ flexDirection: 'row', gap: 8 }}>{all.map((p, i) => <View key={`${on}${i}`} style={{ flex: 1, gap: 4 }}>
+    {/* A stage or a clip is kept whole, because a cut one can hide the hands or the feet. */}
+    <Image source={p.src} accessibilityLabel={many || on ? `${name}، ${many ? `${i + 1}: ` : ''}${at[i]}` : name} resizeMode={many || on ? 'contain' : 'cover'} style={{ width: '100%', height: tall, borderRadius: 14, backgroundColor: c.soft }} />{many ? <T size={12} w={500} style={{ textAlign: 'center' }}>{`${i + 1}. ${at[i]}`}</T> : null}</View>)}</View> : null}
+    {[...new Map(all.map(p => [p.by, p])).values()].map(p => <Credit key={p.by} of={p} />)}
+    {clip ? <Acts><Act icon={on ? 'images' : 'play'} title={on ? t('شوف الصور', 'See the pictures') : t('شوف الحركة', 'See it moving')} onPress={() => setAsked(!on)} /></Acts> : lesson ? <Acts><Act icon="logo-youtube" title={t('شرح بالفيديو على يوتيوب', 'Video lesson on YouTube')} onPress={() => void Linking.openURL(`https://www.youtube.com/watch?v=${lesson.video}`)} /></Acts> : null}</View>
 }
